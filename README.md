@@ -2,6 +2,32 @@
 
 Professional VS Code extension with Clean Architecture, TypeScript, and Genkit AI integration foundation.
 
+## AI Delivery Control Plane
+
+The repository also contains a FastAPI backend and PostgreSQL 16 with pgvector.
+Install Docker with the Compose plugin and start the Docker service. From the
+repository root, copy `.env.example` to `.env` and change the example password:
+
+```powershell
+Copy-Item .env.example .env
+docker compose up --build -d
+```
+
+The API responds at `http://127.0.0.1:8000/` and its documentation is at
+`http://127.0.0.1:8000/docs`. PostgreSQL is accessible only within the Compose
+network. To verify the extension:
+
+```powershell
+docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dx vector"'
+```
+
+Stop the containers with `docker compose down`; data remains in the
+`postgres_data` volume. The initialization script runs only when creating an
+empty volume. If reusing an existing volume without the extension, create it in
+the configured database with `CREATE EXTENSION IF NOT EXISTS vector;`. Changing
+PostgreSQL variables in `.env` does not modify existing credentials or databases.
+The backend is a skeleton and does not yet connect to the database.
+
 ## Features
 
 - 🏗️ **Clean Architecture** - Presentation, Application, Domain, Infrastructure, and Shared layers

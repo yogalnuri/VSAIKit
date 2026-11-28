@@ -10,3 +10,7 @@ coverage/
 *.code-workspace
 .vscode/
 out/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
