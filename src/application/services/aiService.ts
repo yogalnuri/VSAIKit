@@ -2,17 +2,28 @@
  * Application Services - AI Service
  *
  * Business logic layer for AI operations.
- * Orchestrates between domain and infrastructure layers.
+ * Orchestrates AI operations through provider abstractions.
  */
 
 import { IAIProvider, IExtensionConfig } from '@shared/types';
-import { AIProviderFactory } from '@infrastructure/ai/providerFactory';
-import { ExtensionLogger } from '@shared/utils/logger';
+
+export interface IAIProviderFactory {
+  createProvider(config: IExtensionConfig): IAIProvider;
+}
+
+export interface IAIServiceLogger {
+  info(message: string): void;
+  debug(message: string, data?: unknown): void;
+  error(message: string, error?: unknown): void;
+}
 
 export class AIService {
-  private logger = ExtensionLogger.getInstance();
   private provider?: IAIProvider;
-  private factory = AIProviderFactory.getInstance();
+
+  constructor(
+    private readonly factory: IAIProviderFactory,
+    private readonly logger: IAIServiceLogger
+  ) {}
 
   /**
    * Initialize the AI service with configuration

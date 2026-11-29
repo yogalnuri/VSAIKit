@@ -33,7 +33,7 @@ This extension follows **Clean Architecture** principles, separating concerns in
 
 - **Services** (`services/aiService.ts`)
   - `AIService` - Orchestrates AI operations
-  - Coordinates Domain and Infrastructure layers
+  - Depends on provider contracts, not concrete infrastructure
   - Handles errors and logging
 
 - **DTOs** (`dto/`)
@@ -114,25 +114,17 @@ This extension follows **Clean Architecture** principles, separating concerns in
                    ▼
 ┌─────────────────────────────────────────────────────┐
 │ Application Layer                                   │
-│ (Services, Use Cases)                               │
+│ (Services, Use Cases, provider and logger ports)    │
 └──────────────────┬──────────────────────────────────┘
                    │ depends on
-         ┌─────────┴─────────┐
-         │                   │
-         ▼                   ▼
-┌──────────────────┐  ┌──────────────────┐
-│ Domain Layer     │  │ Infrastructure   │
-│ (Entities,       │  │ (AI Providers,   │
-│  Value Objects)  │  │  Config, Logger) │
-└──────────────────┘  └──────────────────┘
-         │                   │
-         └─────────┬─────────┘
-                   │ depends on
-                   ▼
-┌─────────────────────────────────────────────────────┐
-│ Shared Layer                                        │
-│ (Types, Constants, Utils)                           │
-└─────────────────────────────────────────────────────┘
+┌──────────────────┐
+│ Domain and shared│
+│ contracts        │
+└──────────────────┘
+
+Infrastructure implements provider contracts; the composition root supplies
+the concrete factory to the application. Neither domain nor application
+imports infrastructure.
 ```
 
 ## Communication Patterns
@@ -140,29 +132,36 @@ This extension follows **Clean Architecture** principles, separating concerns in
 ### Presentation → Application
 
 ```typescript
-// In SidebarProvider
-const aiService = new AIService();
-await aiService.initialize(config);
-const result = await aiService.getCompletion(prompt);
-this.sendMessage({ result });
+// In the composition root, when AIService is wired into the UI:
+const aiService = new AIService(AIProviderFactory.getInstance(), ExtensionLogger.getInstance());
+// Pass aiService to the presentation component that needs it.
 ```
 
 ### Application → Domain
 
 ```typescript
 // In AIService (Application)
-const provider = this.factory.createProvider(config); // Infrastructure
-const completion = await provider.generateCompletion(prompt); // Domain contract
+const provider = this.factory.createProvider(config); // Injected contract
+const completion = await provider.generateCompletion(prompt); // Provider contract
 ```
 
-### Application → Infrastructure
+### Infrastructure → Application contracts
 
-```typescript
-// In AIService
-// Uses interfaces from Domain
-// Implementations come from Infrastructure
-const provider: IAIProvider = factory.createProvider(config);
-```
+`AIProviderFactory` satisfies `IAIProviderFactory`, its providers implement
+`IAIProvider` from shared types, and `ExtensionLogger` satisfies
+`IAIServiceLogger`. The extension's current UI handlers are
+placeholders; they do not yet create or use `AIService`.
+
+### Backend
+
+`backend/app/main.py` is the FastAPI composition root. The API layer provides
+authentication, health and configuration CRUD; Pydantic schemas validate its
+inputs and outputs. SQLAlchemy models, sessions and Alembic implement
+persistence, and `LLMGateway` integrates LiteLLM. The current CRUD handlers
+directly use SQLAlchemy and the gateway accepts an ORM model, so the backend
+does not yet enforce strict Clean Architecture boundaries. Future business use
+cases should depend on domain-owned ports rather than FastAPI, SQLAlchemy or
+provider-specific types.
 
 ## Adding New Features
 

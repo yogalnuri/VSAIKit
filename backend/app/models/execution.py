@@ -1,0 +1,23 @@
+import uuid
+from typing import Any
+
+from sqlalchemy import Float, ForeignKey, Integer, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base
+
+
+class ExecutionRun(Base):
+    __tablename__ = "execution_runs"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    input_ticket: Mapped[str] = mapped_column(Text)
+    workflow_type: Mapped[str] = mapped_column(String(50), default="auto")
+    status: Mapped[str] = mapped_column(String(30), default="running")
+    trace_json: Mapped[list[Any]] = mapped_column(JSONB, default=list)
+    final_output_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)

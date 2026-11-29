@@ -2,16 +2,18 @@ services:
   db:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
-      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: tfm_agents
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
       - ./backend/init.sql:/docker-entrypoint-initdb.d/10-vector.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
-        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" && [ "$$(psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -tAc "SELECT 1 FROM pg_extension WHERE extname = 'vector'")" = "1" ]
+        - pg_isready -U postgres -d tfm_agents && [ "$$(psql -U postgres -d tfm_agents -tAc "SELECT 1 FROM pg_extension WHERE extname = 'vector'")" = "1" ]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -19,11 +21,14 @@ services:
 
   backend:
     build: ./backend
+    env_file: .env
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8000:8000"
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
 
 volumes:
-  postgres_data:
+  pgdata:
