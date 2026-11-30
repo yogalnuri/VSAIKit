@@ -1,0 +1,63 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { LogOut } from 'lucide-react';
+import { useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { sections } from '@/lib/navigation';
+
+export function Sidebar({ name, email }: { name: string | null; email: string }) {
+  const pathname = usePathname();
+  const [error, setError] = useState('');
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  async function logout() {
+    setLoggingOut(true);
+    setError('');
+    try {
+      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      if (!response.ok) throw new Error('Logout failed');
+      window.location.replace('/login');
+    } catch {
+      setError('No se pudo cerrar la sesión. Inténtalo de nuevo.');
+      setLoggingOut(false);
+    }
+  }
+
+  return (
+    <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:min-h-screen lg:w-64 lg:border-r lg:border-b-0">
+      <div className="flex items-center gap-3 px-5 py-5">
+        <div className="flex size-10 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white">AI</div>
+        <div>
+          <p className="text-sm font-semibold text-slate-950">Delivery Control</p>
+          <p className="text-xs text-slate-500">Panel de administración</p>
+        </div>
+      </div>
+      <p className="hidden px-5 pt-4 pb-2 text-[11px] font-semibold tracking-widest text-slate-400 uppercase lg:block">
+        Navegación
+      </p>
+      <nav aria-label="Navegación principal" className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:overflow-visible">
+        {sections.map(({ path, label, icon: Icon }) => (
+          <Link
+            key={path} href={path} aria-current={pathname === path ? 'page' : undefined}
+            className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+              pathname === path ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
+            }`}
+          >
+            <Icon className="size-4" aria-hidden="true" /> {label}
+          </Link>
+        ))}
+      </nav>
+      <div className="mt-auto border-t border-slate-100 px-5 py-4">
+        <p className="truncate text-sm font-medium text-slate-900">{name || email}</p>
+        {name && <p className="truncate text-xs text-slate-500">{email}</p>}
+        <Button type="button" variant="ghost" className="mt-2 -ml-2 text-slate-600" onClick={logout} disabled={loggingOut}>
+          <LogOut /> {loggingOut ? 'Cerrando...' : 'Cerrar sesión'}
+        </Button>
+        {error && <p role="alert" className="mt-1 text-xs text-red-700">{error}</p>}
+      </div>
+    </aside>
+  );
+}

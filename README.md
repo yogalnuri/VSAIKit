@@ -60,6 +60,21 @@ assigned to them by default. LLM keys must be configured before use. The backend
 image provides Node.js and an empty `/workspace` for the example MCP server.
 Do not expose this development setup or use the demo account in production.
 
+### Panel web (fase 3)
+
+El panel Next.js está en `web/`. Con Docker y el backend iniciados, ejecuta:
+
+```powershell
+cd web
+npm ci
+Copy-Item .env.example .env.local
+npm run dev
+```
+
+Abre `http://localhost:3000/login`. Las secciones son espacios reservados
+hasta las tareas 3.2 y 3.3. La configuración, el almacenamiento de sesión y las
+instrucciones de prueba se explican en `web/README.md`.
+
 ### Authentication and LLM gateway
 
 `POST /api/v1/auth/login` accepts JSON with `email` and `password`, or an
