@@ -7,7 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db
-from app.api.v1 import agents, auth, mcp_servers, models, prompts
+from app.api.v1 import agents, auth, executions, knowledge, mcp_servers, models, prompts
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -16,6 +16,8 @@ router.include_router(models.router)
 router.include_router(prompts.router)
 router.include_router(mcp_servers.router)
 router.include_router(agents.router)
+router.include_router(knowledge.router)
+router.include_router(executions.router)
 
 
 @router.get("/health", tags=["health"])

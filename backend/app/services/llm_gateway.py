@@ -1,11 +1,13 @@
 import logging
 from typing import Any
+from uuid import UUID
 
 import litellm
 
 from app.core.config import settings
 from app.domain.errors import LLMGatewayError
 from app.models import LLMModelConfig
+from app.services.langfuse_observability import observe_generation, record_usage
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +18,22 @@ class LLMGateway:
         model_config: LLMModelConfig,
         messages: list[dict[str, Any]],
         response_format: dict[str, Any] | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        *,
+        execution_id: UUID | None = None,
+        role: str | None = None,
+    ) -> dict[str, Any]:
+        with observe_generation(execution_id, role, model_config.provider) as observation:
+            result = await self._generate(model_config, messages, response_format, tools)
+            record_usage(observation, result)
+            return result
+
+    async def _generate(
+        self,
+        model_config: LLMModelConfig,
+        messages: list[dict[str, Any]],
+        response_format: dict[str, Any] | None,
+        tools: list[dict[str, Any]] | None,
     ) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
             "model": model_config.model_identifier,
@@ -24,6 +42,8 @@ class LLMGateway:
             "max_tokens": model_config.max_tokens,
             "response_format": response_format,
         }
+        if tools:
+            kwargs["tools"] = tools
         provider_keys = {
             "groq": settings.GROQ_API_KEY,
             "gemini": settings.GEMINI_API_KEY,
@@ -58,8 +78,9 @@ class LLMGateway:
         if not response.choices or response.usage is None:
             raise LLMGatewayError("LLM provider returned an incomplete response")
         content = response.choices[0].message.content
+        tool_calls = getattr(response.choices[0].message, "tool_calls", None)
         usage = response.usage
-        if not isinstance(content, str) or not all(
+        if (not isinstance(content, str) and not tool_calls) or not all(
             isinstance(value, int)
             for value in (usage.prompt_tokens, usage.completion_tokens, usage.total_tokens)
         ):
@@ -76,7 +97,7 @@ class LLMGateway:
                 model_config.model_identifier,
             )
             cost = 0.0
-        return {
+        result = {
             "content": content,
             "prompt_tokens": usage.prompt_tokens,
             "completion_tokens": usage.completion_tokens,
@@ -84,3 +105,8 @@ class LLMGateway:
             "cost": cost,
             "cost_usd": cost,
         }
+        if tool_calls:
+            result["tool_calls"] = [
+                call.model_dump(mode="json", exclude_none=True) for call in tool_calls
+            ]
+        return result

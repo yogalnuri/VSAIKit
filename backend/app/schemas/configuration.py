@@ -95,6 +95,12 @@ class MCPServerRead(MCPServerCreate, ReadSchema):
     pass
 
 
+class MCPToolRead(Schema):
+    name: str
+    description: str | None
+    inputSchema: dict[str, Any]
+
+
 class AgentCreate(Schema):
     name: str = Field(min_length=1, max_length=100)
     role: str = Field(min_length=1, max_length=50)

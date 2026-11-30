@@ -94,3 +94,22 @@ async def test_gateway_uses_configured_key_only_for_matching_provider(monkeypatc
     with pytest.raises(LLMGatewayError, match="does not match"):
         await LLMGateway().generate(model("groq", "openrouter/example"), [])
     assert completion.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_gateway_serializes_tool_calls_without_text(monkeypatch):
+    result = litellm.ModelResponse(
+        choices=[{"message": {"role": "assistant", "content": None, "tool_calls": [
+            {"id": "call-1", "type": "function",
+             "function": {"name": "mcp_0", "arguments": "{}"}}
+        ]}}],
+        usage={"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10},
+    )
+    completion = AsyncMock(return_value=result)
+    monkeypatch.setattr(litellm, "acompletion", completion)
+    monkeypatch.setattr(litellm, "completion_cost", Mock(return_value=0.0))
+    tools = [{"type": "function", "function": {"name": "mcp_0", "parameters": {}}}]
+    actual = await LLMGateway().generate(model(), [], tools=tools)
+    assert actual["content"] is None
+    assert actual["tool_calls"][0]["function"] == {"name": "mcp_0", "arguments": "{}"}
+    assert completion.await_args.kwargs["tools"] == tools

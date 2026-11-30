@@ -163,6 +163,14 @@ does not yet enforce strict Clean Architecture boundaries. Future business use
 cases should depend on domain-owned ports rather than FastAPI, SQLAlchemy or
 provider-specific types.
 
+The backend LangGraph workflow currently orchestrates SQLAlchemy configuration
+and execution records, `LLMGateway`, `RAGService`, and `MCPManager` directly.
+Dependencies can be supplied for testing, but these concrete boundaries are
+not yet domain-owned ports. Paused workflow state is stored in
+`execution_runs.final_output_json`. The authenticated execution API streams
+events over SSE, restricts history and approvals to the execution owner, and
+closes each stream when the workflow pauses or completes.
+
 ## Adding New Features
 
 ### Example: Adding a New Command

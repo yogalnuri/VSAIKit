@@ -1,3 +1,4 @@
+from asyncio import to_thread
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
@@ -14,6 +15,7 @@ from app.core.config import settings
 from app.db.init_db import enable_pgvector
 from app.db.seed import run_seed
 from app.db.session import AsyncSessionLocal, engine
+from app.services.langfuse_observability import initialize_langfuse, shutdown_langfuse
 
 MIGRATION_LOCK_ID = 7821301003
 
@@ -28,6 +30,7 @@ def upgrade_schema(connection: Connection) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
+        initialize_langfuse()
         async with engine.begin() as connection:
             await connection.execute(
                 text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_ID}
@@ -39,6 +42,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await run_seed(session)
         yield
     finally:
+        await to_thread(shutdown_langfuse)
         await engine.dispose()
 
 

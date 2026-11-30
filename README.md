@@ -2,6 +2,12 @@
 
 Professional VS Code extension with Clean Architecture, TypeScript, and Genkit AI integration foundation.
 
+## Copilot agent for the TFM
+
+Select **TFM Architect & FullStack Agent** in the VS Code Chat agent picker
+before requesting work on a development plan. Its workspace definition is in
+`.github/agents/tfm-architect.agent.md`.
+
 ## AI Delivery Control Plane
 
 The repository also contains a FastAPI backend and PostgreSQL 16 with pgvector.
@@ -49,11 +55,10 @@ The development seed creates `demo@tfm-ai.dev` with the public demo password
 `DemoTFM2026!`, three LLM configurations, four prompts, one example MCP server,
 and four agents. Once the demo user exists, the seed does not recreate deleted
 configuration or overwrite edits. All four agents use
-the Groq configuration and their corresponding prompt; no MCP tools are granted
-to them by default. LLM keys and the example MCP server must be configured
-before use. The example MCP command expects Node.js and `/workspace`; neither
-is provisioned in the backend image. Do not expose this development setup or
-use the demo account in production.
+the Groq configuration and their corresponding prompt; no MCP servers are
+assigned to them by default. LLM keys must be configured before use. The backend
+image provides Node.js and an empty `/workspace` for the example MCP server.
+Do not expose this development setup or use the demo account in production.
 
 ### Authentication and LLM gateway
 
@@ -83,6 +88,117 @@ are masked as `********` in API responses. An update containing that marker
 preserves an existing value; omit a key from `env_vars_json` to remove it.
 Do not store production secrets in this development setup.
 
+### MCP discovery
+
+`POST /api/v1/mcp-servers/{id}/discover` connects to an active stdio or SSE
+server, returns its tools with descriptions and input schemas, and **replaces
+the server's enabled tool list with every discovered tool**. Review and restrict
+that list afterwards through the MCP server update endpoint. The backend MCP
+manager executes only tools in that list, with a 30-second operation timeout;
+the knowledge agent also enforces its assigned servers and approval setting.
+
+The example filesystem server downloads its npm package on first use and
+accesses `/workspace` inside the container, which is empty and is not mounted
+to the host by default. Mount only a deliberately selected workspace if needed.
+Configured environment variables are passed to stdio processes, not to SSE
+servers. Tool output and descriptions come from the server and are untrusted.
+
+**Security:** discovering a stdio server starts its configured command with the
+backend's privileges, and an SSE URL can reach backend-accessible networks.
+Any authenticated user can change these settings and run discovery. The demo
+account, unrestricted commands, and plaintext MCP credentials make this setup
+unsuitable for production or exposure to untrusted users.
+
+### Knowledge base (RAG)
+
+The authenticated `POST /api/v1/knowledge/ingest` accepts JSON
+`{"source_name": "architecture.md", "content": "..."}` or multipart form
+data with a UTF-8 `file` ending in `.md` or `.txt` (maximum 2 MiB).
+Text is split into 800-character chunks with 100-character overlap. Repeated
+uploads append chunks; `DELETE /api/v1/knowledge/{source_name}` removes all
+chunks for that source. Search with `GET /api/v1/knowledge/search?q=...&top_k=5`;
+results include the cosine similarity `score` (higher is more similar).
+All knowledge is shared between authenticated users.
+
+FastEmbed loads `BAAI/bge-small-en-v1.5` on the first ingestion or search.
+The first request requires network access to download the model and can take
+longer; embeddings subsequently run locally on CPU without an embedding API key.
+If the model cannot be loaded, the API reports an error instead of storing
+incomplete chunks. Mount a persistent FastEmbed cache if model downloads should
+survive container recreation.
+
+### Multi-agent workflow
+
+The authenticated `POST /api/v1/executions/stream` accepts
+`{"ticket_text": "...", "workflow_type": "auto", "workspace_context": {}}`
+and streams SSE. Only `auto` is supported currently. The first
+`execution_started` event contains the execution ID; subsequent events include
+`node_started`, `tool_called`, `node_completed`, `approval_required`,
+`workflow_completed` or `error`. Each event has a JSON `data` field and an
+SSE event name. Node outputs and the architect proposal are included in the
+relevant events; final outputs and accumulated token/cost totals appear on
+completion.
+
+The stream closes at an approval pause. Submit
+`POST /api/v1/executions/{id}/approve` with
+`{"approved": true, "feedback": null}` or a rejection with feedback; the
+response is another SSE stream, ending at the next pause or completion.
+Use `GET /api/v1/executions` (`limit` and `offset` supported) and
+`GET /api/v1/executions/{id}` for the owner's history and audit trace. Another
+user cannot read or approve an execution. A disconnected SSE client cancels
+the current segment and records it as failed; re-open history to inspect it.
+Persisted pauses survive restarts, but an interrupted `running` execution is
+not automatically resumed. A provider call already sent or an MCP side effect
+already performed cannot be undone by cancellation.
+
+For example, after obtaining a bearer token in `$token` (PowerShell):
+
+```powershell
+curl.exe -N -X POST http://127.0.0.1:8000/api/v1/executions/stream `
+  -H "Authorization: Bearer $token" -H "Content-Type: application/json" `
+  --data '{"ticket_text":"Explain the architecture","workflow_type":"auto","workspace_context":{}}'
+```
+
+Real requests use the configured LLM provider and may consume quota.
+
+### Optional Langfuse observability
+
+Langfuse is disabled by default. To enable it, set `LANGFUSE_PUBLIC_KEY` and
+`LANGFUSE_SECRET_KEY` in your existing `.env`, and optionally set
+`LANGFUSE_HOST` to your HTTPS Langfuse installation (the default is
+`https://cloud.langfuse.com`). Restart the backend after configuring it. Both
+keys are required; incomplete configuration stops startup with an explicit
+error. Never commit your credentials.
+
+The backend exports only the fixed agent role and provider category, duration,
+token counts, cost, a generic failure status, and a deterministic trace ID
+derived from the execution UUID. Observations from the same execution share
+that trace ID, including across approvals. Prompts, responses, model identifiers,
+MCP tools and arguments, provider URLs, provider credentials and exception
+messages are not sent. Langfuse itself requires its credentials for
+authentication. Tracing uses an isolated OpenTelemetry provider rather than
+the automatic LiteLLM callback, so unrelated spans are not exported. A failed
+observation is logged without its contents and does not block the LLM call.
+Telemetry is flushed on backend shutdown; abrupt termination or exporter/network
+failures can lose buffered observations.
+
+Each role must have exactly one configured agent, an existing model and an
+active prompt. Configuration is read again for each node. A `CONSULTA`
+finishes after knowledge; other ticket types run architect and developer.
+Router `next_agents` is included in the decision but does not override this
+fixed routing. If `requires_approval` is set, router and knowledge pause before
+execution, architect pauses after its proposal, and developer pauses before
+execution. Rejecting architect or developer returns to architect with feedback;
+rejecting router or knowledge fails the execution. The default seed therefore
+requires separate architect and developer approvals.
+
+Knowledge searches RAG and may invoke only MCP servers assigned to its agent
+and tools enabled on those servers. These tools run with backend privileges and
+may have side effects. Enable only trusted tools; agent configuration is not an
+isolation boundary. LLM results must match the structured output schemas.
+The execution record includes ticket context and generated content: treat the
+database as sensitive.
+
 Run the backend tests against the running Docker services with
 `docker compose exec backend pytest -v`. Database tests use isolated,
 transactionally rolled-back schemas.
@@ -93,7 +209,6 @@ migrated to `pgdata`. The initialization script runs only when creating an
 empty volume. If reusing an existing volume without the extension, create it in
 the configured database with `CREATE EXTENSION IF NOT EXISTS vector;`. Changing
 PostgreSQL settings does not modify existing credentials or databases.
-Agent execution and MCP tool execution are not yet implemented.
 
 ## Features
 

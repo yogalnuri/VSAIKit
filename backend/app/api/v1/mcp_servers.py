@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -7,14 +7,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
 from app.api.v1.common import commit, get_or_404
+from app.domain.errors import MCPConfigurationError, MCPManagerError, MCPTimeoutError
 from app.models import MCPServerConfig
-from app.schemas.configuration import MCPServerCreate, MCPServerRead, MCPServerUpdate
+from app.schemas.configuration import MCPServerCreate, MCPServerRead, MCPServerUpdate, MCPToolRead
+from app.services.mcp_manager import MCPManager
 
 router = APIRouter(
     prefix="/mcp-servers", tags=["mcp-servers"], dependencies=[Depends(get_current_user)]
 )
 DB = Annotated[AsyncSession, Depends(get_db)]
 MASK = "********"
+
+
+def contains_secret(value: Any, secrets: list[str]) -> bool:
+    if isinstance(value, str):
+        return any(secret in value for secret in secrets)
+    if isinstance(value, dict):
+        return any(
+            contains_secret(key, secrets) or contains_secret(item, secrets)
+            for key, item in value.items()
+        )
+    if isinstance(value, list):
+        return any(contains_secret(item, secrets) for item in value)
+    return False
 
 
 def masked(server: MCPServerConfig) -> MCPServerRead:
@@ -47,6 +62,42 @@ async def create_server(payload: MCPServerCreate, session: DB):
 @router.get("/{item_id}", response_model=MCPServerRead)
 async def read_server(item_id: UUID, session: DB):
     return masked(await get_or_404(session, MCPServerConfig, item_id))
+
+
+@router.post("/{item_id}/discover", response_model=list[MCPToolRead])
+async def discover_tools(item_id: UUID, session: DB):
+    server = await get_or_404(session, MCPServerConfig, item_id)
+    configuration = (
+        server.transport_type, server.command_or_url, list(server.args_json),
+        dict(server.env_vars_json), list(server.enabled_tools_json), server.is_active,
+    )
+    try:
+        tools = await MCPManager().list_tools(server)
+    except MCPConfigurationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except MCPTimeoutError as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
+    except MCPManagerError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    server = (await session.scalars(
+        select(MCPServerConfig).where(MCPServerConfig.id == item_id)
+        .with_for_update().execution_options(populate_existing=True)
+    )).one_or_none()
+    if server is None:
+        raise HTTPException(status_code=404, detail="Resource not found")
+    current = (
+        server.transport_type, server.command_or_url, list(server.args_json),
+        dict(server.env_vars_json), list(server.enabled_tools_json), server.is_active,
+    )
+    if current != configuration:
+        raise HTTPException(status_code=409, detail="MCP configuration changed during discovery")
+    secrets = [value for value in server.env_vars_json.values() if value]
+    if contains_secret(tools, secrets):
+        raise HTTPException(status_code=502, detail="MCP server returned sensitive configuration values")
+    server.enabled_tools_json = [tool["name"] for tool in tools]
+    await commit(session)
+    return tools
 
 
 @router.patch("/{item_id}", response_model=MCPServerRead)
