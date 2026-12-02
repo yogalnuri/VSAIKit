@@ -1,0 +1,130 @@
+import { createHash } from 'node:crypto';
+import { SSEParser } from './sse';
+import { ExecutionProvider, record, WorkflowEvent, WorkspaceContext } from '../domain/types';
+
+export class BackendUnavailableError extends Error {}
+
+export function backendOrigin(value: string): string {
+  let url: URL;
+  try { url = new URL(value); } catch { throw new Error('La URL del backend no es válida.'); }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) ||
+      url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('Usa un origen HTTPS sin credenciales ni ruta (HTTP solo en localhost).');
+  }
+  return url.origin;
+}
+
+export function tokenKey(origin: string): string {
+  return `tfmAgents.jwt.${createHash('sha256').update(origin).digest('hex')}`;
+}
+
+export interface AgentProfile { id: string; name: string; role: string; llm_model_id: string }
+export interface ModelProfile { id: string; name: string }
+
+export class BackendProvider implements ExecutionProvider {
+  constructor(private readonly origin: string, private readonly token: string) {}
+
+  private async request(path: string, init: RequestInit = {}): Promise<Response> {
+    let response: Response;
+    try {
+      response = await fetch(`${this.origin}/api/v1${path}`, {
+        ...init,
+        headers: { Authorization: `Bearer ${this.token}`, ...init.headers },
+        redirect: 'error',
+      });
+    } catch (error) {
+      throw new BackendUnavailableError(`No se puede conectar con el backend: ${error instanceof Error ? error.message : 'error de red'}`);
+    }
+    if (!response.ok) throw new Error(`El backend rechazó la solicitud (HTTP ${response.status}).`);
+    return response;
+  }
+
+  async profiles(): Promise<{ agents: AgentProfile[]; models: ModelProfile[] }> {
+    const [agents, models] = await Promise.all([this.request('/agents'), this.request('/models')]);
+    const a: unknown = await agents.json();
+    const m: unknown = await models.json();
+    if (!Array.isArray(a) || !Array.isArray(m) ||
+        !a.every((x) => typeof x?.id === 'string' && typeof x?.name === 'string' &&
+          typeof x?.role === 'string' && typeof x?.llm_model_id === 'string') ||
+        !m.every((x) => typeof x?.id === 'string' && typeof x?.name === 'string')) {
+      throw new Error('La configuración recibida del backend no es válida.');
+    }
+    return { agents: a, models: m };
+  }
+
+  async assignModel(agentId: string, modelId: string): Promise<void> {
+    await this.request(`/agents/${encodeURIComponent(agentId)}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ llm_model_id: modelId }),
+    });
+  }
+
+  async start(ticket: string, context: WorkspaceContext, onEvent: (event: WorkflowEvent) => Promise<void>): Promise<void> {
+    await this.stream('/executions/stream', { ticket_text: ticket, workflow_type: 'auto', workspace_context: context }, onEvent);
+  }
+
+  async approve(id: string, approved: boolean, feedback: string, onEvent: (event: WorkflowEvent) => Promise<void>): Promise<void> {
+    await this.stream(`/executions/${encodeURIComponent(id)}/approve`, { approved, feedback }, onEvent);
+  }
+
+  private async stream(path: string, body: unknown, onEvent: (event: WorkflowEvent) => Promise<void>): Promise<void> {
+    const response = await this.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify(body),
+    });
+    if (!response.body || !response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')) {
+      throw new Error('El backend no devolvió un flujo SSE válido.');
+    }
+    let terminal = false;
+    const pending: WorkflowEvent[] = [];
+    const parser = new SSEParser((name, data) => {
+      let parsed: unknown;
+      try { parsed = JSON.parse(data); } catch { throw new Error('Evento SSE inválido.'); }
+      const event = record(parsed);
+      if (!event || typeof event.event !== 'string' || (name !== 'message' && name !== event.event)) {
+        throw new Error('Evento SSE inválido.');
+      }
+      if (['approval_required', 'workflow_completed', 'error'].includes(event.event)) terminal = true;
+      pending.push({
+        event: event.event,
+        execution_id: typeof event.execution_id === 'string' ? event.execution_id : undefined,
+        node: typeof event.node === 'string' ? event.node : undefined,
+        role: typeof event.role === 'string' ? event.role : undefined,
+        message: typeof event.message === 'string' ? event.message : undefined,
+        output: event.output,
+        architect_proposal: event.architect_proposal,
+      });
+    });
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let done = false;
+    try {
+      while (!done) {
+        const chunk = await reader.read();
+        done = chunk.done;
+        parser.push(decoder.decode(chunk.value, { stream: !done }), done);
+        for (const event of pending.splice(0)) await onEvent(event);
+      }
+      if (!terminal) throw new Error('La conexión SSE terminó sin estado final; consulta el backend antes de reintentar.');
+    } finally {
+      if (!done) await reader.cancel();
+      reader.releaseLock();
+    }
+  }
+}
+
+export async function login(origin: string, email: string, password: string): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(`${origin}/api/v1/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }), redirect: 'error',
+    });
+  } catch { throw new BackendUnavailableError('No se puede conectar con el backend.'); }
+  if (!response.ok) throw new Error(`No se pudo iniciar sesión (HTTP ${response.status}).`);
+  const data = record(await response.json());
+  if (typeof data?.access_token !== 'string' || !data.access_token) throw new Error('El backend devolvió un token inválido.');
+  return data.access_token;
+}

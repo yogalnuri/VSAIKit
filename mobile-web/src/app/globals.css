@@ -1,0 +1,20 @@
+@import 'tailwindcss';
+
+html {
+  background: #111827;
+}
+
+body {
+  margin: 0;
+  color: #f8fafc;
+  background: #111827;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+@layer components {
+  .card { @apply rounded-2xl border border-slate-700 bg-slate-900 p-4; }
+  .button { @apply min-h-12 rounded-xl bg-cyan-400 px-4 py-2 font-semibold text-slate-950 disabled:opacity-50; }
+  .button-secondary { @apply min-h-12 rounded-xl border border-slate-500 px-4 py-2 text-slate-100 disabled:opacity-50; }
+  .field { @apply flex flex-col gap-2 text-sm font-medium; }
+  .field input, .field textarea, .field select { @apply min-h-12 w-full rounded-xl border border-slate-600 bg-slate-950 px-3 py-2 text-base text-white; }
+}

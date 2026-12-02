@@ -49,7 +49,9 @@ def dependencies(responses):
     return gateway, rag
 
 
-async def test_workflow_approval_rejection_and_resume_persist(phase_client):
+async def test_workflow_approval_rejection_and_resume_persist(phase_client, monkeypatch):
+    ticks = iter([0.0, 0.1, 1.0, 1.2, 2.0, 2.3, 3.0, 3.4, 4.0, 4.5])
+    monkeypatch.setattr("app.agents.graph.perf_counter", lambda: next(ticks))
     _, session = phase_client
     execution = await new_execution(session)
     gateway, rag = dependencies([
@@ -96,6 +98,10 @@ async def test_workflow_approval_rejection_and_resume_persist(phase_client):
         "router", "knowledge", "architect", "architect", "developer"
     ]
     assert all(call.kwargs["execution_id"] == execution.id for call in gateway.generate.await_args_list)
+    measurements = [event for event in execution.trace_json if event["event"] == "llm_completed"]
+    assert [event["duration_ms"] for event in measurements] == pytest.approx([100, 200, 300, 400, 500])
+    assert measurements[-1]["model_id"] == str(other_model.id)
+    assert measurements[-1]["model_name"] == other_model.name
     assert execution.trace_json[-1]["event"] == "workflow_completed"
     with pytest.raises(WorkflowError):
         await workflow.resume(execution.id, approved=True)
@@ -112,6 +118,27 @@ async def test_consulta_terminates_without_approval_or_developer(phase_client):
     assert state["knowledge_summary"] == "Answer"
     assert state["architect_proposal"] is None
     assert gateway.generate.await_count == 2
+
+
+async def test_architect_uses_model_reconfigured_before_execution(phase_client):
+    _, session = phase_client
+    architect = await session.scalar(select(AgentConfig).where(AgentConfig.role == "architect"))
+    selected = await session.scalar(select(LLMModelConfig).where(LLMModelConfig.provider == "gemini"))
+    architect.llm_model_id = selected.id
+    await session.commit()
+    execution = await new_execution(session)
+    gateway, rag = dependencies([
+        answer(json.dumps(ROUTER)), answer("Knowledge summary"), answer(json.dumps(ARCHITECT)),
+    ])
+    state = await AgentWorkflow(session, gateway=gateway, rag=rag).start(execution.id)
+    assert state["pending_role"] == "architect"
+    assert gateway.generate.await_args_list[2].args[0].id == selected.id
+    await session.refresh(execution)
+    measurement = next(
+        event for event in execution.trace_json
+        if event["event"] == "llm_completed" and event["role"] == "architect"
+    )
+    assert measurement["model_id"] == str(selected.id)
 
 
 async def test_workflow_without_approval_completes(phase_client):

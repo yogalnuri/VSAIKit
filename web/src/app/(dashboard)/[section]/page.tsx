@@ -1,16 +1,27 @@
 import { notFound, redirect } from 'next/navigation';
-import { ArrowUpRight, Construction } from 'lucide-react';
 
+import { AgentsPanel } from '@/components/agents-panel';
+import { History } from '@/components/history';
+import { KnowledgePanel } from '@/components/knowledge-panel';
+import { MCPPanel } from '@/components/mcp-panel';
+import { ModelsPanel } from '@/components/models-panel';
+import { Playground } from '@/components/playground';
+import { PromptsPanel } from '@/components/prompts-panel';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
 import { BackendUnavailable } from '@/components/backend-unavailable';
 import { sections } from '@/lib/navigation';
 import { currentUser, type User } from '@/lib/session';
 
+const panels = {
+  playground: Playground, agents: AgentsPanel, prompts: PromptsPanel, models: ModelsPanel,
+  mcp: MCPPanel, knowledge: KnowledgePanel, history: History,
+};
+
 export default async function SectionPage({ params }: { params: Promise<{ section: string }> }) {
   const { section } = await params;
   const current = sections.find((item) => item.path === `/${section}`);
-  if (!current) notFound();
+  const Panel = Object.entries(panels).find(([path]) => path === section)?.[1];
+  if (!current || !Panel) notFound();
   let user: User | null;
   try {
     user = await currentUser();
@@ -33,18 +44,7 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
           <p className="mt-2 text-slate-600">{current.description}</p>
         </div>
       </div>
-      <Card className="mt-10 border-dashed border-slate-300 bg-white">
-        <CardContent className="flex flex-col items-center px-6 py-14 text-center">
-          <div className="rounded-full bg-slate-100 p-3 text-slate-500"><Construction className="size-6" /></div>
-          <h2 className="mt-4 text-lg font-semibold">Disponible en una próxima tarea</h2>
-          <p className="mt-2 max-w-md text-sm leading-6 text-slate-500">
-            Esta sección forma parte del panel. Su funcionalidad se implementará en las siguientes tareas del plan.
-          </p>
-          <span className="mt-5 flex items-center gap-1 text-xs font-medium text-indigo-700">
-            AI Delivery Control Plane <ArrowUpRight className="size-3" />
-          </span>
-        </CardContent>
-      </Card>
+      <div className="mt-10"><Panel /></div>
     </div>
   );
 }

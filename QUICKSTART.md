@@ -26,7 +26,7 @@ In VS Code, press **F5** to launch the extension in debug mode.
 ## 📁 Project Structure Highlights
 
 ```
-src/
+legacy-extension/src/
 ├── extension.ts                 # Extension entry point
 ├── presentation/sidebar/        # Sidebar UI
 ├── application/services/        # AI Service (business logic)
@@ -63,24 +63,24 @@ npm run package:dev             # Create VSIX (pre-release)
 
 | File | Purpose |
 |------|---------|
-| [src/extension.ts](src/extension.ts) | Extension activation & setup |
-| [src/application/services/aiService.ts](src/application/services/aiService.ts) | AI orchestration layer |
-| [src/infrastructure/ai/baseProvider.ts](src/infrastructure/ai/baseProvider.ts) | AI provider abstraction |
-| [src/presentation/sidebar/sidebarProvider.ts](src/presentation/sidebar/sidebarProvider.ts) | Sidebar UI |
+| [legacy-extension/src/extension.ts](legacy-extension/src/extension.ts) | Extension activation & setup |
+| [legacy-extension/src/application/services/aiService.ts](legacy-extension/src/application/services/aiService.ts) | AI orchestration layer |
+| [legacy-extension/src/infrastructure/ai/baseProvider.ts](legacy-extension/src/infrastructure/ai/baseProvider.ts) | AI provider abstraction |
+| [legacy-extension/src/presentation/sidebar/sidebarProvider.ts](legacy-extension/src/presentation/sidebar/sidebarProvider.ts) | Sidebar UI |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture explanation |
 
 ## 🛠️ Common Development Tasks
 
 ### Add a New Command
 
-1. Edit `src/presentation/commands/commandRegistry.ts`
+1. Edit `legacy-extension/src/presentation/commands/commandRegistry.ts`
 2. Add `registerYourCommand()` method
 3. Run `npm run lint:fix`
 4. Test with F5 in VS Code
 
 ### Add Tests
 
-Create a file in `src/tests/unit/yourTest.test.ts`:
+Create a file in `legacy-extension/src/tests/unit/yourTest.test.ts`:
 
 ```typescript
 suite('Your Feature Tests', () => {
@@ -94,7 +94,7 @@ Run with: `npm test`
 
 ### Create a New AI Provider
 
-1. Create `src/infrastructure/ai/yourProvider.ts`
+1. Create `legacy-extension/src/infrastructure/ai/yourProvider.ts`
 2. Extend `BaseAIProvider`
 3. Implement required methods
 4. Register in `AIProviderFactory`
@@ -117,7 +117,7 @@ Run with: `npm test`
 
 1. ✅ Understand Clean Architecture (see [ARCHITECTURE.md](docs/ARCHITECTURE.md))
 2. ✅ Explore the Sidebar & WebView implementations
-3. ✅ Implement your AI provider in `src/infrastructure/ai/`
+3. ✅ Implement your AI provider in `legacy-extension/src/infrastructure/ai/`
 4. ✅ Add tests for your features
 5. ✅ Publish to VS Code Marketplace
 

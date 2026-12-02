@@ -1,0 +1,9 @@
+body { padding: 12px; color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); }
+label { display: block; margin-top: 12px; }
+textarea, select, input[type="text"] { box-sizing: border-box; width: 100%; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 6px; }
+button { margin: 4px 4px 4px 0; padding: 5px 8px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: none; cursor: pointer; }
+button:hover { background: var(--vscode-button-hoverBackground); }
+button:disabled { opacity: .5; cursor: default; }
+.notice { white-space: pre-wrap; overflow-wrap: anywhere; }
+li { margin: 4px 0; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }

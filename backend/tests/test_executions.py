@@ -13,7 +13,7 @@ from app.agents.graph import AgentWorkflow
 from app.api.v1 import executions
 from app.core.security import create_access_token
 from app.main import app
-from app.models import AgentConfig, ExecutionRun, MCPServerConfig, User
+from app.models import AgentConfig, ExecutionRun, LLMModelConfig, MCPServerConfig, User
 from tests.test_agent_graph import ARCHITECT, DEVELOPER, ROUTER, answer, dependencies
 from tests.test_phase1 import login, phase_client
 
@@ -70,6 +70,7 @@ async def test_stream_approvals_history_and_ownership(phase_client, monkeypatch)
     other_headers = {"Authorization": f"Bearer {create_access_token(str(other.id))}"}
     for method, path in [
         ("GET", f"/api/v1/executions/{execution_id}"),
+        ("GET", f"/api/v1/executions/{execution_id}/events"),
         ("POST", f"/api/v1/executions/{execution_id}/approve"),
     ]:
         result = await client.request(method, path, headers=other_headers, json={"approved": True})
@@ -134,27 +135,135 @@ async def test_execution_auth_validation_and_errors(phase_client, monkeypatch):
     assert execution.trace_json[-1]["event"] == "workflow_failed"
 
 
-async def test_stream_disconnect_marks_execution_failed(phase_client):
+async def test_run_options_persist_through_rejection_and_approvals(phase_client, monkeypatch):
+    client, session = phase_client
+    headers = await login(client)
+    agents = (await session.scalars(select(AgentConfig))).all()
+    original_models = {agent.id: agent.llm_model_id for agent in agents}
+    knowledge = next(agent for agent in agents if agent.role == "knowledge")
+    server = await session.scalar(select(MCPServerConfig))
+    knowledge.allowed_mcp_ids = [str(server.id)]
+    selected = await session.scalar(select(LLMModelConfig).where(LLMModelConfig.provider == "gemini"))
+    await session.commit()
+    gateway, rag = dependencies([
+        answer(json.dumps(dict(ROUTER, ticket_type="CONSULTA"))), answer("Knowledge"),
+        answer(json.dumps(ARCHITECT)), answer(json.dumps(ARCHITECT)), answer(json.dumps(DEVELOPER)),
+    ])
+    mcp = AsyncMock()
+    monkeypatch.setattr(
+        executions, "create_workflow",
+        lambda db, on_event: AgentWorkflow(db, gateway=gateway, rag=rag, mcp=mcp, on_event=on_event),
+    )
+    response = await client.post("/api/v1/executions/stream", headers=headers, json={
+        "ticket_text": "Implement feature", "workflow_type": "incidencia",
+        "model_id": str(selected.id), "mcp_server_ids": [],
+    })
+    assert response.status_code == 200
+    events = parse_events(response.text)
+    execution_id = events[0]["execution_id"]
+    route = next(event["output"] for event in events if event.get("node") == "router" and event["event"] == "node_completed")
+    assert route["ticket_type"] == "INCIDENCIA"
+    assert route["router_classification"] == "CONSULTA"
+    assert route["classification_source"] == "user"
+    assert route["next_agents"] == ["knowledge", "architect", "developer"]
+    assert events[-1]["role"] == "architect"
+    mcp.list_tools.assert_not_awaited()
+    for payload in [
+        {"approved": False, "feedback": "Simplify"},
+        {"approved": True},
+        {"approved": True},
+    ]:
+        response = await client.post(
+            f"/api/v1/executions/{execution_id}/approve", headers=headers, json=payload
+        )
+        assert response.status_code == 200
+    assert parse_events(response.text)[-1]["event"] == "workflow_completed"
+    detail = (await client.get(f"/api/v1/executions/{execution_id}", headers=headers)).json()
+    assert detail["workflow_type"] == "incidencia"
+    assert detail["final_output_json"]["workflow_state"]["run_options"] == {
+        "model_id": str(selected.id), "mcp_server_ids": [], "workflow_type": "incidencia"
+    }
+    assert all(call.args[0].id == selected.id for call in gateway.generate.await_args_list)
+    assert {agent.id: agent.llm_model_id for agent in agents} == original_models
+    assert knowledge.allowed_mcp_ids == [str(server.id)]
+
+
+async def test_run_options_reject_invalid_model_and_mcp_before_creating_run(phase_client, monkeypatch):
+    client, session = phase_client
+    headers = await login(client)
+    gateway, _ = install_workflow(monkeypatch, [])
+    knowledge = await session.scalar(select(AgentConfig).where(AgentConfig.role == "knowledge"))
+    server = await session.scalar(select(MCPServerConfig))
+    for options in [
+        {"model_id": str(uuid4())},
+        {"mcp_server_ids": [str(uuid4())]},
+        {"mcp_server_ids": [str(server.id)]},
+    ]:
+        result = await client.post("/api/v1/executions/stream", headers=headers, json={
+            "ticket_text": "test", **options,
+        })
+        assert result.status_code == 422
+    knowledge.allowed_mcp_ids = [str(server.id)]
+    server.is_active = False
+    await session.commit()
+    result = await client.post("/api/v1/executions/stream", headers=headers, json={
+        "ticket_text": "test", "mcp_server_ids": [str(server.id)],
+    })
+    assert result.status_code == 422
+    assert (await client.get("/api/v1/executions", headers=headers)).json() == []
+    gateway.generate.assert_not_awaited()
+
+
+async def test_forced_consulta_and_selected_mcp_revocation(phase_client, monkeypatch):
+    client, session = phase_client
+    headers = await login(client)
+    knowledge = await session.scalar(select(AgentConfig).where(AgentConfig.role == "knowledge"))
+    server = await session.scalar(select(MCPServerConfig))
+    knowledge.allowed_mcp_ids = [str(server.id)]
+    knowledge.requires_approval = True
+    await session.commit()
+    gateway, rag = dependencies([answer(json.dumps(ROUTER))])
+    mcp = AsyncMock()
+    monkeypatch.setattr(
+        executions, "create_workflow",
+        lambda db, on_event: AgentWorkflow(db, gateway=gateway, rag=rag, mcp=mcp, on_event=on_event),
+    )
+    response = await client.post("/api/v1/executions/stream", headers=headers, json={
+        "ticket_text": "question", "workflow_type": "consulta", "mcp_server_ids": [str(server.id)],
+    })
+    events = parse_events(response.text)
+    execution_id = events[0]["execution_id"]
+    route = next(event["output"] for event in events if event.get("node") == "router" and event["event"] == "node_completed")
+    assert route["ticket_type"] == "CONSULTA"
+    assert route["next_agents"] == ["knowledge"]
+    assert events[-1]["role"] == "knowledge"
+    knowledge.allowed_mcp_ids = []
+    await session.commit()
+    response = await client.post(f"/api/v1/executions/{execution_id}/approve", headers=headers, json={"approved": True})
+    assert parse_events(response.text)[-1]["event"] == "error"
+    mcp.list_tools.assert_not_awaited()
+    detail = (await client.get(f"/api/v1/executions/{execution_id}", headers=headers)).json()
+    assert detail["status"] == "failed"
+
+
+async def test_worker_shutdown_marks_execution_failed(phase_client):
     _, session = phase_client
     user = await session.scalar(select(User))
     execution = ExecutionRun(user_id=user.id, input_ticket="disconnect test")
     session.add(execution)
     await session.commit()
-    stream = executions.ExecutionStream(session, execution.id)
     entered = asyncio.Event()
 
-    async def blocked():
+    async def blocked(workflow):
         entered.set()
         await asyncio.Event().wait()
 
-    await stream.queue.put({"event": "execution_started", "execution_id": str(execution.id)})
-    iterator = stream.events(blocked)
-    await anext(iterator)
+    executions._start_worker(execution.id, blocked)
     await asyncio.wait_for(entered.wait(), 2)
-    await iterator.aclose()
+    await executions.shutdown_workers()
     await session.refresh(execution)
     assert execution.status == "failed"
-    assert execution.trace_json[-1]["reason"] == "client_disconnected"
+    assert execution.trace_json[-1]["reason"] == "worker_shutdown"
 
 
 async def test_rejecting_router_approval_stops_workflow(phase_client, monkeypatch):
@@ -190,11 +299,10 @@ async def test_mcp_tool_event_in_stream(phase_client, monkeypatch):
     server.enabled_tools_json = ["read_file"]
     agent.allowed_mcp_ids = [str(server.id)]
     await session.commit()
-    route = dict(ROUTER, ticket_type="CONSULTA")
     call = {"id": "call-1", "type": "function",
             "function": {"name": "mcp_0", "arguments": "{}"}}
     gateway, rag = dependencies([
-        answer(json.dumps(route)), answer(None, [call]), answer("Knowledge"),
+        answer(json.dumps(ROUTER)), answer(None, [call]), answer("Knowledge"),
     ])
     mcp = AsyncMock()
     mcp.list_tools.return_value = [
@@ -206,13 +314,18 @@ async def test_mcp_tool_event_in_stream(phase_client, monkeypatch):
         lambda db, on_event: AgentWorkflow(db, gateway=gateway, rag=rag, mcp=mcp, on_event=on_event),
     )
     response = await client.post(
-        "/api/v1/executions/stream", headers=headers, json={"ticket_text": "Find documentation"}
+        "/api/v1/executions/stream", headers=headers, json={
+            "ticket_text": "Find documentation", "workflow_type": "consulta",
+            "mcp_server_ids": [str(server.id), str(server.id)],
+        }
     )
     events = parse_events(response.text)
     tool_events = [event for event in events if event["event"] == "tool_called"]
     assert len(tool_events) == 1
     assert tool_events[0]["tool"] == "read_file" and tool_events[0]["server_id"] == str(server.id)
     assert events[-1]["event"] == "workflow_completed"
+    assert events[-1]["output"]["route_decision"]["ticket_type"] == "CONSULTA"
+    mcp.list_tools.assert_awaited_once()
 
 
 async def test_real_http_sse_events_are_progressive(phase_client, monkeypatch):
@@ -266,38 +379,39 @@ async def test_real_http_sse_events_are_progressive(phase_client, monkeypatch):
                     assert observed[-1]["event"] == "workflow_completed"
                     assert observed[-1]["output"]["knowledge_summary"] == "Knowledge answer"
 
-                cancelled = asyncio.Event()
-                marked = asyncio.Event()
-                original_mark_failed = executions._mark_failed
-
-                async def mark_failed(*args, **kwargs):
-                    await original_mark_failed(*args, **kwargs)
-                    marked.set()
-
-                async def slow_generate(*args, **kwargs):
-                    try:
-                        await asyncio.Event().wait()
-                    finally:
-                        cancelled.set()
-
-                monkeypatch.setattr(executions, "_mark_failed", mark_failed)
-                gateway.generate.side_effect = slow_generate
+                release.clear()
+                started.clear()
+                calls = 0
+                gateway.generate.side_effect = generate
                 async with network.stream(
                     "POST", f"http://127.0.0.1:{port}/api/v1/executions/stream",
                     headers=headers, json={"ticket_text": "Disconnect test"},
                 ) as response:
                     execution_id = None
+                    cursor = 0
                     async for line in response.aiter_lines():
                         if line.startswith("data:"):
                             event = json.loads(line[5:].strip())
                             execution_id = event["execution_id"]
+                            cursor = event["cursor"]
                             if event["event"] == "node_started":
                                 break
-                await asyncio.wait_for(marked.wait(), 5)
-                assert cancelled.is_set()
+                await asyncio.wait_for(started.wait(), 5)
+                release.set()
+                replay = await network.get(
+                    f"http://127.0.0.1:{port}/api/v1/executions/{execution_id}/events",
+                    headers=headers, params={"after": cursor},
+                )
+                resumed = parse_events(replay.text)
+                assert resumed[-1]["event"] == "workflow_completed"
+                assert all(event["cursor"] > cursor for event in resumed)
+                assert calls == 2
                 execution = await session.get(ExecutionRun, execution_id, populate_existing=True)
-                assert execution.status == "failed"
-                assert execution.trace_json[-1]["reason"] == "client_disconnected"
+                assert execution.status == "completed"
+                assert (await network.get(
+                    f"http://127.0.0.1:{port}/api/v1/executions/{execution_id}/events",
+                    headers=headers, params={"after": 9999},
+                )).status_code == 422
     finally:
         release.set()
         server.should_exit = True

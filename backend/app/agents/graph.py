@@ -2,6 +2,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from string import Formatter
+from time import perf_counter
 from typing import Any, Literal
 from uuid import UUID
 
@@ -104,6 +105,22 @@ class AgentWorkflow:
     async def _save(
         self, state: AgentWorkflowState, status: str, event: dict[str, Any]
     ) -> AgentWorkflowState:
+        event = dict(event)
+        if event["event"] == "node_completed":
+            output_keys = {
+                "router": "route_decision", "knowledge": "knowledge_summary",
+                "architect": "architect_proposal", "developer": "developer_proposal",
+            }
+            event["output"] = state[output_keys[event["node"]]]
+        elif event["event"] == "approval_required":
+            event["architect_proposal"] = state["architect_proposal"]
+        elif event["event"] == "workflow_completed":
+            event["output"] = {
+                key: state[key] for key in
+                ("route_decision", "knowledge_summary", "architect_proposal", "developer_proposal")
+            }
+        event["total_tokens"] = state["total_tokens"]
+        event["total_cost"] = state["total_cost"]
         updated = dict(state)
         updated["events_log"] = [*state["events_log"], event]
         execution = await self.session.get(ExecutionRun, UUID(state["execution_id"]))
@@ -120,7 +137,8 @@ class AgentWorkflow:
         return updated
 
     async def start(
-        self, execution_id: UUID, workspace_context: dict[str, Any] | None = None
+        self, execution_id: UUID, workspace_context: dict[str, Any] | None = None,
+        run_options: dict[str, Any] | None = None,
     ) -> AgentWorkflowState:
         execution = await self.session.scalar(
             select(ExecutionRun).where(ExecutionRun.id == execution_id).with_for_update()
@@ -138,6 +156,7 @@ class AgentWorkflow:
             "knowledge_summary": None, "architect_proposal": None, "developer_proposal": None,
             "approval_status": None, "human_feedback": None, "events_log": [],
             "total_tokens": 0, "total_cost": 0.0, "entry_node": "router_gate", "pending_role": None,
+            "run_options": {**(run_options or {}), "workflow_type": execution.workflow_type},
         }
         state = await self._save(state, "running", {"event": "workflow_started"})
         return await self._invoke(state)
@@ -208,6 +227,12 @@ class AgentWorkflow:
         messages: list[dict[str, Any]] | None = None, tools: list[dict[str, Any]] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]], AgentWorkflowState]:
         _, model, prompt = await self._configuration(role)
+        model_id = state.get("run_options", {}).get("model_id")
+        if model_id is not None:
+            selected = await self.session.get(LLMModelConfig, UUID(model_id), populate_existing=True)
+            if selected is None:
+                raise WorkflowError("Selected execution model no longer exists")
+            model = selected
         if messages is None:
             documentation = state["knowledge_summary"] or ""
             values = {
@@ -236,13 +261,16 @@ class AgentWorkflow:
             kwargs["response_format"] = {"type": "json_object"}
         if tools:
             kwargs["tools"] = tools
+        started = perf_counter()
         result = await self.gateway.generate(model, messages, **kwargs)
+        duration_ms = (perf_counter() - started) * 1000
         updated = dict(state)
         updated["total_tokens"] += result["total_tokens"]
         updated["total_cost"] += result["cost_usd"]
         updated = await self._save(updated, "running", {
             "event": "llm_completed", "role": role, "total_tokens": result["total_tokens"],
-            "cost_usd": result["cost_usd"],
+            "cost_usd": result["cost_usd"], "model_id": str(model.id),
+            "model_name": model.name, "duration_ms": duration_ms,
         })
         return result, messages, updated
 
@@ -262,6 +290,15 @@ class AgentWorkflow:
     async def _router(self, state: AgentWorkflowState) -> AgentWorkflowState:
         state = await self._save(state, "running", {"event": "node_started", "node": "router"})
         output, state = await self._structured(state, "router", RouterOutput)
+        selected_type = state.get("run_options", {}).get("workflow_type", "auto")
+        if selected_type != "auto":
+            output["router_classification"] = output["ticket_type"]
+            output["classification_source"] = "user"
+            output["ticket_type"] = selected_type.upper()
+            output["next_agents"] = (
+                ["knowledge"] if selected_type == "consulta"
+                else ["knowledge", "architect", "developer"]
+            )
         state["route_decision"] = output
         return await self._save(state, "running", {"event": "node_completed", "node": "router"})
 
@@ -278,7 +315,11 @@ class AgentWorkflow:
         state["knowledge_summary"] = documentation
         available: dict[str, tuple[UUID, str, tuple[Any, ...]]] = {}
         tools: list[dict[str, Any]] = []
-        for server_id in agent.allowed_mcp_ids:
+        selected_servers = state.get("run_options", {}).get("mcp_server_ids")
+        server_ids = agent.allowed_mcp_ids if selected_servers is None else selected_servers
+        if any(server_id not in agent.allowed_mcp_ids for server_id in server_ids):
+            raise WorkflowError("MCP server authorization changed during execution")
+        for server_id in server_ids:
             try:
                 server = await self.session.get(MCPServerConfig, UUID(server_id), populate_existing=True)
             except ValueError as exc:

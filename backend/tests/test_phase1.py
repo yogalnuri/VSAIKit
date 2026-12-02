@@ -8,7 +8,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.deps import get_db
 from app.db.base import Base
@@ -24,39 +24,44 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest_asyncio.fixture
-async def phase_client():
-    engine = create_async_engine(os.environ["DATABASE_URL"])
+async def phase_client(monkeypatch):
+    from app.api.v1 import executions
+
+    schema = f"phase1_test_{uuid.uuid4().hex}"
+    admin = create_async_engine(os.environ["DATABASE_URL"])
+    async with admin.begin() as connection:
+        await connection.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+    engine = create_async_engine(
+        os.environ["DATABASE_URL"],
+        connect_args={"server_settings": {"search_path": f'"{schema}",public'}},
+    )
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(executions, "worker_sessions", sessions)
     try:
-        async with engine.connect() as connection:
-            transaction = await connection.begin()
+        async with engine.begin() as connection:
+            await connection.run_sync(lambda conn: Base.metadata.create_all(conn, checkfirst=False))
+        async with sessions() as session:
+            await run_seed(session)
+            await session.commit()
+
+            async def override_db():
+                async with sessions() as request_session:
+                    yield request_session
+
+            app.dependency_overrides[get_db] = override_db
             try:
-                schema = f"phase1_test_{uuid.uuid4().hex}"
-                await connection.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
-                await connection.exec_driver_sql(f'SET LOCAL search_path TO "{schema}", public')
-                await connection.run_sync(
-                    lambda conn: Base.metadata.create_all(conn, checkfirst=False)
-                )
-                async with AsyncSession(
-                    bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
-                ) as session:
-                    await run_seed(session)
-                    await session.commit()
-
-                    async def override_db():
-                        yield session
-
-                    app.dependency_overrides[get_db] = override_db
-                    try:
-                        async with AsyncClient(
-                            transport=ASGITransport(app=app), base_url="http://test"
-                        ) as client:
-                            yield client, session
-                    finally:
-                        app.dependency_overrides.pop(get_db, None)
+                async with AsyncClient(
+                    transport=ASGITransport(app=app), base_url="http://test"
+                ) as client:
+                    yield client, session
             finally:
-                await transaction.rollback()
+                await executions.shutdown_workers()
+                app.dependency_overrides.pop(get_db, None)
     finally:
         await engine.dispose()
+        async with admin.begin() as connection:
+            await connection.exec_driver_sql(f'DROP SCHEMA "{schema}" CASCADE')
+        await admin.dispose()
 
 
 async def login(client: AsyncClient) -> dict[str, str]:
@@ -79,6 +84,9 @@ async def test_health_check(phase_client):
 async def test_health_reports_database_failure(phase_client, monkeypatch):
     client, session = phase_client
     monkeypatch.setattr(session, "execute", AsyncMock(side_effect=SQLAlchemyError("unavailable")))
+    async def failing_db():
+        yield session
+    app.dependency_overrides[get_db] = failing_db
     response = await client.get("/api/v1/health")
     assert response.status_code == 503
     assert response.json()["detail"] == "Database unavailable"

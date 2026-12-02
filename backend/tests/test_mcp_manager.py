@@ -167,7 +167,7 @@ async def test_discovery_endpoint_persists_and_handles_errors(phase_client, monk
 
     async def changed(_):
         server.command_or_url = "changed"
-        await session.flush()
+        await session.commit()
         return tools
 
     mock.side_effect = changed

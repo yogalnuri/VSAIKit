@@ -60,6 +60,20 @@ assigned to them by default. LLM keys must be configured before use. The backend
 image provides Node.js and an empty `/workspace` for the example MCP server.
 Do not expose this development setup or use the demo account in production.
 
+### Cliente web móvil (PWA)
+
+El cliente mobile-first está en `mobile-web/`. Ejecuta `npm ci`, copia
+`.env.example` a `.env.local` y arranca con `npm run dev`. La URL del backend
+debe terminar en `/api/v1`. Las instrucciones de instalación en iOS/Android,
+seguridad y limitaciones están en `mobile-web/README.md`.
+
+El despliegue público en Vercel todavía no está configurado.
+
+Capturas con datos sintéticos, en un viewport de 375 × 812:
+
+<img src="docs/mobile-pwa-nueva.png" alt="Nueva incidencia en la PWA" width="220">
+<img src="docs/mobile-pwa-aprobacion.png" alt="Aprobación de una ejecución en la PWA" width="220">
+
 ### Panel web (fase 3)
 
 El panel Next.js está en `web/`. Con Docker y el backend iniciados, ejecuta:
@@ -71,9 +85,18 @@ Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Abre `http://localhost:3000/login`. Las secciones son espacios reservados
-hasta las tareas 3.2 y 3.3. La configuración, el almacenamiento de sesión y las
-instrucciones de prueba se explican en `web/README.md`.
+Abre `http://localhost:3000/login`. El panel permite configurar modelos,
+prompts, servidores MCP y agentes, gestionar conocimiento y ejecutar tickets
+con aprobaciones y métricas. La configuración, las limitaciones de seguridad y
+las instrucciones de prueba se explican en `web/README.md`.
+Para una guía de uso de la web y de la extensión, consulta el
+[manual de usuario](docs/MANUAL_USUARIO.md).
+
+### Extensión de VS Code (fase 4)
+
+La extensión independiente está en `vscode-extension/`. Incluye contexto del
+workspace, ejecución SSE, revisión de parches y fallback local con Genkit y
+Ollama. Consulta `vscode-extension/README.md` para instalarla y usarla.
 
 ### Authentication and LLM gateway
 
@@ -146,7 +169,14 @@ survive container recreation.
 
 The authenticated `POST /api/v1/executions/stream` accepts
 `{"ticket_text": "...", "workflow_type": "auto", "workspace_context": {}}`
-and streams SSE. Only `auto` is supported currently. The first
+and streams SSE. `workflow_type` can also be `incidencia`, `requerimiento`,
+or `consulta`; these force the selected route while retaining the router's
+original classification in the execution trace. Optional `model_id` selects
+one model for the entire execution, and `mcp_server_ids` restricts Knowledge
+to an active subset of its currently authorized MCP servers. An empty list
+disables MCP; an omitted or null list uses the agent configuration. These
+overrides persist through approval pauses without changing shared settings.
+The first
 `execution_started` event contains the execution ID; subsequent events include
 `node_started`, `tool_called`, `node_completed`, `approval_required`,
 `workflow_completed` or `error`. Each event has a JSON `data` field and an
@@ -160,11 +190,16 @@ The stream closes at an approval pause. Submit
 response is another SSE stream, ending at the next pause or completion.
 Use `GET /api/v1/executions` (`limit` and `offset` supported) and
 `GET /api/v1/executions/{id}` for the owner's history and audit trace. Another
-user cannot read or approve an execution. A disconnected SSE client cancels
-the current segment and records it as failed; re-open history to inspect it.
-Persisted pauses survive restarts, but an interrupted `running` execution is
-not automatically resumed. A provider call already sent or an MCP side effect
-already performed cannot be undone by cancellation.
+user cannot read or approve an execution. Disconnecting an SSE client does not
+cancel the worker. Reconnect with `GET /api/v1/executions/{id}/events?after=N`
+using the last received event's numeric `cursor`; only the owner can observe
+the stream. Do not retry creation or approval POSTs automatically.
+
+Workers run in the backend process, not in a durable job queue. A graceful
+shutdown cancels running work and marks it failed; an abrupt process failure
+may leave it `running`, and it is not automatically restarted. Persisted
+approval pauses survive restarts. A provider call already sent or an MCP side
+effect already performed cannot be undone by cancellation.
 
 For example, after obtaining a bearer token in `$token` (PowerShell):
 
@@ -227,6 +262,10 @@ PostgreSQL settings does not modify existing credentials or databases.
 
 ## Features
 
+The following section describes the legacy extension. The current AI Delivery
+application is in `backend/`, `web/`, and `vscode-extension/`; its architectural
+refactoring is still in progress.
+
 - 🏗️ **Clean Architecture** - Presentation, Application, Domain, Infrastructure, and Shared layers
 - 🔌 **AI Provider Abstraction** - Ready for Genkit and multiple AI providers
 - 🎨 **Sidebar & WebView** - Built-in UI components
@@ -239,7 +278,7 @@ PostgreSQL settings does not modify existing credentials or databases.
 ## Project Structure
 
 ```
-src/
+legacy-extension/src/
 ├── extension.ts              # Extension entry point
 ├── presentation/             # UI Layer
 │   ├── sidebar/             # Sidebar webview
@@ -334,27 +373,27 @@ npm run clean               # Remove build artifacts
 
 ### Clean Architecture Layers
 
-#### 1. **Presentation Layer** (`src/presentation/`)
+#### 1. **Presentation Layer** (`legacy-extension/src/presentation/`)
 - Handles all UI interactions (sidebar, webview, commands)
 - No business logic
 - Delegates to Application layer
 
-#### 2. **Application Layer** (`src/application/`)
+#### 2. **Application Layer** (`legacy-extension/src/application/`)
 - Orchestrates business processes
 - Contains use cases and services
 - Coordinates between Presentation and Domain layers
 
-#### 3. **Domain Layer** (`src/domain/`)
+#### 3. **Domain Layer** (`legacy-extension/src/domain/`)
 - Pure business logic
 - Entities, value objects, and repository interfaces
 - No external dependencies
 
-#### 4. **Infrastructure Layer** (`src/infrastructure/`)
+#### 4. **Infrastructure Layer** (`legacy-extension/src/infrastructure/`)
 - External service integrations (AI providers, logging, config)
 - Implements domain repository interfaces
 - Handles external communication
 
-#### 5. **Shared Layer** (`src/shared/`)
+#### 5. **Shared Layer** (`legacy-extension/src/shared/`)
 - Cross-cutting utilities, types, and constants
 - Logging, type definitions
 - No business logic
@@ -369,7 +408,7 @@ The extension uses an abstraction for AI providers, making it easy to add new on
 
 ### Adding a New Provider
 
-1. Create a new provider in `src/infrastructure/ai/`:
+1. Create a new provider in `legacy-extension/src/infrastructure/ai/`:
 
 ```typescript
 export class NewAIProvider extends BaseAIProvider {
@@ -416,9 +455,9 @@ npm run test:integration   # Integration tests only
 
 ### Test Structure
 
-- Unit tests: `src/tests/unit/`
-- Integration tests: `src/tests/integration/`
-- Test fixtures: `src/tests/fixtures/`
+- Unit tests: `legacy-extension/src/tests/unit/`
+- Integration tests: `legacy-extension/src/tests/integration/`
+- Test fixtures: `legacy-extension/src/tests/fixtures/`
 
 ## CI/CD Pipeline
 
@@ -489,11 +528,11 @@ import { SidebarProvider } from '@presentation/sidebar/sidebarProvider';
 ```
 
 Available aliases:
-- `@presentation/*` → `src/presentation/*`
-- `@application/*` → `src/application/*`
-- `@domain/*` → `src/domain/*`
-- `@infrastructure/*` → `src/infrastructure/*`
-- `@shared/*` → `src/shared/*`
+- `@presentation/*` → `legacy-extension/src/presentation/*`
+- `@application/*` → `legacy-extension/src/application/*`
+- `@domain/*` → `legacy-extension/src/domain/*`
+- `@infrastructure/*` → `legacy-extension/src/infrastructure/*`
+- `@shared/*` → `legacy-extension/src/shared/*`
 
 ## Debugging
 

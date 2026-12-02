@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from app.domain.knowledge import split_document
 from app.models import KnowledgeChunk
 
 logger = logging.getLogger(__name__)
@@ -50,21 +51,7 @@ class RAGService:
     async def ingest_document(
         self, source_name: str, content: str, chunk_size: int = 800, overlap: int = 100
     ) -> int:
-        if not source_name.strip() or len(source_name) > 255:
-            raise ValueError("Source name must contain 1 to 255 characters")
-        if not content.strip():
-            raise ValueError("Document content must not be empty")
-        if chunk_size <= 0 or overlap < 0 or overlap >= chunk_size:
-            raise ValueError("Chunk size must be positive and overlap smaller than chunk size")
-
-        chunks = []
-        start = 0
-        while start < len(content):
-            end = min(start + chunk_size, len(content))
-            chunks.append(content[start:end])
-            if end == len(content):
-                break
-            start = end - overlap
+        chunks = split_document(source_name, content, chunk_size, overlap)
 
         vectors = await run_in_threadpool(_embed_texts, chunks)
         self.session.add_all(

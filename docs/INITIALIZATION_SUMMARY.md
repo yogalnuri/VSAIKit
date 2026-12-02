@@ -151,7 +151,7 @@ npm run clean               # Remove build artifacts
 
 ```
 ai-vscode-extension/
-├── src/
+├── legacy-extension/src/
 │   ├── extension.ts                 # Entry point
 │   ├── presentation/                # UI components
 │   ├── application/                 # Business logic

@@ -121,7 +121,7 @@ npm run publish                 # Publish to marketplace
 ## 🗂️ Project Structure
 
 ```
-src/
+legacy-extension/src/
 ├── extension.ts                 # Extension entry point
 ├── presentation/                # UI layer (sidebar, webview, commands)
 ├── application/                 # Business logic (services, DTOs)
@@ -169,7 +169,7 @@ Press **F5** in VS Code to launch the debugger
 - Check the sidebar
 
 ### 4. **Write Code**
-- Explore `src/` folders
+- Explore `legacy-extension/src/` folders
 - Add features following Clean Architecture
 - Write tests alongside
 
@@ -297,10 +297,10 @@ You now have:
 
 ### 🌟 Key Files to Explore
 
-1. **[src/extension.ts](src/extension.ts)** - Extension entry point
-2. **[src/application/services/aiService.ts](src/application/services/aiService.ts)** - AI orchestration
-3. **[src/infrastructure/ai/baseProvider.ts](src/infrastructure/ai/baseProvider.ts)** - AI provider abstraction
-4. **[src/presentation/sidebar/sidebarProvider.ts](src/presentation/sidebar/sidebarProvider.ts)** - UI implementation
+1. **[legacy-extension/src/extension.ts](legacy-extension/src/extension.ts)** - Extension entry point
+2. **[legacy-extension/src/application/services/aiService.ts](legacy-extension/src/application/services/aiService.ts)** - AI orchestration
+3. **[legacy-extension/src/infrastructure/ai/baseProvider.ts](legacy-extension/src/infrastructure/ai/baseProvider.ts)** - AI provider abstraction
+4. **[legacy-extension/src/presentation/sidebar/sidebarProvider.ts](legacy-extension/src/presentation/sidebar/sidebarProvider.ts)** - UI implementation
 5. **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** - Design patterns
 
 ---

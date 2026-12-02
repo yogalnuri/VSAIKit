@@ -1,6 +1,6 @@
 .vscodeignore
 out/
-src/
+legacy-extension/src/
 test/
 dist/**/*.map
 **/*.test.ts

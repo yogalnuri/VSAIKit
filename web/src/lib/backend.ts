@@ -28,6 +28,6 @@ export function backendRequest(path: string, init?: RequestInit): Promise<Respon
     ...init,
     cache: 'no-store',
     redirect: 'error',
-    signal: AbortSignal.timeout(10000),
+    signal: init?.signal ?? AbortSignal.timeout(10000),
   });
 }

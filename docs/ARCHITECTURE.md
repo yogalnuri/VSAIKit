@@ -1,12 +1,15 @@
 # Architecture Guide
 
+This guide describes the legacy extension in `legacy-extension/src/`, not the
+current backend, web application, or VS Code extension.
+
 ## Overview
 
 This extension follows **Clean Architecture** principles, separating concerns into distinct layers with unidirectional dependencies.
 
 ## Layers
 
-### 1. Presentation Layer (`src/presentation/`)
+### 1. Presentation Layer (`legacy-extension/src/presentation/`)
 
 **Responsibility**: User interaction and UI
 
@@ -27,7 +30,7 @@ This extension follows **Clean Architecture** principles, separating concerns in
 
 **Key Principle**: Thin layer, no business logic
 
-### 2. Application Layer (`src/application/`)
+### 2. Application Layer (`legacy-extension/src/application/`)
 
 **Responsibility**: Orchestrating use cases and business processes
 
@@ -43,7 +46,7 @@ This extension follows **Clean Architecture** principles, separating concerns in
 
 **Key Principle**: Coordinates between layers, no low-level implementation details
 
-### 3. Domain Layer (`src/domain/`)
+### 3. Domain Layer (`legacy-extension/src/domain/`)
 
 **Responsibility**: Pure business logic and domain models
 
@@ -62,7 +65,7 @@ This extension follows **Clean Architecture** principles, separating concerns in
 
 **Key Principle**: Independent of any framework or library
 
-### 4. Infrastructure Layer (`src/infrastructure/`)
+### 4. Infrastructure Layer (`legacy-extension/src/infrastructure/`)
 
 **Responsibility**: External service integration
 
@@ -83,7 +86,7 @@ This extension follows **Clean Architecture** principles, separating concerns in
 
 **Key Principle**: Implementation details of external services
 
-### 5. Shared Layer (`src/shared/`)
+### 5. Shared Layer (`legacy-extension/src/shared/`)
 
 **Responsibility**: Cross-cutting utilities and types
 
@@ -182,14 +185,14 @@ closes each stream when the workflow pauses or completes.
 
 ### Example: Adding a New AI Provider
 
-1. Create provider in `src/infrastructure/ai/newProvider.ts`
+1. Create provider in `legacy-extension/src/infrastructure/ai/newProvider.ts`
    ```typescript
    export class NewProvider extends BaseAIProvider { }
    ```
 
 2. Register in `AIProviderFactory.instantiateProvider()`
 
-3. Update constants in `src/shared/constants/index.ts`
+3. Update constants in `legacy-extension/src/shared/constants/index.ts`
 
 4. Add configuration in `package.json`
 
@@ -197,14 +200,14 @@ closes each stream when the workflow pauses or completes.
 
 - **Unit Tests**: Test individual services in isolation
 - **Integration Tests**: Test layer interactions
-- **Fixtures**: Mock data in `src/tests/fixtures/`
+- **Fixtures**: Mock data in `legacy-extension/src/tests/fixtures/`
 
 ## Extension Points
 
 ### Adding a Repository
 
-1. Define interface in `src/domain/repositories/`
-2. Implement in `src/infrastructure/`
+1. Define interface in `legacy-extension/src/domain/repositories/`
+2. Implement in `legacy-extension/src/infrastructure/`
 3. Inject into services
 
 ### Adding Logging Destinations

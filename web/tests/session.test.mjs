@@ -13,6 +13,9 @@ async function listen(server) {
 
 test('session protects navigation and keeps the JWT in an HttpOnly cookie', { timeout: 60000 }, async (t) => {
   const token = 'header.payload.signature';
+  let upstreamAuthorization = '';
+  let upstreamCookie = '';
+  let streamFinished = false;
   const backend = http.createServer(async (request, response) => {
     if (request.url === '/api/v1/auth/login' && request.method === 'POST') {
       let raw = '';
@@ -28,6 +31,18 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
     } else if (request.url === '/api/v1/auth/me' && request.headers.authorization === `Bearer ${token}`) {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ id: 'test-id', email: 'test@example.invalid', full_name: 'Test', is_active: true }));
+    } else if (request.url === '/api/v1/models' && request.method === 'GET') {
+      upstreamAuthorization = request.headers.authorization ?? '';
+      upstreamCookie = request.headers.cookie ?? '';
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify([{ id: '1', name: 'synthetic model' }]));
+    } else if (request.url === '/api/v1/executions/stream' && request.method === 'POST') {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write('event: execution_started\ndata: {"event":"execution_started"}\n\n');
+      setTimeout(() => {
+        streamFinished = true;
+        response.end('event: workflow_completed\ndata: {"event":"workflow_completed"}\n\n');
+      }, 300);
     } else {
       response.writeHead(401);
       response.end();
@@ -103,8 +118,38 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
   for (const route of routes) {
     const response = await fetch(`${origin}/${route}`, { headers: { cookie: cookieHeader }, redirect: 'manual' });
     assert.equal(response.status, 200, route);
-    assert.match(await response.text(), /Disponible en una próxima tarea/);
+    assert.doesNotMatch(await response.text(), /Disponible en una próxima tarea/);
   }
+  const proxied = await fetch(`${origin}/api/backend/models`, {
+    headers: { cookie: cookieHeader, authorization: 'Bearer attacker-token' },
+  });
+  assert.equal(proxied.status, 200);
+  assert.equal((await proxied.json())[0].name, 'synthetic model');
+  assert.equal(upstreamAuthorization, `Bearer ${token}`);
+  assert.equal(upstreamCookie, '');
+  assert.equal((await fetch(`${origin}/api/backend/auth/me`, { headers: { cookie: cookieHeader } })).status, 404);
+  assert.equal((await fetch(`${origin}/api/backend/models`, {
+    method: 'POST', headers: { cookie: cookieHeader, origin: 'https://attacker.invalid', 'content-type': 'application/json' }, body: '{}',
+  })).status, 403);
+  assert.equal((await fetch(`${origin}/api/backend/models`, {
+    method: 'POST', headers: { cookie: cookieHeader, origin, 'content-type': 'application/json' }, body: 'x'.repeat(3 * 1024 * 1024 + 1),
+  })).status, 413);
+  const streamed = await fetch(`${origin}/api/backend/executions/stream`, {
+    method: 'POST', headers: { cookie: cookieHeader, origin, 'content-type': 'application/json' }, body: '{}',
+  });
+  assert.equal(streamed.status, 200);
+  assert.match(streamed.headers.get('content-type'), /text\/event-stream/);
+  const reader = streamed.body.getReader();
+  const first = await reader.read();
+  assert.match(new TextDecoder().decode(first.value), /execution_started/);
+  assert.equal(streamFinished, false, 'SSE should be forwarded before the stream completes');
+  let remainder = '';
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    remainder += new TextDecoder().decode(chunk.value);
+  }
+  assert.match(remainder, /workflow_completed/);
   assert.equal((await fetch(`${origin}/unknown`, { headers: { cookie: cookieHeader } })).status, 404);
   const invalidSession = await fetch(`${origin}/agents`, {
     headers: { cookie: 'tfm_session=invalid' },

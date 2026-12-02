@@ -5,7 +5,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated, Any
 from uuid import UUID
 
-import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +13,8 @@ from sse_starlette.sse import EventSourceResponse
 from app.agents.graph import AgentWorkflow, WorkflowError
 from app.agents.state import AgentWorkflowState
 from app.api.deps import get_current_user, get_db
-from app.models import ExecutionRun, User
+from app.db.session import AsyncSessionLocal
+from app.models import AgentConfig, ExecutionRun, LLMModelConfig, MCPServerConfig, User
 from app.schemas.execution import ApprovalRequest, ExecutionCreate, ExecutionRead
 
 logger = logging.getLogger(__name__)
@@ -22,6 +22,8 @@ router = APIRouter(prefix="/executions", tags=["executions"])
 DB = Annotated[AsyncSession, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 EventSink = Callable[[dict[str, Any], AgentWorkflowState], Awaitable[None]]
+worker_sessions = AsyncSessionLocal
+workers: set[asyncio.Task[None]] = set()
 
 
 def create_workflow(session: AsyncSession, on_event: EventSink) -> AgentWorkflow:
@@ -42,28 +44,6 @@ async def _owned_execution(
     return execution
 
 
-def _event_payload(
-    execution_id: UUID, event: dict[str, Any], state: AgentWorkflowState
-) -> dict[str, Any]:
-    payload = {"execution_id": str(execution_id), **event}
-    if event["event"] == "node_completed":
-        output_keys = {
-            "router": "route_decision", "knowledge": "knowledge_summary",
-            "architect": "architect_proposal", "developer": "developer_proposal",
-        }
-        payload["output"] = state[output_keys[event["node"]]]
-    elif event["event"] == "approval_required":
-        payload["architect_proposal"] = state["architect_proposal"]
-    elif event["event"] == "workflow_completed":
-        payload["output"] = {
-            key: state[key] for key in
-            ("route_decision", "knowledge_summary", "architect_proposal", "developer_proposal")
-        }
-    payload["total_tokens"] = state["total_tokens"]
-    payload["total_cost"] = state["total_cost"]
-    return payload
-
-
 async def _mark_failed(session: AsyncSession, execution_id: UUID, reason: str) -> None:
     await session.rollback()
     execution = await session.scalar(
@@ -81,59 +61,82 @@ async def _mark_failed(session: AsyncSession, execution_id: UUID, reason: str) -
         await session.commit()
 
 
-class ExecutionStream:
-    def __init__(self, session: AsyncSession, execution_id: UUID):
-        self.session = session
-        self.execution_id = execution_id
-        self.queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
-        self.workflow = create_workflow(session, self.on_event)
+async def _ignore_event(event: dict[str, Any], state: AgentWorkflowState) -> None:
+    pass
 
-    async def on_event(self, event: dict[str, Any], state: AgentWorkflowState) -> None:
-        await self.queue.put(_event_payload(self.execution_id, event, state))
 
-    async def _produce(self, operation: Callable[[], Awaitable[None]]) -> None:
+async def _run_worker(
+    execution_id: UUID, operation: Callable[[AgentWorkflow], Awaitable[None]]
+) -> None:
+    async with worker_sessions() as session:
         try:
-            await operation()
+            await operation(create_workflow(session, _ignore_event))
         except asyncio.CancelledError:
-            await _mark_failed(self.session, self.execution_id, "client_disconnected")
+            await _mark_failed(session, execution_id, "worker_shutdown")
             raise
         except Exception as exc:
             logger.error("Execution stream failed (%s)", type(exc).__name__)
             try:
-                await _mark_failed(self.session, self.execution_id, "execution_error")
+                await _mark_failed(session, execution_id, "execution_error")
             except Exception as persistence_error:
                 logger.error("Could not persist execution failure (%s)", type(persistence_error).__name__)
-            await self.queue.put({
-                "event": "error", "execution_id": str(self.execution_id),
-                "message": "Workflow execution failed",
-            })
-        finally:
-            await self.queue.put(None)
 
-    async def events(self, operation: Callable[[], Awaitable[None]]) -> AsyncIterator[dict[str, str]]:
-        task = asyncio.create_task(self._produce(operation))
-        try:
-            while True:
-                event = await self.queue.get()
-                if event is None:
-                    break
-                yield {
-                    "event": event["event"],
-                    "data": json.dumps(event, ensure_ascii=False),
+
+def _start_worker(execution_id: UUID, operation: Callable[[AgentWorkflow], Awaitable[None]]) -> None:
+    task = asyncio.create_task(_run_worker(execution_id, operation))
+    workers.add(task)
+    task.add_done_callback(_worker_done)
+
+
+def _worker_done(task: asyncio.Task[None]) -> None:
+    workers.discard(task)
+    if not task.cancelled() and (error := task.exception()) is not None:
+        logger.error("Execution worker terminated unexpectedly (%s)", type(error).__name__)
+
+
+async def shutdown_workers() -> None:
+    pending = tuple(workers)
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
+
+
+async def _events(
+    session: AsyncSession, execution_id: UUID, user_id: UUID, after: int, started: bool = False
+) -> AsyncIterator[dict[str, str]]:
+    if started:
+        yield {
+            "id": "0", "event": "execution_started",
+            "data": json.dumps({"event": "execution_started", "execution_id": str(execution_id), "cursor": 0}),
+        }
+    cursor = after
+    while True:
+        execution = await _owned_execution(session, execution_id, user_id)
+        trace = list(execution.trace_json)
+        status = execution.status
+        await session.rollback()
+        for index, event in enumerate(trace[cursor:], start=cursor + 1):
+            payload = {"execution_id": str(execution_id), **event, "cursor": index}
+            yield {"id": str(index), "event": event["event"], "data": json.dumps(payload, ensure_ascii=False)}
+            cursor = index
+        if status != "running":
+            if status == "failed":
+                payload = {
+                    "event": "error", "execution_id": str(execution_id),
+                    "cursor": cursor, "message": "Workflow execution failed",
                 }
-        finally:
-            if not task.done():
-                task.cancel()
-            with anyio.CancelScope(shield=True):
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
+                yield {"event": "error", "data": json.dumps(payload)}
+            return
+        await asyncio.sleep(0.25)
 
-    def response(self, operation: Callable[[], Awaitable[None]]) -> EventSourceResponse:
-        return EventSourceResponse(
-            self.events(operation), headers={"Cache-Control": "no-cache, no-transform"}
-        )
+
+def _response(
+    session: AsyncSession, execution_id: UUID, user_id: UUID, after: int, started: bool = False
+) -> EventSourceResponse:
+    return EventSourceResponse(
+        _events(session, execution_id, user_id, after, started),
+        headers={"Cache-Control": "no-cache, no-transform"},
+    )
 
 
 @router.post(
@@ -142,19 +145,35 @@ class ExecutionStream:
     responses={200: {"content": {"text/event-stream": {}}}},
 )
 async def stream_execution(payload: ExecutionCreate, user: CurrentUser, session: DB):
+    if payload.model_id is not None and await session.get(LLMModelConfig, payload.model_id) is None:
+        raise HTTPException(status_code=422, detail="LLM model does not exist")
+    if payload.mcp_server_ids:
+        agents = (await session.scalars(
+            select(AgentConfig).where(AgentConfig.role == "knowledge")
+        )).all()
+        if len(agents) != 1:
+            raise HTTPException(status_code=422, detail="Knowledge agent configuration is invalid")
+        for server_id in set(payload.mcp_server_ids):
+            server = await session.get(MCPServerConfig, server_id)
+            if str(server_id) not in agents[0].allowed_mcp_ids or server is None or not server.is_active:
+                raise HTTPException(status_code=422, detail="MCP server is not active and authorized")
     execution = ExecutionRun(
         user_id=user.id, input_ticket=payload.ticket_text, workflow_type=payload.workflow_type
     )
     session.add(execution)
     await session.commit()
     execution_id = execution.id
-    stream = ExecutionStream(session, execution_id)
-    await stream.queue.put({"event": "execution_started", "execution_id": str(execution_id)})
+    async def run(workflow: AgentWorkflow) -> None:
+        await workflow.start(execution_id, payload.workspace_context, {
+            "model_id": str(payload.model_id) if payload.model_id else None,
+            "mcp_server_ids": (
+                list(dict.fromkeys(str(item) for item in payload.mcp_server_ids))
+                if payload.mcp_server_ids is not None else None
+            ),
+        })
 
-    async def run() -> None:
-        await stream.workflow.start(execution_id, payload.workspace_context)
-
-    return stream.response(run)
+    _start_worker(execution_id, run)
+    return _response(session, execution_id, user.id, 0, started=True)
 
 
 @router.post(
@@ -168,25 +187,36 @@ async def approve_execution(
     execution = await _owned_execution(session, execution_id, user.id, lock=True)
     if execution.status != "waiting_approval":
         raise HTTPException(status_code=409, detail="Execution is not awaiting approval")
-    stream = ExecutionStream(session, execution_id)
+    before = len(execution.trace_json)
     try:
-        state, should_run = await stream.workflow.prepare_resume(
+        state, should_run = await create_workflow(session, _ignore_event).prepare_resume(
             execution_id, payload.approved, payload.feedback
         )
     except WorkflowError as exc:
         await session.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    async def run() -> None:
-        if should_run:
-            await stream.workflow.run_prepared(state)
-        else:
-            await stream.queue.put({
-                "event": "error", "execution_id": str(execution_id),
-                "message": "Workflow stopped after approval was rejected",
-            })
+    async def run(workflow: AgentWorkflow) -> None:
+        await workflow.run_prepared(state)
 
-    return stream.response(run)
+    if should_run:
+        _start_worker(execution_id, run)
+    return _response(session, execution_id, user.id, before)
+
+
+@router.get(
+    "/{execution_id}/events",
+    response_class=EventSourceResponse,
+    responses={200: {"content": {"text/event-stream": {}}}},
+)
+async def observe_execution(
+    execution_id: UUID, user: CurrentUser, session: DB,
+    after: Annotated[int, Query(ge=0)] = 0,
+):
+    execution = await _owned_execution(session, execution_id, user.id)
+    if after > len(execution.trace_json):
+        raise HTTPException(status_code=422, detail="Event cursor is out of range")
+    return _response(session, execution_id, user.id, after)
 
 
 @router.get("", response_model=list[ExecutionRead])

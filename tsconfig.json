@@ -4,7 +4,7 @@
     "module": "commonjs",
     "lib": ["ES2020"],
     "outDir": "./dist",
-    "rootDir": "./src",
+    "rootDir": "./legacy-extension/src",
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
@@ -19,13 +19,13 @@
     "emitDecoratorMetadata": true,
     "baseUrl": ".",
     "paths": {
-      "@presentation/*": ["src/presentation/*"],
-      "@application/*": ["src/application/*"],
-      "@domain/*": ["src/domain/*"],
-      "@infrastructure/*": ["src/infrastructure/*"],
-      "@shared/*": ["src/shared/*"]
+      "@presentation/*": ["legacy-extension/src/presentation/*"],
+      "@application/*": ["legacy-extension/src/application/*"],
+      "@domain/*": ["legacy-extension/src/domain/*"],
+      "@infrastructure/*": ["legacy-extension/src/infrastructure/*"],
+      "@shared/*": ["legacy-extension/src/shared/*"]
     }
   },
-  "include": ["src"],
+  "include": ["legacy-extension/src"],
   "exclude": ["node_modules", "dist", "**/*.test.ts"]
 }

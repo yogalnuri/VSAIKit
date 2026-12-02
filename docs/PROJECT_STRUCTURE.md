@@ -22,7 +22,7 @@ ai-vscode-extension/
 │
 ├── media/                            # Icons, images, etc.
 │
-├── src/
+├── legacy-extension/src/
 │   ├── extension.ts                  # Extension entry point
 │   │
 │   ├── presentation/                 # UI Layer
@@ -95,24 +95,24 @@ ai-vscode-extension/
 
 ## Layer Responsibilities
 
-### Presentation Layer (`src/presentation/`)
+### Presentation Layer (`legacy-extension/src/presentation/`)
 - **Sidebar**: Webview for the activity bar sidebar
 - **WebView**: Main panel webview for detailed UI
 - **Commands**: VS Code command registration and execution
 - **Responsibility**: Handle user interactions, delegate to Application layer
 
-### Application Layer (`src/application/`)
+### Application Layer (`legacy-extension/src/application/`)
 - **AIService**: Orchestrates AI operations
 - **DTOs**: Define data shapes for communication
 - **Responsibility**: Coordinate between Presentation and Domain layers
 
-### Domain Layer (`src/domain/`)
+### Domain Layer (`legacy-extension/src/domain/`)
 - **Entities**: Business objects (Message, AISession)
 - **Repositories**: Data access contracts (interfaces only)
 - **ValueObjects**: Immutable domain objects
 - **Responsibility**: Pure business logic, no external dependencies
 
-### Infrastructure Layer (`src/infrastructure/`)
+### Infrastructure Layer (`legacy-extension/src/infrastructure/`)
 - **AI Providers**: Actual AI service implementations
   - `BaseAIProvider`: Abstract base class
   - `MockAIProvider`: For testing
@@ -121,7 +121,7 @@ ai-vscode-extension/
 - **Logger**: Logging implementation
 - **Responsibility**: External service integration
 
-### Shared Layer (`src/shared/`)
+### Shared Layer (`legacy-extension/src/shared/`)
 - **Types**: Interfaces and type definitions
 - **Constants**: Global constants and configuration keys
 - **Utils**: Helper functions and utilities
@@ -146,11 +146,11 @@ import { SidebarProvider } from '@presentation/sidebar/sidebarProvider';
 ```
 
 Available aliases:
-- `@presentation/*` → `src/presentation/*`
-- `@application/*` → `src/application/*`
-- `@domain/*` → `src/domain/*`
-- `@infrastructure/*` → `src/infrastructure/*`
-- `@shared/*` → `src/shared/*`
+- `@presentation/*` → `legacy-extension/src/presentation/*`
+- `@application/*` → `legacy-extension/src/application/*`
+- `@domain/*` → `legacy-extension/src/domain/*`
+- `@infrastructure/*` → `legacy-extension/src/infrastructure/*`
+- `@shared/*` → `legacy-extension/src/shared/*`
 
 ## Configuration Files
 
@@ -202,7 +202,7 @@ node_modules/
 ## Testing Structure
 
 ```
-src/tests/
+legacy-extension/src/tests/
 ├── unit/                # Unit tests (isolated components)
 ├── integration/         # Integration tests (component interactions)
 ├── fixtures/            # Test data and mocks
@@ -232,7 +232,7 @@ When adding a new file:
 Example structure for a new provider:
 
 ```typescript
-// src/infrastructure/ai/openaiProvider.ts
+// legacy-extension/src/infrastructure/ai/openaiProvider.ts
 export class OpenAIProvider extends BaseAIProvider {
   name = 'OpenAI';
   

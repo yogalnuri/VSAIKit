@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from app.api.v1.router import router as api_router
+from app.api.v1.executions import shutdown_workers
 from app.core.config import settings
 from app.db.init_db import enable_pgvector
 from app.db.seed import run_seed
@@ -42,6 +43,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await run_seed(session)
         yield
     finally:
+        await shutdown_workers()
         await to_thread(shutdown_langfuse)
         await engine.dispose()
 

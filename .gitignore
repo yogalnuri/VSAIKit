@@ -9,6 +9,9 @@ coverage/
 .env.local
 *.code-workspace
 .vscode/
+!vscode-extension/.vscode/
+!vscode-extension/.vscode/launch.json
+!vscode-extension/.vscode/tasks.json
 out/
 .venv/
 __pycache__/

@@ -1,4 +1,4 @@
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 
 class AgentWorkflowState(TypedDict):
@@ -16,3 +16,4 @@ class AgentWorkflowState(TypedDict):
     total_cost: float
     entry_node: str
     pending_role: str | None
+    run_options: NotRequired[dict[str, Any]]

@@ -139,7 +139,7 @@ npm test -- --inspect-brk
 ### Writing Tests
 
 ```typescript
-// src/tests/unit/myFeature.test.ts
+// legacy-extension/src/tests/unit/myFeature.test.ts
 suite('My Feature Tests', () => {
   test('Should do something', () => {
     // Your test

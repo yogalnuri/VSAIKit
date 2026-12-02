@@ -1,0 +1,84 @@
+{
+  "name": "ai-delivery-control-plane",
+  "displayName": "AI Delivery Control Plane",
+  "description": "Asistente de desarrollo con flujos de agentes y revisión de parches.",
+  "version": "0.1.0",
+  "publisher": "tfm-local",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yogalnuri/VSAIKit"
+  },
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": ["AI", "Other"],
+  "main": "./dist/extension.js",
+  "activationEvents": ["onView:tfmAgents.sidebar"],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "tfmAgents", "title": "AI Delivery", "icon": "media/icon.svg" }
+      ]
+    },
+    "views": {
+      "tfmAgents": [
+        { "id": "tfmAgents.sidebar", "name": "AI Delivery", "type": "webview" }
+      ]
+    },
+    "commands": [
+      { "command": "tfmAgents.analyzeSelection", "title": "AI Delivery: Analizar selección" },
+      { "command": "tfmAgents.solveIssue", "title": "AI Delivery: Resolver incidencia" },
+      { "command": "tfmAgents.openSettings", "title": "AI Delivery: Abrir configuración" },
+      { "command": "tfmAgents.login", "title": "AI Delivery: Iniciar sesión" },
+      { "command": "tfmAgents.logout", "title": "AI Delivery: Cerrar sesión" },
+      { "command": "tfmAgents.acceptPatch", "title": "AI Delivery: Aceptar parche revisado" }
+    ],
+    "configuration": {
+      "title": "AI Delivery Control Plane",
+      "properties": {
+        "tfmAgents.backendUrl": {
+          "type": "string",
+          "scope": "machine",
+          "default": "http://127.0.0.1:8000",
+          "description": "Origen del backend FastAPI. HTTPS es obligatorio fuera de localhost."
+        },
+        "tfmAgents.localOllamaModel": {
+          "type": "string",
+          "default": "qwen2.5-coder:7b",
+          "description": "Modelo instalado en Ollama para el modo local."
+        },
+        "tfmAgents.ollamaUrl": {
+          "type": "string",
+          "scope": "machine",
+          "default": "http://127.0.0.1:11434",
+          "description": "Origen local de Ollama."
+        },
+        "tfmAgents.offline": {
+          "type": "boolean",
+          "default": false,
+          "description": "Usar Genkit y Ollama en vez del backend."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc --noEmit",
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js --sourcemap",
+    "test": "esbuild tests/core.test.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/core.test.cjs && node --test dist/core.test.cjs",
+    "test:live": "esbuild tests/local.live.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/local.live.cjs && node dist/local.live.cjs",
+    "vscode:prepublish": "npm run compile && npm run build",
+    "package": "vsce package --out ai-delivery-control-plane-0.1.0.vsix"
+  },
+  "dependencies": {
+    "genkit": "^1.44.0",
+    "genkitx-ollama": "^1.44.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/vscode": "^1.95.0",
+    "@vscode/vsce": "^3.6.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}
