@@ -115,7 +115,27 @@ export class BackendProvider implements ExecutionProvider {
   }
 }
 
-export async function login(origin: string, email: string, password: string): Promise<string> {
+export type LoginResult =
+  | { kind: 'access'; token: string }
+  | { kind: 'password_change'; token: string };
+
+export async function identify(origin: string, email: string): Promise<'password' | 'activation' | 'initial_administrator'> {
+  let response: Response;
+  try {
+    response = await fetch(`${origin}/api/v1/auth/identify`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }), redirect: 'error',
+    });
+  } catch { throw new BackendUnavailableError('No se puede conectar con el backend.'); }
+  if (!response.ok) throw new Error(`No se pudo identificar al usuario (HTTP ${response.status}).`);
+  const data = record(await response.json());
+  if (data?.next !== 'password' && data?.next !== 'activation' && data?.next !== 'initial_administrator') {
+    throw new Error('Respuesta de identificación inválida.');
+  }
+  return data.next;
+}
+
+export async function login(origin: string, email: string, password: string): Promise<LoginResult> {
   let response: Response;
   try {
     response = await fetch(`${origin}/api/v1/auth/login`, {
@@ -125,6 +145,38 @@ export async function login(origin: string, email: string, password: string): Pr
   } catch { throw new BackendUnavailableError('No se puede conectar con el backend.'); }
   if (!response.ok) throw new Error(`No se pudo iniciar sesión (HTTP ${response.status}).`);
   const data = record(await response.json());
+  if (data?.token_type !== 'bearer') throw new Error('El backend devolvió un token inválido.');
+  if (data?.password_change_required === true) {
+    if (typeof data.change_token !== 'string' || !data.change_token) throw new Error('El backend devolvió un token inválido.');
+    return { kind: 'password_change', token: data.change_token };
+  }
   if (typeof data?.access_token !== 'string' || !data.access_token) throw new Error('El backend devolvió un token inválido.');
-  return data.access_token;
+  return { kind: 'access', token: data.access_token };
+}
+
+async function submitIdentityChange(origin: string, path: string, body: object, token?: string): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`${origin}/api/v1/auth/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+      redirect: 'error',
+    });
+  } catch {
+    throw new BackendUnavailableError('No se puede conectar con el backend.');
+  }
+  if (response.status !== 204) throw new Error(`No se pudo completar la operación (HTTP ${response.status}).`);
+}
+
+export function activateAccount(origin: string, token: string, password: string, email?: string): Promise<void> {
+  return submitIdentityChange(origin, 'activate', { token, password, ...(email ? { email } : {}) });
+}
+
+export function initialAdministrator(origin: string, email: string, password: string): Promise<void> {
+  return submitIdentityChange(origin, 'initial-administrator', { email, password });
+}
+
+export function changePassword(origin: string, token: string, currentPassword: string, newPassword: string): Promise<void> {
+  return submitIdentityChange(origin, 'password', { current_password: currentPassword, new_password: newPassword }, token);
 }

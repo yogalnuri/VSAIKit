@@ -38,7 +38,7 @@ export default function NewExecution() {
           </label>)}
         </div>
       </fieldset>
-      <label className="field">Describe tu solicitud
+      <label className="field"><span>Describe tu solicitud</span>
         <textarea rows={7} maxLength={50000} required value={ticket} className="max-h-96" onChange={(event) => {
           setTicket(event.target.value);
           event.target.style.height = 'auto';
@@ -50,7 +50,7 @@ export default function NewExecution() {
         <div className="space-y-3">
           <p className="text-sm text-slate-300">Estas opciones se aplican solo a esta ejecución; no cambian la configuración compartida.</p>
           {(agents.error || models.error || servers.error) && <p role="alert" className="text-red-300">No se pudo cargar la configuración avanzada. Reintenta más tarde.</p>}
-          <label className="field">Modelo para esta ejecución
+          <label className="field"><span>Modelo para esta ejecución</span>
             <select value={modelId} onChange={(event) => setModelId(event.target.value)} disabled={models.isPending || !!models.error}>
               <option value="">Usar modelo configurado por agente</option>
               {models.data?.map((model) => <option key={model.id} value={model.id}>{model.name} ({model.provider})</option>)}
@@ -59,7 +59,9 @@ export default function NewExecution() {
           <fieldset>
             <legend className="text-sm font-medium">Servidores MCP autorizados para Knowledge</legend>
             <p className="my-2 text-xs text-slate-400">Solo puedes desactivar o volver a activar servidores ya autorizados; no se amplían los permisos del agente.</p>
-            {servers.isPending || agents.isPending ? <p>Cargando servidores…</p> : available.length === 0 ? <p>No hay servidores activos autorizados.</p> : available.map((server) => {
+            {(servers.isPending || agents.isPending) && <p>Cargando servidores…</p>}
+            {!servers.isPending && !agents.isPending && available.length === 0 && <p>No hay servidores activos autorizados.</p>}
+            {!servers.isPending && !agents.isPending && available.map((server) => {
               const checked = mcpIds === null || mcpIds.includes(server.id);
               return <label key={server.id} className="flex min-h-12 items-center gap-3">
                 <input type="checkbox" checked={checked} onChange={(event) => {
@@ -74,7 +76,7 @@ export default function NewExecution() {
         </div>
       </details>
       {stream.error && <p role="alert" className="text-red-300">{stream.error}</p>}
-      <button className="button w-full" disabled={stream.busy || !ticket.trim()}>Ejecutar agentes</button>
+      <button type="submit" className="button w-full" disabled={stream.busy || !ticket.trim()}>Ejecutar agentes</button>
     </form>
   </Shell>;
 }

@@ -122,11 +122,13 @@ async def test_pagination_and_timeout_cleanup(monkeypatch):
 async def test_real_stdio_timeout_and_connection_failure():
     server = config()
     server.enabled_tools_json.append("wait")
+    manager = MCPManager(timeout_seconds=2)
     with pytest.raises(MCPTimeoutError):
-        await MCPManager(timeout_seconds=2).execute_tool(server, "wait", {"seconds": 10})
+        await manager.execute_tool(server, "wait", {"seconds": 10})
     server.command_or_url = "/nonexistent/mcp-server"
+    manager = MCPManager()
     with pytest.raises(MCPManagerError):
-        await MCPManager().list_tools(server)
+        await manager.list_tools(server)
 
 
 async def test_discovery_endpoint_persists_and_handles_errors(phase_client, monkeypatch):
@@ -142,7 +144,8 @@ async def test_discovery_endpoint_persists_and_handles_errors(phase_client, monk
     mock = AsyncMock(return_value=tools)
     monkeypatch.setattr(MCPManager, "list_tools", mock)
     response = await client.post(path, headers=headers)
-    assert response.status_code == 200 and response.json() == tools
+    assert response.status_code == 200
+    assert response.json() == tools
     await session.refresh(server)
     assert server.enabled_tools_json == ["read_file"]
 
@@ -161,7 +164,8 @@ async def test_discovery_endpoint_persists_and_handles_errors(phase_client, monk
     mock.side_effect = None
     mock.return_value = [{"name": "echo", "description": "private-value", "inputSchema": {}}]
     response = await client.post(path, headers=headers)
-    assert response.status_code == 502 and "private-value" not in response.text
+    assert response.status_code == 502
+    assert "private-value" not in response.text
     await session.refresh(server)
     assert server.enabled_tools_json == ["read_file"]
 

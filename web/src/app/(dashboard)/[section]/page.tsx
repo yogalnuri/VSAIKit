@@ -1,11 +1,9 @@
 import { notFound, redirect } from 'next/navigation';
 
 import { AgentsPanel } from '@/components/agents-panel';
-import { History } from '@/components/history';
 import { KnowledgePanel } from '@/components/knowledge-panel';
 import { MCPPanel } from '@/components/mcp-panel';
 import { ModelsPanel } from '@/components/models-panel';
-import { Playground } from '@/components/playground';
 import { PromptsPanel } from '@/components/prompts-panel';
 import { Badge } from '@/components/ui/badge';
 import { BackendUnavailable } from '@/components/backend-unavailable';
@@ -13,8 +11,8 @@ import { sections } from '@/lib/navigation';
 import { currentUser, type User } from '@/lib/session';
 
 const panels = {
-  playground: Playground, agents: AgentsPanel, prompts: PromptsPanel, models: ModelsPanel,
-  mcp: MCPPanel, knowledge: KnowledgePanel, history: History,
+  agents: AgentsPanel, prompts: PromptsPanel, models: ModelsPanel,
+  mcp: MCPPanel, knowledge: KnowledgePanel,
 };
 
 export default async function SectionPage({ params }: { params: Promise<{ section: string }> }) {

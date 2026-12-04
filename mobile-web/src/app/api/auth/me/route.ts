@@ -22,10 +22,13 @@ export async function GET(request: NextRequest): Promise<Response> {
       !("id" in user) || typeof user.id !== "string" ||
       !("email" in user) || typeof user.email !== "string" ||
       !("full_name" in user) || (typeof user.full_name !== "string" && user.full_name !== null) ||
-      !("is_active" in user) || user.is_active !== true
+      !("is_active" in user) || user.is_active !== true ||
+      ("role" in user && user.role !== "administrator" && user.role !== "manager" && user.role !== "developer")
     ) return result({ error: "Respuesta de sesión inválida." }, 502);
+    const role = "role" in user ? user.role : undefined;
     return result({
       id: user.id, email: user.email, full_name: user.full_name, is_active: user.is_active,
+      ...(role === "administrator" || role === "manager" || role === "developer" ? { role } : {}),
     }, 200);
   } catch (cause) {
     if (cause instanceof BackendConfigError) return result({ error: cause.message }, 500);

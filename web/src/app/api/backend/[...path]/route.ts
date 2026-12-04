@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { backendRequest } from '@/lib/backend';
+import { readBodyWithinLimit } from '@/lib/request-body';
 import { isSameOrigin } from '@/lib/same-origin';
 import { SESSION_COOKIE } from '@/lib/session';
 
@@ -10,12 +11,34 @@ const limit = 3 * 1024 * 1024;
 
 function allowed(method: string, parts: string[]): boolean {
   const [resource, id, action] = parts;
+  if (resource === 'users') {
+    if (parts.length === 1) return ['GET', 'POST'].includes(method);
+    if (!uuid.test(id)) return false;
+    return (parts.length === 2 && ['PATCH', 'DELETE'].includes(method)) ||
+      (parts.length === 3 && action === 'activation' && method === 'POST');
+  }
+  if (resource === 'groups') {
+    if (parts.length === 1) return ['GET', 'POST'].includes(method);
+    if (!uuid.test(id)) return false;
+    if (parts.length === 2) return ['PATCH', 'DELETE'].includes(method);
+    if (parts.length === 3 && ['members', 'resources'].includes(action)) return method === 'GET';
+    if (parts.length === 4 && action === 'members' && uuid.test(parts[3])) {
+      return ['PUT', 'DELETE'].includes(method);
+    }
+    return parts.length === 5 && action === 'resources' &&
+      ['agent', 'prompt', 'model', 'mcp', 'skill'].includes(parts[3]) &&
+      uuid.test(parts[4]) && ['PUT', 'DELETE'].includes(method);
+  }
+  if (resource === 'skills') {
+    if (parts.length === 1) return ['GET', 'POST'].includes(method);
+    if (!uuid.test(id)) return false;
+    return parts.length === 2 && ['GET', 'PATCH', 'DELETE'].includes(method);
+  }
   if (['models', 'prompts', 'mcp-servers', 'agents'].includes(resource)) {
     if (parts.length === 1) return ['GET', 'POST'].includes(method);
     if (!uuid.test(id)) return false;
     if (parts.length === 2) return ['GET', 'PATCH', 'DELETE'].includes(method);
     return parts.length === 3 && method === 'POST' && (
-      (resource === 'models' && action === 'test') ||
       (resource === 'prompts' && action === 'clone') ||
       (resource === 'mcp-servers' && action === 'discover')
     );
@@ -26,38 +49,7 @@ function allowed(method: string, parts: string[]): boolean {
       (id === 'ingest' && method === 'POST') || (id === 'search' && method === 'GET')
     );
   }
-  if (resource === 'executions') {
-    if (parts.length === 1) return method === 'GET';
-    if (parts.length === 2 && id === 'stream') return method === 'POST';
-    if (!uuid.test(id)) return false;
-    return (parts.length === 2 && method === 'GET') ||
-      (parts.length === 3 && action === 'approve' && method === 'POST');
-  }
   return false;
-}
-
-async function bodyWithinLimit(request: NextRequest): Promise<ArrayBuffer | null> {
-  if (!request.body) return null;
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    length += value.byteLength;
-    if (length > limit) {
-      await reader.cancel();
-      throw new RangeError('Request body too large');
-    }
-    chunks.push(value);
-  }
-  const body = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return body.buffer;
 }
 
 async function proxy(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
@@ -80,7 +72,7 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
     return NextResponse.json({ detail: 'Formato de solicitud no válido.' }, { status: 415 });
   }
   try {
-    const body = request.method === 'GET' ? null : await bodyWithinLimit(request);
+    const body = request.method === 'GET' ? null : await readBodyWithinLimit(request, limit);
     const headers = new Headers({ Authorization: `Bearer ${token}` });
     if (contentType) headers.set('Content-Type', contentType);
     const response = await backendRequest(
@@ -107,4 +99,5 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
 export const GET = proxy;
 export const POST = proxy;
 export const PATCH = proxy;
+export const PUT = proxy;
 export const DELETE = proxy;

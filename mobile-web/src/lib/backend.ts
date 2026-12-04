@@ -17,7 +17,7 @@ function apiBase(): string {
   if (
     (url.protocol !== "https:" && !localHttp) ||
     url.username || url.password || url.search || url.hash ||
-    url.pathname.replace(/\/+$/, "") !== "/api/v1"
+    !/^\/api\/v1\/*$/u.test(url.pathname)
   ) {
     throw new BackendConfigError(
       "NEXT_PUBLIC_API_URL debe terminar en /api/v1 y usar HTTPS o HTTP local, sin credenciales ni parámetros.",

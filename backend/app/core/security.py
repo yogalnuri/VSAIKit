@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 import bcrypt
 import jwt
@@ -20,8 +21,9 @@ def get_password_hash(password: str) -> str:
     return bcrypt.hashpw(encoded, bcrypt.gensalt()).decode("ascii")
 
 
-def create_access_token(subject: str) -> str:
+def create_access_token(subject: str, scope: Literal["configuration", "execution"] = "execution") -> str:
     expires = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     return jwt.encode(
-        {"sub": subject, "exp": expires}, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM
+        {"sub": subject, "exp": expires, "scope": scope},
+        settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM
     )

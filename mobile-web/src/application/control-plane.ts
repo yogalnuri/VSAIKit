@@ -1,7 +1,14 @@
 import type { Agent, Execution, ExecutionOptions, KnowledgeResult, MCPServer, Model, WorkflowEvent } from '@/domain/types';
 
+export type LoginStep = 'password' | 'activation' | 'initial_administrator';
+
 export interface ControlPlane {
-  login(email: string, password: string): Promise<void>;
+  identify(email: string): Promise<LoginStep>;
+  initialAdministrator(email: string, password: string): Promise<void>;
+  login(email: string, password: string): Promise<'authenticated' | 'password_change_required'>;
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
+  activate(token: string, password: string, email?: string): Promise<void>;
+  canChangePassword(): Promise<boolean>;
   logout(): Promise<void>;
   session(): Promise<boolean>;
   health(): Promise<boolean>;
@@ -20,10 +27,27 @@ export interface ControlPlane {
 export class MobileControlPlane {
   constructor(private readonly api: ControlPlane) {}
 
+  identify(email: string) {
+    if (!email.trim()) throw new Error('Introduce un correo.');
+    return this.api.identify(email.trim());
+  }
+  initialAdministrator(email: string, password: string) {
+    if (!email.trim() || !password) throw new Error('Introduce correo y contraseña.');
+    return this.api.initialAdministrator(email.trim(), password);
+  }
   login(email: string, password: string) {
     if (!email.trim() || !password) throw new Error('Introduce correo y contraseña.');
     return this.api.login(email.trim(), password);
   }
+  changePassword(currentPassword: string, newPassword: string) {
+    if (!currentPassword || !newPassword) throw new Error('Introduce las dos contraseñas.');
+    return this.api.changePassword(currentPassword, newPassword);
+  }
+  activate(token: string, password: string, email?: string) {
+    if (!token || !password) throw new Error('Introduce un código y una contraseña.');
+    return this.api.activate(token, password, email);
+  }
+  canChangePassword() { return this.api.canChangePassword(); }
   logout() { return this.api.logout(); }
   session() { return this.api.session(); }
   health() { return this.api.health(); }

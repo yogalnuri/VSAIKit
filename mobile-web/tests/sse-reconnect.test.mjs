@@ -61,3 +61,28 @@ test('does not retry creation without an execution identifier', async (t) => {
   await assert.rejects(mobileControlPlane.start('test', { workflowType: 'auto' }, () => {}), /Actividad/);
   assert.equal(calls, 1);
 });
+
+test('rejects gaps and mismatched execution IDs without retrying', async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  for (const [invalid, message] of [
+    [frame('node_started', 2), /Faltan eventos/],
+    [`event: node_started\ndata: ${JSON.stringify({ event: 'node_started', cursor: 1, execution_id: 'other' })}\n\n`, /Evento SSE inválido/],
+  ]) {
+    let calls = 0;
+    globalThis.fetch = async () => { calls++; return sse(frame('execution_started', 0) + invalid); };
+    await assert.rejects(mobileControlPlane.start('test', { workflowType: 'auto' }, () => {}), message);
+    assert.equal(calls, 1);
+  }
+});
+
+test('ignores duplicate replay events while preserving the ordered cursor', async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async () => sse(
+    frame('node_started', 1) + frame('node_started', 1) + frame('workflow_completed', 2),
+  );
+  const events = [];
+  await mobileControlPlane.observe(id, 0, (event) => events.push([event.event, event.cursor]));
+  assert.deepEqual(events, [['node_started', 1], ['workflow_completed', 2]]);
+});

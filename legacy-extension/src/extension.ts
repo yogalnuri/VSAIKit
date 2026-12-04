@@ -15,7 +15,7 @@ import { CommandRegistry } from '@presentation/commands/commandRegistry';
 let extensionContext: vscode.ExtensionContext;
 const logger = ExtensionLogger.getInstance();
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+export function activate(context: vscode.ExtensionContext): void {
   extensionContext = context;
 
   logger.info('Activating AI Extension...');

@@ -58,16 +58,6 @@ export function ModelsPanel() {
     finally { setBusy(false); }
   }
 
-  async function testModel(model: Model) {
-    if (!window.confirm('Se enviará una petición real al proveedor y puede consumir cuota. ¿Continuar?')) return;
-    setBusy(true); setError(''); setSuccess('');
-    try {
-      await api(`/models/${model.id}/test`, { method: 'POST' });
-      setSuccess(`Conexión comprobada: ${model.name}.`);
-    } catch (error) { setError(message(error)); }
-    finally { setBusy(false); }
-  }
-
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-4">
@@ -86,7 +76,6 @@ export function ModelsPanel() {
                 <TableCell>{model.temperature}</TableCell><TableCell>{model.max_tokens}</TableCell>
                 <TableCell><div className="flex gap-2">
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => edit(model)}>Editar</Button>
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void testModel(model)}>Probar conexión</Button>
                   <Button size="sm" variant="destructive" disabled={busy} onClick={() => void remove(model)}>Eliminar</Button>
                 </div></TableCell>
               </TableRow>

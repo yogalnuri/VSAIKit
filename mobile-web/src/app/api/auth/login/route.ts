@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { BackendConfigError, backendRequest } from "@/lib/backend";
 import { readBodyWithinLimit } from "@/lib/request-body";
 import { isSameOrigin } from "@/lib/same-origin";
-import { isJwt, SESSION_COOKIE } from "@/lib/session";
+import { isJwt, PASSWORD_CHANGE_COOKIE, SESSION_COOKIE } from "@/lib/session";
 
 function error(message: string, status: number): NextResponse {
   return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
@@ -41,13 +41,24 @@ export async function POST(request: NextRequest): Promise<Response> {
     const token: unknown = await response.json().catch(() => null);
     if (
       typeof token !== "object" || token === null ||
-      !("access_token" in token) || !isJwt(token.access_token) ||
       !("token_type" in token) || token.token_type !== "bearer"
     ) return error("El backend devolvió una respuesta de autenticación inválida.", 502);
+    const expired = "password_change_required" in token && token.password_change_required === true;
+    const accessToken = expired
+      ? ("change_token" in token ? token.change_token : null)
+      : ("access_token" in token ? token.access_token : null);
+    if (!isJwt(accessToken)) return error("El backend devolvió una respuesta de autenticación inválida.", 502);
 
-    const result = NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
-    result.cookies.set(SESSION_COOKIE, token.access_token, {
+    const result = NextResponse.json(
+      expired ? { password_change_required: true } : { ok: true },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+    result.cookies.set(expired ? PASSWORD_CHANGE_COOKIE : SESSION_COOKIE, accessToken, {
       httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/",
+      ...(expired ? { maxAge: 600 } : {}),
+    });
+    result.cookies.set(expired ? SESSION_COOKIE : PASSWORD_CHANGE_COOKIE, "", {
+      httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 0,
     });
     return result;
   } catch (cause) {

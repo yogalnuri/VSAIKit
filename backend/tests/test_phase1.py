@@ -1,9 +1,11 @@
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import litellm
+import jwt
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -11,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.deps import get_db
+from app.core.config import settings
 from app.db.base import Base
 from app.db.seed import DEMO_EMAIL, DEMO_PASSWORD, run_seed
 from app.domain.errors import LLMGatewayError
@@ -100,6 +103,25 @@ async def test_auth_login_success_and_failure(phase_client):
     assert (await client.post(
         "/api/v1/auth/login", json={"email": DEMO_EMAIL, "password": "incorrect"}
     )).status_code == 401
+    assert (await client.post(
+        "/api/v1/auth/login", json={"email": DEMO_EMAIL, "password": DEMO_PASSWORD, "scope": "unknown"}
+    )).status_code == 422
+    user_id = (await client.get("/api/v1/auth/me", headers=headers)).json()["id"]
+    legacy_token = jwt.encode(
+        {"sub": user_id, "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
+        settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM,
+    )
+    assert (await client.post(
+        f"/api/v1/models/{uuid.uuid4()}/test",
+        headers={"Authorization": f"Bearer {legacy_token}"},
+    )).status_code == 404
+    invalid_scope_token = jwt.encode(
+        {"sub": user_id, "exp": datetime.now(timezone.utc) + timedelta(minutes=5), "scope": "invalid"},
+        settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM,
+    )
+    assert (await client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {invalid_scope_token}"},
+    )).status_code == 401
     for path in ("/models", "/prompts", "/mcp-servers", "/agents"):
         assert (await client.get(f"/api/v1{path}")).status_code == 401
         assert (await client.post(f"/api/v1{path}", json={})).status_code == 401
@@ -118,7 +140,9 @@ async def test_crud_models_prompts_and_agents(phase_client):
     )
     assert model_response.status_code == 201, model_response.text
     model = model_response.json()
-    assert model["temperature"] == 0.2 and model["created_at"] and model["updated_at"]
+    assert model["temperature"] == 0.2
+    assert model["created_at"]
+    assert model["updated_at"]
     prompt_response = await client.post(
         "/api/v1/prompts", headers=headers,
         json={"slug": "test-prompt", "system_prompt": "System", "user_prompt_template": "{ticket}"},
@@ -130,7 +154,8 @@ async def test_crud_models_prompts_and_agents(phase_client):
     updated_prompt = await client.put(
         f"/api/v1/prompts/{prompt['id']}", headers=headers, json={"system_prompt": "New system"}
     )
-    assert updated_prompt.status_code == 200 and updated_prompt.json()["system_prompt"] == "New system"
+    assert updated_prompt.status_code == 200
+    assert updated_prompt.json()["system_prompt"] == "New system"
     invalid = await client.post(
         "/api/v1/agents", headers=headers,
         json={"name": "Invalid", "role": "router", "llm_model_id": str(uuid.uuid4()),
@@ -156,11 +181,13 @@ async def test_crud_models_prompts_and_agents(phase_client):
     updated = await client.patch(
         f"/api/v1/models/{model['id']}", headers=headers, json={"temperature": 0.8}
     )
-    assert updated.status_code == 200 and updated.json()["temperature"] == 0.8
+    assert updated.status_code == 200
+    assert updated.json()["temperature"] == 0.8
     updated = await client.patch(
         f"/api/v1/agents/{agent['id']}", headers=headers, json={"description": "changed"}
     )
-    assert updated.status_code == 200 and updated.json()["description"] == "changed"
+    assert updated.status_code == 200
+    assert updated.json()["description"] == "changed"
     assert (await client.patch(
         f"/api/v1/agents/{agent['id']}", headers=headers, json={"prompt_id": str(uuid.uuid4())}
     )).status_code == 422
@@ -209,7 +236,8 @@ async def test_mcp_secret_masking_and_round_trip(phase_client):
     item_id = server["id"]
     for path in ("/api/v1/mcp-servers", f"/api/v1/mcp-servers/{item_id}"):
         body = (await client.get(path, headers=headers)).text
-        assert "private-value" not in body and "other-value" not in body
+        assert "private-value" not in body
+        assert "other-value" not in body
     update = await client.patch(
         f"/api/v1/mcp-servers/{item_id}", headers=headers,
         json={"env_vars_json": {"SECRET": "********", "OTHER": "new-value"}},
@@ -218,7 +246,8 @@ async def test_mcp_secret_masking_and_round_trip(phase_client):
     update = await client.put(
         f"/api/v1/mcp-servers/{item_id}", headers=headers, json={"command_or_url": "new-command"}
     )
-    assert update.status_code == 200 and update.json()["command_or_url"] == "new-command"
+    assert update.status_code == 200
+    assert update.json()["command_or_url"] == "new-command"
     stored = await session.get(MCPServerConfig, uuid.UUID(item_id))
     assert stored.env_vars_json == {"SECRET": "private-value", "OTHER": "new-value"}
     assert (await client.patch(
@@ -240,7 +269,8 @@ async def test_model_test_endpoint_uses_gateway(phase_client, monkeypatch):
     })
     monkeypatch.setattr(LLMGateway, "generate", generate)
     result = await client.post(f"/api/v1/models/{model['id']}/test", headers=headers)
-    assert result.status_code == 200 and result.json()["content"] == "OK"
+    assert result.status_code == 200
+    assert result.json()["content"] == "OK"
     assert generate.await_args.args[1] == [{"role": "user", "content": "Responde OK"}]
     generate.side_effect = LLMGatewayError("Provider unavailable")
     assert (await client.post(f"/api/v1/models/{model['id']}/test", headers=headers)).status_code == 502

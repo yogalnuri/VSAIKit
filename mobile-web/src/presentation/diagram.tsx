@@ -2,30 +2,43 @@
 
 import { useEffect, useState } from 'react';
 
+function validStatement(statement: string, depth: number, line: RegExp): boolean {
+  if (/^direction\s+(?:TD|TB|BT|RL|LR)$/.test(statement)) return depth > 0;
+  return !/^(?:click|style|class|classDef|linkStyle|subgraph|end|direction)\b/i.test(statement) &&
+    line.test(statement);
+}
+
+function validStatements(statements: string[]): boolean {
+  const label = String.raw`[\p{L}\p{N}_ .,!?()\-]{1,120}`;
+  const node = String.raw`[A-Za-z_][A-Za-z0-9_]*(?:\[(?:${label}|"${label}")\])?`;
+  const line = new RegExp(String.raw`^${node}(?:\s*(?:-->|---|==>|-\.->)\s*${node})*$`, 'u');
+  const subgraph = new RegExp(String.raw`^subgraph\s+${node}$`, 'u');
+  let depth = 0;
+  let hasNode = false;
+  for (const statement of statements.slice(1)) {
+    if (subgraph.test(statement)) {
+      if (++depth > 8) return false;
+      continue;
+    }
+    if (statement === 'end') {
+      if (--depth < 0) return false;
+      continue;
+    }
+    if (!validStatement(statement, depth, line)) return false;
+    hasNode ||= line.test(statement);
+  }
+  return hasNode && depth === 0;
+}
+
 function isSafe(source: string) {
   if (source.length > 10000) return false;
   const statements = source.trim().split(/[;\r\n]+/).map((line) => line.trim()).filter(Boolean);
   if (!/^(?:graph|flowchart)\s+(?:TD|TB|BT|RL|LR)$/.test(statements[0] || '') ||
       statements.length < 2 || statements.length > 100) return false;
-  const label = String.raw`[\p{L}\p{N}_ .,!?()\-]{1,120}`;
-  const node = String.raw`[A-Za-z_][A-Za-z0-9_]*(?:\[(?:${label}|"${label}")\])?`;
-  const line = new RegExp(`^${node}(?:\\s*(?:-->|---|==>|-\\.->)\\s*${node})*$`, 'u');
-  const subgraph = new RegExp(`^subgraph\\s+${node}$`, 'u');
-  let depth = 0;
-  let hasNode = false;
-  for (const statement of statements.slice(1)) {
-    if (subgraph.test(statement)) { if (++depth > 8) return false; }
-    else if (statement === 'end') { if (--depth < 0) return false; }
-    else if (/^direction\s+(?:TD|TB|BT|RL|LR)$/.test(statement)) { if (!depth) return false; }
-    else {
-      if (/^(?:click|style|class|classDef|linkStyle|subgraph|end|direction)\b/i.test(statement) || !line.test(statement)) return false;
-      hasNode = true;
-    }
-  }
-  return hasNode && depth === 0;
+  return validStatements(statements);
 }
 
-export function Diagram({ source }: { source: string }) {
+export function Diagram({ source }: Readonly<{ source: string }>) {
   const [result, setResult] = useState<{ source: string; svg?: string; error?: string } | null>(null);
   const safe = isSafe(source);
   useEffect(() => {

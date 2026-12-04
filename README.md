@@ -10,7 +10,7 @@ before requesting work on a development plan. Its workspace definition is in
 
 ## AI Delivery Control Plane
 
-The repository also contains a FastAPI backend and PostgreSQL 16 with pgvector.
+The repository also contains a Next.js web panel, a FastAPI backend and PostgreSQL 16 with pgvector.
 Install Docker with the Compose plugin and start the Docker service. From the
 repository root, copy `.env.example` to `.env`:
 
@@ -20,14 +20,16 @@ docker compose up --build -d
 ```
 
 This is a development configuration: the database uses the example credentials
-and both ports are published on all host interfaces. If changing the database
+and the backend and database ports are published on all host interfaces. The web
+port is bound to localhost. If changing the database
 credentials, update the database service and its healthcheck in
 `docker-compose.yml`, the PostgreSQL settings in `.env`, and `DATABASE_URL`
 consistently. Replace the example JWT
 secret before production use. Configure an LLM provider when needed. Compose passes `.env` to the
 backend; startup uses `DATABASE_URL` to migrate and seed the database.
 
-The API responds at `http://127.0.0.1:8000/` and its documentation is at
+The web is available at `http://127.0.0.1:3000/login`; set `WEB_PORT` in `.env`
+to change its host port. The API responds at `http://127.0.0.1:8000/` and its documentation is at
 `http://127.0.0.1:8000/docs`. PostgreSQL is exposed on port 5432. To verify the
 extension:
 
@@ -60,6 +62,65 @@ assigned to them by default. LLM keys must be configured before use. The backend
 image provides Node.js and an empty `/workspace` for the example MCP server.
 Do not expose this development setup or use the demo account in production.
 
+### Migración de identidad
+
+La autenticación separada se activa mediante `IDENTITY_ENABLED=true` **después**
+del corte offline; por defecto sigue activo el login anterior. La base de
+identidad contiene contraseñas, roles, grupos y asignaciones, mientras la base
+de aplicación conserva recursos e historial. Los UUID de usuarios e historiales
+se mantienen, la cuenta demo se copia desactivada y los hashes antiguos se
+retiran de la base de aplicación. Los tokens anteriores dejan de ser válidos.
+
+El corte requiere detener **todas** las instancias y workers, y copias de
+seguridad restaurables de ambas bases. No se debe ejecutar con la aplicación en
+funcionamiento. No hay transacción distribuida: si el corte falla, mantener la
+aplicación detenida y corregir el problema y reintentar, o restaurar ambas
+bases a partir de sus copias. No volver a arrancar con autenticación legacy
+después de completarlo.
+
+1. Configura en `.env` las variables de identidad de `.env.example` con
+   credenciales y `JWT_SECRET_KEY` privados. Mantén `IDENTITY_ENABLED=false`
+   durante la preparación. El perfil `identity` crea PostgreSQL sin publicar
+   su puerto; `IDENTITY_DATABASE_URL` debe apuntar a una base diferente.
+2. Con las bases disponibles y la aplicación detenida, crea y comprueba las
+   copias de seguridad de las dos bases. Ejecuta:
+
+   ```powershell
+   docker compose --profile identity up -d --wait db identity-db
+   docker compose run --rm --no-deps backend alembic -c identity-alembic.ini upgrade head
+   docker compose run --rm --no-deps backend python -m app.identity.cutover --offline --backup-confirmed --administrator-email ADMIN_EMAIL
+   ```
+
+   Sustituye `ADMIN_EMAIL` por un administrador existente si hay usuarios
+   reales en la base anterior; su contraseña migrada exigirá renovación al
+   entrar. El corte rechaza un administrador inexistente o inactivo cuando hay
+   usuarios reales. Si solo existe demo, el correo no crea ninguna cuenta y el
+   primer usuario real podrá convertirse en administrador.
+3. Cambia `IDENTITY_ENABLED=true` y añade `COMPOSE_PROFILES=identity` en `.env`,
+   y recrea el backend y la web con
+   `docker compose up -d --force-recreate backend web`. El arranque comprueba
+   que ambas bases pertenecen al mismo corte. La creación inicial sin código
+   permanece deshabilitada por defecto.
+
+Si solo había demo y se necesita crear el primer administrador sin código,
+aisla primero el backend de **todos los clientes no confiables**: el primer
+solicitante puede reclamar la administración. Configura temporalmente
+`BACKEND_BIND_ADDRESS=127.0.0.1` y accede desde la web local; los clientes
+remotos no podrán acceder durante ese periodo. Activa temporalmente
+`IDENTITY_ALLOW_INITIAL_ADMINISTRATOR=true`, recrea el backend, crea la cuenta y
+desactiva de nuevo esa opción antes de volver a habilitar el acceso remoto y
+recrear el backend. La identificación revela si una cuenta espera
+activación; se requieren controles de acceso y limitación de intentos antes de
+exponer el servicio. Este sistema no está preparado para producción.
+
+Las invitaciones son de un solo uso y caducan a las 24 horas. Las contraseñas
+requieren al menos seis caracteres, mayúscula, minúscula, número y carácter
+especial no blanco, con un máximo de 72 bytes UTF-8; deben renovarse cada
+90 días. Las skills se almacenan como datos y no ejecutan sus scripts.
+El conocimiento global carece de aislamiento por grupo: solo los administradores
+pueden gestionarlo o consultarlo; las ejecuciones de gestores y developers no
+lo utilizan. Las llamadas externas ya iniciadas no pueden revocarse.
+
 ### Cliente web móvil (PWA)
 
 El cliente mobile-first está en `mobile-web/`. Ejecuta `npm ci`, copia
@@ -76,7 +137,9 @@ Capturas con datos sintéticos, en un viewport de 375 × 812:
 
 ### Panel web (fase 3)
 
-El panel Next.js está en `web/`. Con Docker y el backend iniciados, ejecuta:
+El panel Next.js está en `web/`. `docker compose up --build -d` también
+lo inicia, sin necesitar Node.js instalado en el equipo. Alternativamente,
+con Docker y el backend iniciados, puedes ejecutarlo localmente:
 
 ```powershell
 cd web
@@ -86,8 +149,9 @@ npm run dev
 ```
 
 Abre `http://localhost:3000/login`. El panel permite configurar modelos,
-prompts, servidores MCP y agentes, gestionar conocimiento y ejecutar tickets
-con aprobaciones y métricas. La configuración, las limitaciones de seguridad y
+prompts, servidores MCP y agentes, y gestionar conocimiento. Los tickets y
+aprobaciones se ejecutan desde la PWA móvil o la extensión de VS Code.
+La configuración, las limitaciones de seguridad y
 las instrucciones de prueba se explican en `web/README.md`.
 Para una guía de uso de la web y de la extensión, consulta el
 [manual de usuario](docs/MANUAL_USUARIO.md).
@@ -107,6 +171,14 @@ configuration endpoints require a token. Configure a private
 `JWT_SECRET_KEY` and the desired token lifetime in `.env`. The example secret
 and demo account are insecure, and this development setup has no login rate
 limiting; do not expose it or use it in production.
+
+The web login requests a `configuration` scope in its JSON login. Tokens with
+that scope cannot access executions or test models; the web proxy
+also excludes execution and model-test routes. Logins without a scope retain
+the `execution` scope for existing mobile and VS Code clients. This scope is
+not proof of the client: anyone with valid credentials can request an execution
+token directly. In legacy mode, previously issued tokens without a scope remain
+valid with execution access until expiry. The identity cutover invalidates them.
 
 The LiteLLM gateway uses the model's identifier and configured token and
 temperature limits; Ollama also uses `OLLAMA_API_BASE`. Configure provider API

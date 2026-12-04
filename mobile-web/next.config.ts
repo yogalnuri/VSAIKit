@@ -12,7 +12,7 @@ const nextConfig: NextConfig = {
       },
     },
   },
-  async headers() {
+  headers() {
     return [{ source: "/serwist/sw.js", headers: [{ key: "Service-Worker-Allowed", value: "/" }] }];
   },
 };

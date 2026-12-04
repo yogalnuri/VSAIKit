@@ -10,7 +10,7 @@ export default function Executions() {
   const executions = useQuery({ queryKey: ['executions'], queryFn: () => controlPlane.listExecutions() });
   return <Shell title="Actividad">
     <button className="button-secondary w-full" onClick={() => void executions.refetch()}>Actualizar</button>
-    {executions.isPending && <p role="status">Cargando actividad…</p>}
+    {executions.isPending && <output>Cargando actividad…</output>}
     {executions.error && <p role="alert" className="text-red-300">{executions.error.message}</p>}
     {executions.data?.length === 0 && <p>No hay ejecuciones todavía.</p>}
     {executions.data?.map((item) => <Link key={item.id} href={`/executions/${item.id}`} className="card block min-h-12">

@@ -1,6 +1,6 @@
 export type { Agent, KnowledgeResult, MCPServer, Model, Prompt } from '@/domain/configuration';
 
-type Options = { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown };
+type Options = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown };
 
 export async function api<T>(path: string, options: Options = {}): Promise<T> {
   const isForm = options.body instanceof FormData;

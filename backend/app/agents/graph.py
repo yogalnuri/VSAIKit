@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.state import AgentWorkflowState
+from app.domain.authorization import ResourceType, WorkflowAccess
 from app.models import AgentConfig, ExecutionRun, LLMModelConfig, MCPServerConfig, PromptTemplate
 from app.schemas.agent_outputs import ArchitectOutput, DeveloperOutput, RouterOutput
 from app.services.llm_gateway import LLMGateway
@@ -40,12 +41,16 @@ class AgentWorkflow:
         rag: RAGService | None = None,
         mcp: MCPManager | None = None,
         on_event: Callable[[dict[str, Any], AgentWorkflowState], Awaitable[None]] | None = None,
+        skill_provider: Callable[[UUID], Awaitable[list[tuple[UUID, str]]]] | None = None,
+        access: WorkflowAccess | None = None,
     ):
         self.session = session
         self.gateway = gateway or LLMGateway()
         self.rag = rag or RAGService(session)
         self.mcp = mcp or MCPManager()
         self.on_event = on_event
+        self.skill_provider = skill_provider
+        self.access = access
         builder = StateGraph(AgentWorkflowState)
         for name in ("router_gate", "router", "knowledge_gate", "knowledge", "architect", "human_review",
                      "developer_gate", "developer", "complete"):
@@ -76,6 +81,24 @@ class AgentWorkflow:
         builder.add_edge("complete", END)
         self.graph = builder.compile()
 
+    async def _check_trace(self, trace: list[dict[str, Any]]) -> None:
+        if self.access:
+            require_trace = getattr(self.access, "require_trace", None)
+            if require_trace is not None:
+                await require_trace(trace)
+
+    async def _record_resources(
+        self, state: AgentWorkflowState, resources: list[tuple[ResourceType, UUID]]
+    ) -> AgentWorkflowState:
+        if self.access and getattr(self.access, "require_trace", None) is not None:
+            await self._check_trace(state["events_log"])
+            await self.access.require(resources)
+            state = await self._save(state, "running", {
+                "event": "identity_resource_access",
+                "resources": [{"type": kind.value, "id": str(item)} for kind, item in resources],
+            })
+        return state
+
     @staticmethod
     def _gate_route(state: AgentWorkflowState) -> Literal["review", "continue"]:
         return "review" if state["pending_role"] else "continue"
@@ -100,11 +123,18 @@ class AgentWorkflow:
         prompt = await self.session.get(PromptTemplate, agent.prompt_id, populate_existing=True)
         if model is None or prompt is None or not prompt.is_active:
             raise WorkflowError(f"Missing model or active prompt for role {role}")
+        if self.access:
+            await self.access.require([
+                (ResourceType.AGENT, agent.id),
+                (ResourceType.MODEL, model.id),
+                (ResourceType.PROMPT, prompt.id),
+            ])
         return agent, model, prompt
 
     async def _save(
         self, state: AgentWorkflowState, status: str, event: dict[str, Any]
     ) -> AgentWorkflowState:
+        await self._check_trace(state["events_log"])
         event = dict(event)
         if event["event"] == "node_completed":
             output_keys = {
@@ -146,6 +176,11 @@ class AgentWorkflow:
         )
         if execution is None:
             raise WorkflowError("Execution not found")
+        if self.access:
+            await self._check_trace(execution.trace_json)
+            await self.access.require([])
+            if getattr(self.access, "owner_id", execution.user_id) != execution.user_id:
+                raise WorkflowError("Execution owner mismatch")
         if execution.status != "running" or execution.final_output_json is not None:
             raise WorkflowError("Execution has already started")
         if not execution.input_ticket.strip():
@@ -154,7 +189,8 @@ class AgentWorkflow:
             "execution_id": str(execution_id), "ticket_text": execution.input_ticket,
             "workspace_context": workspace_context or {}, "route_decision": None,
             "knowledge_summary": None, "architect_proposal": None, "developer_proposal": None,
-            "approval_status": None, "human_feedback": None, "events_log": [],
+            "approval_status": None, "human_feedback": None,
+            "events_log": list(execution.trace_json) if self.access else [],
             "total_tokens": 0, "total_cost": 0.0, "entry_node": "router_gate", "pending_role": None,
             "run_options": {**(run_options or {}), "workflow_type": execution.workflow_type},
         }
@@ -180,10 +216,30 @@ class AgentWorkflow:
         )
         if execution is None or execution.status != "waiting_approval" or not execution.final_output_json:
             raise WorkflowError("Execution is not awaiting approval")
+        if self.access:
+            await self._check_trace(execution.trace_json)
+            await self.access.require([])
+            if getattr(self.access, "owner_id", execution.user_id) != execution.user_id:
+                raise WorkflowError("Execution owner mismatch")
         state: AgentWorkflowState = execution.final_output_json["workflow_state"]
+        if self.access and state.get("events_log") != execution.trace_json:
+            raise WorkflowError("Execution trace does not match the saved state")
         pending = state["pending_role"]
         if pending not in ("router", "knowledge", "architect", "developer"):
             raise WorkflowError("Execution has invalid approval state")
+        if self.access:
+            options = state.get("run_options", {})
+            try:
+                selected_resources = []
+                if options.get("model_id") is not None:
+                    selected_resources.append((ResourceType.MODEL, UUID(options["model_id"])))
+                selected_resources.extend(
+                    (ResourceType.MCP, UUID(item)) for item in options.get("mcp_server_ids") or []
+                )
+            except (TypeError, ValueError, AttributeError) as exc:
+                raise WorkflowError("Invalid execution resource selection") from exc
+            await self.access.require(selected_resources)
+            await self._configuration(pending)
         state["approval_status"] = "approved" if approved else "rejected"
         state["human_feedback"] = feedback
         state["pending_role"] = None
@@ -209,7 +265,8 @@ class AgentWorkflow:
         try:
             return await self.graph.ainvoke(state)
         except Exception as exc:
-            logger.error("Agent workflow failed (%s)", type(exc).__name__)
+            # Provider exceptions may contain credentials or prompt data.
+            logger.error("Agent workflow failed (%s)", type(exc).__name__)  # NOSONAR
             await self.session.rollback()
             execution = await self.session.get(ExecutionRun, UUID(state["execution_id"]))
             if execution is not None:
@@ -226,7 +283,7 @@ class AgentWorkflow:
         self, state: AgentWorkflowState, role: str, output: type[BaseModel] | None = None,
         messages: list[dict[str, Any]] | None = None, tools: list[dict[str, Any]] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]], AgentWorkflowState]:
-        _, model, prompt = await self._configuration(role)
+        agent, model, prompt = await self._configuration(role)
         model_id = state.get("run_options", {}).get("model_id")
         if model_id is not None:
             selected = await self.session.get(LLMModelConfig, UUID(model_id), populate_existing=True)
@@ -262,7 +319,23 @@ class AgentWorkflow:
         if tools:
             kwargs["tools"] = tools
         started = perf_counter()
-        result = await self.gateway.generate(model, messages, **kwargs)
+        instructions = await self.skill_provider(agent.id) if self.skill_provider else []
+        resources = [
+            (ResourceType.AGENT, agent.id),
+            (ResourceType.MODEL, model.id),
+            (ResourceType.PROMPT, prompt.id),
+            *((ResourceType.SKILL, skill_id) for skill_id, _ in instructions),
+        ]
+        if self.access:
+            await self.access.require(resources)
+            state = await self._record_resources(state, resources)
+            await self._check_trace(state["events_log"])
+        request_messages = [
+            messages[0],
+            *({"role": "system", "content": instruction} for _, instruction in instructions),
+            *messages[1:],
+        ]
+        result = await self.gateway.generate(model, request_messages, **kwargs)
         duration_ms = (perf_counter() - started) * 1000
         updated = dict(state)
         updated["total_tokens"] += result["total_tokens"]
@@ -307,12 +380,31 @@ class AgentWorkflow:
         state["pending_role"] = "knowledge" if agent.requires_approval else None
         return state
 
-    async def _knowledge(self, state: AgentWorkflowState) -> AgentWorkflowState:
-        state = await self._save(state, "running", {"event": "node_started", "node": "knowledge"})
-        agent, _, _ = await self._configuration("knowledge")
-        chunks = await self.rag.search_similar(state["ticket_text"])
-        documentation = json.dumps(chunks, ensure_ascii=False, default=str)
-        state["knowledge_summary"] = documentation
+    @staticmethod
+    def _add_knowledge_tool(
+        server: MCPServerConfig, tool: dict[str, Any],
+        available: dict[str, tuple[UUID, str, tuple[Any, ...]]], tools: list[dict[str, Any]],
+    ) -> None:
+        if tool["name"] not in server.enabled_tools_json:
+            return
+        encoded = json.dumps(tool, ensure_ascii=False)
+        if any(secret and secret in encoded for secret in server.env_vars_json.values()):
+            raise WorkflowError("MCP tool description contains a configured secret")
+        alias = f"mcp_{len(tools)}"
+        config_snapshot = (
+            server.transport_type, server.command_or_url, list(server.args_json),
+            dict(server.env_vars_json), list(server.enabled_tools_json), server.is_active,
+        )
+        available[alias] = (server.id, tool["name"], config_snapshot)
+        tools.append({"type": "function", "function": {
+            "name": alias,
+            "description": f"{server.name}: {tool['name']} - {tool['description'] or ''}",
+            "parameters": tool["inputSchema"],
+        }})
+
+    async def _knowledge_tools(
+        self, agent: AgentConfig, state: AgentWorkflowState
+    ) -> tuple[dict[str, tuple[UUID, str, tuple[Any, ...]]], list[dict[str, Any]]]:
         available: dict[str, tuple[UUID, str, tuple[Any, ...]]] = {}
         tools: list[dict[str, Any]] = []
         selected_servers = state.get("run_options", {}).get("mcp_server_ids")
@@ -326,24 +418,69 @@ class AgentWorkflow:
                 raise WorkflowError("Invalid MCP server ID") from exc
             if server is None or not server.is_active:
                 raise WorkflowError("Assigned MCP server is missing or inactive")
+            if self.access:
+                resources = [(ResourceType.AGENT, agent.id), (ResourceType.MCP, server.id)]
+                await self.access.require(resources)
+                state.update(await self._record_resources(state, resources))
+                await self._check_trace(state["events_log"])
             discovered = await self.mcp.list_tools(server)
             for tool in discovered:
-                if tool["name"] not in server.enabled_tools_json:
-                    continue
-                encoded = json.dumps(tool, ensure_ascii=False)
-                if any(secret and secret in encoded for secret in server.env_vars_json.values()):
-                    raise WorkflowError("MCP tool description contains a configured secret")
-                alias = f"mcp_{len(tools)}"
-                config_snapshot = (
-                    server.transport_type, server.command_or_url, list(server.args_json),
-                    dict(server.env_vars_json), list(server.enabled_tools_json), server.is_active,
-                )
-                available[alias] = (server.id, tool["name"], config_snapshot)
-                tools.append({"type": "function", "function": {
-                    "name": alias,
-                    "description": f"{server.name}: {tool['name']} - {tool['description'] or ''}",
-                    "parameters": tool["inputSchema"],
-                }})
+                self._add_knowledge_tool(server, tool, available, tools)
+        return available, tools
+
+    async def _knowledge_call(
+        self, state: AgentWorkflowState, call: dict[str, Any],
+        available: dict[str, tuple[UUID, str, tuple[Any, ...]]], messages: list[dict[str, Any]],
+    ) -> AgentWorkflowState:
+        function = call.get("function", {})
+        alias = function.get("name")
+        if alias not in available or not call.get("id"):
+            raise WorkflowError("Knowledge agent requested an unauthorized MCP tool")
+        try:
+            arguments = json.loads(function.get("arguments", ""))
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise WorkflowError("Invalid MCP tool arguments") from exc
+        if not isinstance(arguments, dict):
+            raise WorkflowError("MCP tool arguments must be an object")
+        server_id, name, snapshot = available[alias]
+        current_agent, _, _ = await self._configuration("knowledge")
+        server = await self.session.get(MCPServerConfig, server_id, populate_existing=True)
+        if server is None or str(server_id) not in current_agent.allowed_mcp_ids:
+            raise WorkflowError("MCP server authorization changed during execution")
+        current = (
+            server.transport_type, server.command_or_url, list(server.args_json),
+            dict(server.env_vars_json), list(server.enabled_tools_json), server.is_active,
+        )
+        if current != snapshot:
+            raise WorkflowError("MCP server configuration changed during execution")
+        if self.access:
+            resources = [(ResourceType.AGENT, current_agent.id), (ResourceType.MCP, server.id)]
+            await self.access.require(resources)
+            state = await self._record_resources(state, resources)
+            await self._check_trace(state["events_log"])
+        response = await self.mcp.execute_tool(server, name, arguments)
+        if response.get("isError"):
+            raise WorkflowError("MCP tool reported an error")
+        content = json.dumps(response, ensure_ascii=False)
+        if any(secret and secret in content for secret in server.env_vars_json.values()):
+            raise WorkflowError("MCP tool output contains a configured secret")
+        messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
+        return await self._save(state, "running", {
+            "event": "tool_called", "server_id": str(server.id), "tool": name,
+        })
+
+    async def _knowledge(self, state: AgentWorkflowState) -> AgentWorkflowState:
+        state = await self._save(state, "running", {"event": "node_started", "node": "knowledge"})
+        agent, _, _ = await self._configuration("knowledge")
+        await self._check_trace(state["events_log"])
+        # Sin ACL por documento, los roles no administradores no consultan el corpus global.
+        use_global = self.access is None or getattr(self.access, "knowledge_scope", "global") != "none"
+        if self.access and getattr(self.access, "require_trace", None) is not None:
+            if getattr(self.access, "knowledge_scope", None) is None:
+                raise WorkflowError("Execution knowledge policy is missing")
+        chunks = await self.rag.search_similar(state["ticket_text"]) if use_global else []
+        state["knowledge_summary"] = json.dumps(chunks, ensure_ascii=False, default=str)
+        available, tools = await self._knowledge_tools(agent, state)
         messages = None
         total_tool_calls = 0
         for _ in range(6):
@@ -361,37 +498,7 @@ class AgentWorkflow:
                 raise WorkflowError("Knowledge agent exceeded the MCP tool call limit")
             messages.append({"role": "assistant", "content": result["content"], "tool_calls": calls})
             for call in calls:
-                function = call.get("function", {})
-                alias = function.get("name")
-                if alias not in available or not call.get("id"):
-                    raise WorkflowError("Knowledge agent requested an unauthorized MCP tool")
-                try:
-                    arguments = json.loads(function.get("arguments", ""))
-                except (TypeError, json.JSONDecodeError) as exc:
-                    raise WorkflowError("Invalid MCP tool arguments") from exc
-                if not isinstance(arguments, dict):
-                    raise WorkflowError("MCP tool arguments must be an object")
-                server_id, name, snapshot = available[alias]
-                current_agent, _, _ = await self._configuration("knowledge")
-                server = await self.session.get(MCPServerConfig, server_id, populate_existing=True)
-                if server is None or str(server_id) not in current_agent.allowed_mcp_ids:
-                    raise WorkflowError("MCP server authorization changed during execution")
-                current = (
-                    server.transport_type, server.command_or_url, list(server.args_json),
-                    dict(server.env_vars_json), list(server.enabled_tools_json), server.is_active,
-                )
-                if current != snapshot:
-                    raise WorkflowError("MCP server configuration changed during execution")
-                response = await self.mcp.execute_tool(server, name, arguments)
-                if response.get("isError"):
-                    raise WorkflowError("MCP tool reported an error")
-                content = json.dumps(response, ensure_ascii=False)
-                if any(secret and secret in content for secret in server.env_vars_json.values()):
-                    raise WorkflowError("MCP tool output contains a configured secret")
-                messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
-                state = await self._save(state, "running", {
-                    "event": "tool_called", "server_id": str(server.id), "tool": name,
-                })
+                state = await self._knowledge_call(state, call, available, messages)
         raise WorkflowError("Knowledge agent did not complete")
 
     async def _architect(self, state: AgentWorkflowState) -> AgentWorkflowState:

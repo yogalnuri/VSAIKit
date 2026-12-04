@@ -4,7 +4,7 @@ import { ExtensionLogger } from '../infrastructure/logger';
 import { EditorActions } from '../actions/editorActions';
 import { collectWorkspaceContext } from '../context/workspaceCollector';
 import { execute } from '../application/execution';
-import { AgentProfile, backendOrigin, BackendProvider, login, ModelProfile, tokenKey } from '../providers/backendProvider';
+import { activateAccount, AgentProfile, backendOrigin, BackendProvider, changePassword, identify, initialAdministrator, login, ModelProfile, tokenKey } from '../providers/backendProvider';
 import { LocalGenkitProvider } from '../providers/localGenkitProvider';
 import { FilePatch, parsePatches, record, WorkflowEvent, WorkspaceContext } from '../domain/types';
 
@@ -98,20 +98,102 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   async signIn(): Promise<void> {
     const email = await vscode.window.showInputBox({ prompt: `Email para ${this.origin}`, ignoreFocusOut: true });
     if (!email) return;
+    const origin = this.origin;
+    const next = await identify(origin, email);
+    if (next === 'activation' || next === 'initial_administrator') {
+      let invitation: string | undefined;
+      if (next === 'activation') {
+        invitation = await vscode.window.showInputBox({
+          prompt: 'Código de activación de un solo uso', password: true, ignoreFocusOut: true,
+        });
+        if (!invitation) return;
+      }
+      const newPassword = await this.promptNewPassword();
+      if (!newPassword) return;
+      if (next === 'activation') {
+        if (!invitation) return;
+        await activateAccount(origin, invitation, newPassword, email);
+      } else {
+        await initialAdministrator(origin, email, newPassword);
+      }
+      const result = await login(origin, email, newPassword);
+      if (result.kind !== 'access') throw new Error('El backend no aceptó la nueva contraseña.');
+      await this.context.secrets.store(tokenKey(origin), result.token);
+      await this.send({ type: 'status', text: 'Sesión iniciada.' });
+      await this.refreshProfiles();
+      return;
+    }
     const password = await vscode.window.showInputBox({ prompt: 'Contraseña', password: true, ignoreFocusOut: true });
     if (!password) return;
-    const origin = this.origin;
-    const token = await login(origin, email, password);
-    await this.context.secrets.store(tokenKey(origin), token);
+    let result = await login(origin, email, password);
+    if (result.kind === 'password_change') {
+      await this.context.secrets.delete(tokenKey(origin));
+      this.agents = []; this.models = [];
+      await this.send({ type: 'profiles', agents: [], models: [] });
+      await this.send({ type: 'status', text: 'Es necesario actualizar la contraseña antes de iniciar sesión.' });
+      const newPassword = await this.promptNewPassword();
+      if (!newPassword) return;
+      await changePassword(origin, result.token, password, newPassword);
+      await this.send({ type: 'status', text: 'Contraseña actualizada; iniciando sesión.' });
+      result = await login(origin, email, newPassword);
+      if (result.kind !== 'access') throw new Error('El backend no aceptó la nueva contraseña.');
+    }
+    await this.context.secrets.store(tokenKey(origin), result.token);
     await this.send({ type: 'status', text: 'Sesión iniciada.' });
     await this.refreshProfiles();
   }
 
-  async signOut(): Promise<void> {
-    await this.context.secrets.delete(tokenKey(this.origin));
+  private async promptNewPassword(): Promise<string | undefined> {
+    const password = await vscode.window.showInputBox({
+      prompt: 'Nueva contraseña (mínimo 6 caracteres, mayúscula, minúscula, número y símbolo)',
+      password: true, ignoreFocusOut: true,
+      validateInput: (value) => [...value].length < 6 || Buffer.byteLength(value, 'utf8') > 72 ||
+        !/\p{Uppercase}/u.test(value) || !/\p{Lowercase}/u.test(value) ||
+        !/\p{Decimal_Number}/u.test(value) || !/[^\p{L}\p{N}\s]/u.test(value)
+        ? 'Usa al menos 6 caracteres con mayúscula, minúscula, número y símbolo; máximo 72 bytes UTF-8.' : undefined,
+    });
+    if (!password) return undefined;
+    const confirmation = await vscode.window.showInputBox({
+      prompt: 'Confirma la nueva contraseña', password: true, ignoreFocusOut: true,
+      validateInput: (value) => value !== password ? 'Las contraseñas no coinciden.' : undefined,
+    });
+    return confirmation === password ? password : undefined;
+  }
+
+  async activateAccount(): Promise<void> {
+    const origin = this.origin;
+    const invitation = await vscode.window.showInputBox({
+      prompt: 'Código de invitación de un solo uso', password: true, ignoreFocusOut: true,
+    });
+    if (!invitation) return;
+    const password = await this.promptNewPassword();
+    if (!password) return;
+    await activateAccount(origin, invitation, password);
+    void vscode.window.showInformationMessage('Cuenta activada. Inicia sesión.');
+  }
+
+  async changePassword(): Promise<void> {
+    const origin = this.origin;
+    const token = await this.context.secrets.get(tokenKey(origin));
+    if (!token) throw new Error('Inicia sesión antes de cambiar la contraseña.');
+    const currentPassword = await vscode.window.showInputBox({
+      prompt: 'Contraseña actual', password: true, ignoreFocusOut: true,
+    });
+    if (!currentPassword) return;
+    const newPassword = await this.promptNewPassword();
+    if (!newPassword) return;
+    await changePassword(origin, token, currentPassword, newPassword);
+    await this.signOut(origin, true);
+    void vscode.window.showInformationMessage('Contraseña actualizada. Inicia sesión de nuevo.');
+  }
+
+  async signOut(origin = this.origin, revoked = false): Promise<void> {
+    await this.context.secrets.delete(tokenKey(origin));
     this.agents = []; this.models = [];
     await this.send({ type: 'profiles', agents: [], models: [] });
-    await this.send({ type: 'status', text: 'Sesión local cerrada; el JWT sigue vigente hasta su vencimiento.' });
+    await this.send({ type: 'status', text: revoked
+      ? 'Contraseña actualizada; inicia sesión de nuevo.'
+      : 'Sesión local cerrada; el JWT sigue vigente hasta su vencimiento.' });
   }
 
   private async refreshContext(): Promise<void> {

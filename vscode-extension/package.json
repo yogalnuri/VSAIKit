@@ -31,6 +31,8 @@
       { "command": "tfmAgents.solveIssue", "title": "AI Delivery: Resolver incidencia" },
       { "command": "tfmAgents.openSettings", "title": "AI Delivery: Abrir configuración" },
       { "command": "tfmAgents.login", "title": "AI Delivery: Iniciar sesión" },
+      { "command": "tfmAgents.activateAccount", "title": "AI Delivery: Activar cuenta" },
+      { "command": "tfmAgents.changePassword", "title": "AI Delivery: Cambiar contraseña" },
       { "command": "tfmAgents.logout", "title": "AI Delivery: Cerrar sesión" },
       { "command": "tfmAgents.acceptPatch", "title": "AI Delivery: Aceptar parche revisado" }
     ],

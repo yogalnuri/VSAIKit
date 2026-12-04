@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = Field(min_length=1)
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=1440, gt=0)
+    IDENTITY_ENABLED: bool = False
+    IDENTITY_ALLOW_INITIAL_ADMINISTRATOR: bool = False
     OLLAMA_API_BASE: str = "http://host.docker.internal:11434"
     GROQ_API_KEY: str = ""
     GEMINI_API_KEY: str = ""

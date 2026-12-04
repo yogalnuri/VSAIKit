@@ -4,11 +4,13 @@ export async function readBodyWithinLimit(request: Request, limit: number): Prom
   const chunks: Uint8Array[] = [];
   let length = 0;
   while (true) {
-    const { done, value } = await reader.read();
+    // The body must be read sequentially.
+    const { done, value } = await reader.read(); // NOSONAR
     if (done) break;
     length += value.byteLength;
     if (length > limit) {
-      await reader.cancel();
+      // Cancel the oversized request before rejecting it.
+      await reader.cancel(); // NOSONAR
       throw new RangeError("Request body too large");
     }
     chunks.push(value);

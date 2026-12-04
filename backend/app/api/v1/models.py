@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_db
+from app.api.deps import get_current_user, get_db, require_execution_access
 from app.api.v1.common import commit, get_or_404
 from app.domain.errors import LLMGatewayError
 from app.models import LLMModelConfig
@@ -53,7 +53,7 @@ async def delete_model(item_id: UUID, session: DB):
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/{item_id}/test")
+@router.post("/{item_id}/test", dependencies=[Depends(require_execution_access)])
 async def test_model(item_id: UUID, session: DB):
     model = await get_or_404(session, LLMModelConfig, item_id)
     try:

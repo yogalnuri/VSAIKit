@@ -5,17 +5,49 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.datastructures import UploadFile
 
 from app.api.deps import get_current_user, get_db
+from app.domain.authorization import UserRole
+from app.identity.api import current_user
+from app.identity.workflow_access import identity_bearer, reject_identity_mode
 from app.services.rag_service import EmbeddingError, RAGService
 
 router = APIRouter(
-    prefix="/knowledge", tags=["knowledge"], dependencies=[Depends(get_current_user)]
+    prefix="/knowledge", tags=["knowledge"],
+    dependencies=[Depends(reject_identity_mode), Depends(get_current_user)],
 )
+# Sustituye al router legacy en el modo de identidad.
+identity_router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 DB = Annotated[AsyncSession, Depends(get_db)]
 MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
+
+
+class IdentityKnowledgeAccess:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], token: str):
+        self._sessions = sessions
+        self._token = token
+
+    async def require(self) -> None:
+        async with self._sessions() as session:
+            user = await current_user(session, self._token)
+            if user.role != UserRole.ADMINISTRATOR:
+                raise HTTPException(status_code=403, detail="Operation not authorized")
+
+
+async def strict_knowledge_access(
+    request: Request, token: Annotated[str, Depends(identity_bearer)],
+) -> IdentityKnowledgeAccess:
+    sessions = getattr(request.app.state, "identity_sessions", None)
+    if not callable(sessions):
+        raise HTTPException(status_code=503, detail="Identity service unavailable")
+    access = IdentityKnowledgeAccess(sessions, token)
+    await access.require()
+    return access
+
+
+KnowledgeAccess = Annotated[IdentityKnowledgeAccess, Depends(strict_knowledge_access)]
 
 
 class TextDocument(BaseModel):
@@ -57,6 +89,12 @@ class SearchResult(BaseModel):
     },
 )
 async def ingest(request: Request, session: DB) -> IngestResult:
+    return await _ingest(request, session)
+
+
+async def _ingest(
+    request: Request, session: AsyncSession, access: IdentityKnowledgeAccess | None = None,
+) -> IngestResult:
     content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
     if content_type == "application/json":
         try:
@@ -83,6 +121,8 @@ async def ingest(request: Request, session: DB) -> IngestResult:
     else:
         raise HTTPException(status_code=415, detail="Use JSON or multipart/form-data")
 
+    if access is not None:
+        await access.require()
     try:
         count = await RAGService(session).ingest_document(document.source_name, document.content)
     except ValueError as exc:
@@ -110,3 +150,40 @@ async def search(
 async def delete_source(source_name: str, session: DB) -> None:
     if not await RAGService(session).delete_source(source_name):
         raise HTTPException(status_code=404, detail="Source not found")
+
+
+@identity_router.post(
+    "/ingest", response_model=IngestResult, status_code=status.HTTP_201_CREATED,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {"schema": TextDocument.model_json_schema()},
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object", "required": ["file"],
+                        "properties": {"file": {"type": "string", "format": "binary"}},
+                    }
+                },
+            },
+        }
+    },
+)
+async def identity_ingest(request: Request, session: DB, access: KnowledgeAccess) -> IngestResult:
+    return await _ingest(request, session, access)
+
+
+@identity_router.get("/search", response_model=list[SearchResult])
+async def identity_search(
+    session: DB, access: KnowledgeAccess,
+    q: Annotated[str, Query(min_length=1, max_length=10000)],
+    top_k: Annotated[int, Query(ge=1, le=100)] = 5,
+) -> list[dict]:
+    await access.require()
+    return await search(session, q, top_k)
+
+
+@identity_router.delete("/{source_name:path}", status_code=status.HTTP_204_NO_CONTENT)
+async def identity_delete_source(source_name: str, session: DB, access: KnowledgeAccess) -> None:
+    await access.require()
+    return await delete_source(source_name, session)

@@ -23,7 +23,7 @@ export class Message {
     role: 'user' | 'assistant',
     metadata?: Record<string, any>
   ): Message {
-    const id = `msg-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    const id = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
     return new Message(id, content, role, new Date(), metadata);
   }
 }
@@ -33,8 +33,8 @@ export class Message {
  * Represents an AI conversation session
  */
 export class AISession {
-  private messages: Message[] = [];
-  private createdAt: Date = new Date();
+  private readonly messages: Message[] = [];
+  private readonly createdAt: Date = new Date();
   private lastModified: Date = new Date();
 
   constructor(
@@ -64,7 +64,7 @@ export class AISession {
   }
 
   public static create(title: string): AISession {
-    const id = `session-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    const id = `session-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
     return new AISession(id, title);
   }
 }

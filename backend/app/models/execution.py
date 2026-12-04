@@ -6,12 +6,16 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.core.config import settings
 
 
 class ExecutionRun(Base):
     __tablename__ = "execution_runs"
 
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    # The offline cutover removes the legacy cross-database user reference.
+    user_id: Mapped[uuid.UUID] = (
+        mapped_column() if settings.IDENTITY_ENABLED else mapped_column(ForeignKey("users.id"))
+    )
     input_ticket: Mapped[str] = mapped_column(Text)
     workflow_type: Mapped[str] = mapped_column(String(50), default="auto")
     status: Mapped[str] = mapped_column(String(30), default="running")

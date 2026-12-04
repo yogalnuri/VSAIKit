@@ -56,100 +56,180 @@ async function readList<T>(response: Response, guard: (value: unknown) => value 
   return data;
 }
 
+function parseStreamEvent(
+  name: string, data: string, executionId: string | null,
+): Record<string, unknown> & { event: string; execution_id: string; cursor: number } {
+  let payload: Record<string, unknown> | null;
+  try { payload = record(JSON.parse(data)); } catch { throw new InvalidStreamError('Evento SSE inválido.'); }
+  if (!payload || typeof payload.event !== 'string' || (name !== 'message' && name !== payload.event) ||
+      typeof payload.execution_id !== 'string' ||
+      typeof payload.cursor !== 'number' || !Number.isSafeInteger(payload.cursor) || payload.cursor < 0 ||
+      (executionId !== null && payload.execution_id !== executionId)) {
+    throw new InvalidStreamError('Evento SSE inválido.');
+  }
+  return { ...payload, event: payload.event, execution_id: payload.execution_id, cursor: payload.cursor };
+}
+
+class StreamState {
+  terminal = false;
+  delay = 500;
+
+  constructor(
+    public executionId: string | null, public cursor: number,
+    private readonly onEvent: (event: WorkflowEvent) => void,
+  ) {}
+
+  accept(name: string, data: string): void {
+    const payload = parseStreamEvent(name, data, this.executionId);
+    this.executionId = payload.execution_id;
+    if (payload.event !== 'execution_started' && payload.event !== 'error') {
+      if (payload.cursor <= this.cursor) return;
+      if (payload.cursor !== this.cursor + 1) throw new InvalidStreamError('Faltan eventos en el flujo.');
+    }
+    this.cursor = payload.cursor;
+    this.delay = 500;
+    if (['approval_required', 'workflow_completed', 'error'].includes(payload.event)) this.terminal = true;
+    this.onEvent({
+      event: payload.event, cursor: this.cursor, execution_id: this.executionId,
+      node: typeof payload.node === 'string' ? payload.node : undefined,
+      role: typeof payload.role === 'string' ? payload.role : undefined,
+      tool: typeof payload.tool === 'string' ? payload.tool : undefined,
+      message: typeof payload.message === 'string' ? payload.message : undefined,
+      output: payload.output, architect_proposal: payload.architect_proposal,
+      total_tokens: typeof payload.total_tokens === 'number' ? payload.total_tokens : undefined,
+      total_cost: typeof payload.total_cost === 'number' ? payload.total_cost : undefined,
+    });
+  }
+}
+
+async function consumeStream(response: Response, state: StreamState): Promise<void> {
+  if (!response.body || !response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')) {
+    throw new InvalidStreamError('El backend no devolvió un flujo SSE válido.');
+  }
+  const parser = new SSEParser((name, data) => state.accept(name, data));
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let done = false;
+  try {
+    while (!done) {
+      // SSE chunks must be consumed in order.
+      const part = await reader.read(); // NOSONAR
+      done = part.done;
+      parser.push(decoder.decode(part.value, { stream: !done }), done);
+    }
+  } finally {
+    if (!done) await reader.cancel();
+    reader.releaseLock();
+  }
+}
+
+async function openStream(
+  initial: { path: string; body: unknown } | null, posting: boolean, state: StreamState,
+): Promise<Response> {
+  if (posting && initial) {
+    return request(initial.path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify(initial.body),
+    });
+  }
+  return request(observationPath(state.executionId, state.cursor), {
+    headers: { Accept: 'text/event-stream' },
+  });
+}
+
+async function ensureStillRunning(posting: boolean, executionId: string | null): Promise<void> {
+  if (!posting && executionId) {
+    const current = await api.execution(executionId);
+    if (current.status !== 'running') {
+      throw new InvalidStreamError('El seguimiento terminó sin confirmación. Consulta el estado de la ejecución.');
+    }
+  }
+}
+
 async function stream(
   initial: { path: string; body: unknown } | null,
   initialId: string | null, initialCursor: number, onEvent: (event: WorkflowEvent) => void,
 ): Promise<void> {
-  let executionId = initialId;
-  let cursor = initialCursor;
+  const state = new StreamState(initialId, initialCursor, onEvent);
   let first = initial !== null;
-  let terminal = false;
-  let delay = 500;
   for (;;) {
     const posting = first;
     try {
-      const response = posting && initial
-        ? await request(initial.path, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-          body: JSON.stringify(initial.body),
-        })
-        : await request(observationPath(executionId, cursor), {
-          headers: { Accept: 'text/event-stream' },
-        });
+      const response = await openStream(initial, posting, state); // NOSONAR
       first = false;
-      if (!response.body || !response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')) {
-        throw new InvalidStreamError('El backend no devolvió un flujo SSE válido.');
-      }
-      const parser = new SSEParser((name, data) => {
-        let payload: Record<string, unknown> | null;
-        try { payload = record(JSON.parse(data)); } catch { throw new InvalidStreamError('Evento SSE inválido.'); }
-        if (!payload || typeof payload.event !== 'string' || (name !== 'message' && name !== payload.event) ||
-            typeof payload.execution_id !== 'string' ||
-            typeof payload.cursor !== 'number' || !Number.isSafeInteger(payload.cursor) || payload.cursor < 0 ||
-            (executionId !== null && payload.execution_id !== executionId)) {
-          throw new InvalidStreamError('Evento SSE inválido.');
-        }
-        executionId = payload.execution_id;
-        if (payload.event !== 'execution_started' && payload.event !== 'error') {
-          if (payload.cursor <= cursor) return;
-          if (payload.cursor !== cursor + 1) throw new InvalidStreamError('Faltan eventos en el flujo.');
-        }
-        cursor = payload.cursor;
-        delay = 500;
-        if (['approval_required', 'workflow_completed', 'error'].includes(payload.event)) terminal = true;
-        onEvent({
-          event: payload.event, cursor, execution_id: executionId,
-          node: typeof payload.node === 'string' ? payload.node : undefined,
-          role: typeof payload.role === 'string' ? payload.role : undefined,
-          tool: typeof payload.tool === 'string' ? payload.tool : undefined,
-          message: typeof payload.message === 'string' ? payload.message : undefined,
-          output: payload.output, architect_proposal: payload.architect_proposal,
-          total_tokens: typeof payload.total_tokens === 'number' ? payload.total_tokens : undefined,
-          total_cost: typeof payload.total_cost === 'number' ? payload.total_cost : undefined,
-        });
-      });
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let done = false;
-      try {
-        while (!done) {
-          const part = await reader.read();
-          done = part.done;
-          parser.push(decoder.decode(part.value, { stream: !done }), done);
-        }
-      } finally {
-        if (!done) await reader.cancel();
-        reader.releaseLock();
-      }
-      if (terminal) return;
-      if (!posting && executionId) {
-        const current = await api.execution(executionId);
-        if (current.status !== 'running') {
-          throw new InvalidStreamError('El seguimiento terminó sin confirmación. Consulta el estado de la ejecución.');
-        }
-      }
+      // Reconnect only after this stream finishes.
+      await consumeStream(response, state); // NOSONAR
+      if (state.terminal) return;
+      // Inspect each interrupted stream before retrying.
+      await ensureStillRunning(posting, state.executionId); // NOSONAR
       throw new Error('La conexión SSE se interrumpió.');
     } catch (error) {
       if (error instanceof InvalidStreamError ||
           (error instanceof HttpError && (posting || error.status < 500))) throw error;
-      if (!executionId) {
+      if (!state.executionId) {
         throw new Error('No se recibió el identificador de ejecución. Consulta Actividad antes de reintentar.');
       }
       first = false;
-      onEvent({ event: 'stream_reconnecting', execution_id: executionId, message: 'Conexión interrumpida; reconectando…' });
-      await new Promise((resolve) => setTimeout(resolve, delay));
-      delay = Math.min(delay * 2, 15000);
+      onEvent({ event: 'stream_reconnecting', execution_id: state.executionId, message: 'Conexión interrumpida; reconectando…' });
+      // Delay each retry to avoid overloading the backend.
+      await new Promise((resolve) => setTimeout(resolve, state.delay)); // NOSONAR
+      state.delay = Math.min(state.delay * 2, 15000);
     }
   }
 }
 
 const api: ControlPlane = {
+  async identify(email) {
+    const response = await fetch('/api/auth/identify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }),
+    });
+    const body = record(await response.json());
+    if (!response.ok) throw new Error(typeof body?.error === 'string' ? body.error : 'No se pudo identificar al usuario.');
+    if (body?.next !== 'password' && body?.next !== 'activation' && body?.next !== 'initial_administrator') {
+      throw new Error('Respuesta de identificación inválida.');
+    }
+    return body.next;
+  },
+  async initialAdministrator(email, password) {
+    const response = await fetch('/api/auth/initial-administrator', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }),
+    });
+    const body = record(await response.json());
+    if (!response.ok) throw new Error(typeof body?.error === 'string' ? body.error : 'No se pudo crear el administrador.');
+    if (body?.ok !== true) throw new Error('Respuesta de creación inválida.');
+  },
   async login(email, password) {
     const response = await fetch('/api/auth/login', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     });
     if (!response.ok) throw new Error(response.status === 401 ? 'Correo o contraseña incorrectos.' : `No se pudo iniciar sesión (HTTP ${response.status}).`);
+    const body = record(await response.json());
+    if (body?.password_change_required === true) return 'password_change_required';
+    if (body?.ok === true) return 'authenticated';
+    throw new Error('El backend devolvió una respuesta de autenticación inválida.');
+  },
+  async changePassword(currentPassword, newPassword) {
+    const response = await fetch('/api/auth/password', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    });
+    const body = record(await response.json());
+    if (!response.ok) {
+      throw new Error(typeof body?.error === 'string' ? body.error : 'No se pudo cambiar la contraseña.');
+    }
+    if (body?.ok !== true) throw new Error('Respuesta de cambio de contraseña inválida.');
+  },
+  async activate(token, password, email) {
+    const response = await fetch('/api/auth/activate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, password, ...(email ? { email } : {}) }),
+    });
+    const body = record(await response.json());
+    if (!response.ok) {
+      throw new Error(typeof body?.error === 'string' ? body.error : 'No se pudo activar la cuenta.');
+    }
+    if (body?.ok !== true) throw new Error('Respuesta de activación inválida.');
   },
   async logout() {
     const response = await fetch('/api/auth/logout', { method: 'POST' });
@@ -160,6 +240,13 @@ const api: ControlPlane = {
     if (response.status === 401) return false;
     if (!response.ok) throw new Error('No se pudo verificar la sesión.');
     return true;
+  },
+  async canChangePassword() {
+    const response = await fetch('/api/auth/me', { cache: 'no-store' });
+    if (!response.ok) throw new Error('No se pudo verificar la cuenta.');
+    const body = record(await response.json());
+    if (!body) throw new Error('El backend devolvió una cuenta inválida.');
+    return body.role === 'administrator' || body.role === 'manager' || body.role === 'developer';
   },
   async health() {
     const response = await fetch('/api/health', { cache: 'no-store' });

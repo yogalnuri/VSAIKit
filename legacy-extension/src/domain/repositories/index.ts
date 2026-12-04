@@ -13,7 +13,7 @@ export interface IAIProviderRepository {
   /**
    * Get provider configuration by name
    */
-  getProvider(name: string): Promise<any | null>;
+  getProvider(name: string): Promise<unknown>;
 
   /**
    * Save provider configuration

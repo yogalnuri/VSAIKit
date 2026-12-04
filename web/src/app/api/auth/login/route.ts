@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { backendRequest } from '@/lib/backend';
+import { readBodyWithinLimit } from '@/lib/request-body';
 import { isSameOrigin } from '@/lib/same-origin';
-import { SESSION_COOKIE } from '@/lib/session';
+import { isJwt, PASSWORD_CHANGE_COOKIE, SESSION_COOKIE } from '@/lib/session';
 
 export async function POST(request: NextRequest) {
   if (!isSameOrigin(request)) {
@@ -14,9 +15,12 @@ export async function POST(request: NextRequest) {
 
   let body: unknown;
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Datos de inicio de sesión no válidos.' }, { status: 400 });
+    const bytes = await readBodyWithinLimit(request, 8192);
+    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes ?? new ArrayBuffer(0)));
+  } catch (error) {
+    return error instanceof RangeError
+      ? NextResponse.json({ error: 'Solicitud demasiado grande.' }, { status: 413 })
+      : NextResponse.json({ error: 'Datos de inicio de sesión no válidos.' }, { status: 400 });
   }
   if (
     typeof body !== 'object' || body === null ||
@@ -32,7 +36,7 @@ export async function POST(request: NextRequest) {
     const response = await backendRequest('/api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: body.email.trim(), password: body.password }),
+      body: JSON.stringify({ email: body.email.trim(), password: body.password, scope: 'configuration' }),
     });
     if (response.status === 401) {
       return NextResponse.json({ error: 'Correo o contraseña incorrectos.' }, { status: 401 });
@@ -44,18 +48,29 @@ export async function POST(request: NextRequest) {
     const token: unknown = await response.json();
     if (
       typeof token !== 'object' || token === null ||
-      !('access_token' in token) || typeof token.access_token !== 'string' ||
-      !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token.access_token) ||
-      !('token_type' in token) || token.token_type !== 'bearer'
+      !('token_type' in token) || token.token_type !== 'bearer' ||
+      !('scope' in token) || token.scope !== 'configuration'
     ) {
       throw new Error('Backend returned an invalid token');
     }
-    const result = NextResponse.json({ ok: true });
-    result.cookies.set(SESSION_COOKIE, token.access_token, {
+    const expired = 'password_change_required' in token && token.password_change_required === true;
+    const accessToken = expired
+      ? ('change_token' in token ? token.change_token : null)
+      : ('access_token' in token ? token.access_token : null);
+    if (!isJwt(accessToken)) throw new Error('Backend returned an invalid token');
+    const result = NextResponse.json(
+      expired ? { password_change_required: true } : { ok: true },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+    result.cookies.set(expired ? PASSWORD_CHANGE_COOKIE : SESSION_COOKIE, accessToken, {
       httpOnly: true,
       sameSite: 'strict',
       secure: process.env.NODE_ENV === 'production',
       path: '/',
+      ...(expired ? { maxAge: 600 } : {}),
+    });
+    result.cookies.set(expired ? SESSION_COOKIE : PASSWORD_CHANGE_COOKIE, '', {
+      httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 0,
     });
     return result;
   } catch (error) {

@@ -1,24 +1,35 @@
 from asyncio import to_thread
 from contextlib import asynccontextmanager
+import logging
 from pathlib import Path
-from typing import AsyncIterator
+from typing import Annotated, AsyncIterator
 
 from alembic import command
 from alembic.config import Config
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
 
-from app.api.v1.router import router as api_router
+from app.api.v1.router import health, router as api_router
+from app.api.v1 import executions, knowledge
 from app.api.v1.executions import shutdown_workers
 from app.core.config import settings
 from app.db.init_db import enable_pgvector
 from app.db.seed import run_seed
-from app.db.session import AsyncSessionLocal, engine
+from app.db.session import AsyncSessionLocal, engine, get_db
+from app.identity.api import router as identity_router
+from app.identity.configuration import router as identity_configuration_router
+from app.identity.cutover import require_matching_cutover
+from app.identity.resource_lookup import resource_lookup
+from app.identity.session import create_identity_engine
+from app.identity.skills import router as identity_skills_router
 from app.services.langfuse_observability import initialize_langfuse, shutdown_langfuse
 
 MIGRATION_LOCK_ID = 7821301003
+logger = logging.getLogger(__name__)
 
 
 def upgrade_schema(connection: Connection) -> None:
@@ -28,23 +39,56 @@ def upgrade_schema(connection: Connection) -> None:
     command.upgrade(config, "head")
 
 
+async def require_legacy_database(connection: AsyncConnection) -> None:
+    if await connection.scalar(text("SELECT to_regclass('identity_cutover_state')")):
+        raise RuntimeError("Identity migration detected; legacy authentication cannot start")
+
+
+async def identity_health(
+    request: Request, session: Annotated[AsyncSession, Depends(get_db)]
+) -> dict[str, str]:
+    result = await health(session)
+    try:
+        async with request.app.state.identity_sessions() as identity:
+            await identity.execute(text("SELECT 1"))
+    except (SQLAlchemyError, OSError, TimeoutError) as exc:
+        logger.exception("Identity database health check failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Identity database unavailable"
+        ) from exc
+    return {**result, "identity_database": "ok"}
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    identity_engine = None
     try:
         initialize_langfuse()
+        if settings.IDENTITY_ENABLED:
+            identity_engine = create_identity_engine()
+            identity_sessions = async_sessionmaker(identity_engine, expire_on_commit=False)
+            async with AsyncSessionLocal() as source, identity_sessions() as identity:
+                await require_matching_cutover(source, identity)
+            app.state.identity_sessions = identity_sessions
+            app.state.resource_exists = resource_lookup(AsyncSessionLocal)
+            app.state.allow_initial_administrator = settings.IDENTITY_ALLOW_INITIAL_ADMINISTRATOR
         async with engine.begin() as connection:
+            if not settings.IDENTITY_ENABLED:
+                await require_legacy_database(connection)
             await connection.execute(
                 text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_ID}
             )
             await connection.run_sync(upgrade_schema)
-        async with AsyncSessionLocal() as session:
-            async with session.begin():
-                await enable_pgvector(session)
+        async with AsyncSessionLocal() as session, session.begin():
+            await enable_pgvector(session)
+            if not settings.IDENTITY_ENABLED:
                 await run_seed(session)
         yield
     finally:
         await shutdown_workers()
         await to_thread(shutdown_langfuse)
+        if identity_engine is not None:
+            await identity_engine.dispose()
         await engine.dispose()
 
 
@@ -57,7 +101,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.include_router(api_router, prefix=settings.API_V1_STR)
+if settings.IDENTITY_ENABLED:
+    app.include_router(identity_router, prefix=settings.API_V1_STR)
+    app.include_router(identity_configuration_router, prefix=settings.API_V1_STR)
+    app.include_router(identity_skills_router, prefix=settings.API_V1_STR)
+    app.include_router(executions.identity_router, prefix=settings.API_V1_STR)
+    app.include_router(knowledge.identity_router, prefix=settings.API_V1_STR)
+    app.add_api_route(f"{settings.API_V1_STR}/health", identity_health, methods=["GET"], tags=["health"])
+else:
+    app.include_router(api_router, prefix=settings.API_V1_STR)
 
 
 @app.get("/")

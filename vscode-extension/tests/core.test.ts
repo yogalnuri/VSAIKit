@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import * as path from 'node:path';
 import { execute, ExecutionDependencies } from '../src/application/execution';
 import { applyPatchText, resolvePatchPath } from '../src/actions/patch';
-import { backendOrigin, BackendProvider, login, tokenKey } from '../src/providers/backendProvider';
+import { activateAccount, backendOrigin, BackendProvider, changePassword, identify, initialAdministrator, login, tokenKey } from '../src/providers/backendProvider';
 import { LocalGenkitProvider } from '../src/providers/localGenkitProvider';
 import { SSEParser } from '../src/providers/sse';
 import { WorkspaceContext } from '../src/domain/types';
@@ -17,6 +17,7 @@ const context: WorkspaceContext = {
 let server: Server;
 let origin: string;
 let captured: unknown;
+let authorization: string | undefined;
 
 before(async () => {
   server = createServer((request, response) => {
@@ -25,9 +26,21 @@ before(async () => {
     request.on('end', () => {
       const body = Buffer.concat(chunks).toString();
       captured = body ? JSON.parse(body) : undefined;
-      if (request.url === '/api/v1/auth/login') {
+      authorization = request.headers.authorization;
+      if (request.url === '/api/v1/auth/identify') {
         response.writeHead(200, { 'Content-Type': 'application/json' });
-        response.end(JSON.stringify({ access_token: 'synthetic-token' }));
+        response.end(JSON.stringify({ next: 'activation' }));
+      } else if (request.url === '/api/v1/auth/initial-administrator') {
+        response.writeHead(204).end();
+      } else if (request.url === '/api/v1/auth/login') {
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        const email = (captured as { email: string }).email;
+        response.end(JSON.stringify(email === 'expired@example.test'
+          ? { token_type: 'bearer', password_change_required: true, change_token: 'synthetic-change-token' }
+          : { token_type: 'bearer', access_token: 'synthetic-token' }));
+      } else if (request.url === '/api/v1/auth/activate' || request.url === '/api/v1/auth/password') {
+        response.writeHead((captured as { token?: string }).token === 'invalid' ? 200 : 204);
+        response.end();
       } else if (request.url === '/api/v1/executions/stream' || request.url === '/api/v1/executions/test/approve') {
         if (request.headers.authorization !== 'Bearer synthetic-token') { response.writeHead(401); response.end(); return; }
         response.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -110,14 +123,32 @@ test('backend origin and tokens cannot silently cross origins', () => {
 });
 
 test('backend login, streaming, and approval send the contract and consume ordered SSE', async () => {
-  const token = await login(origin, 'synthetic@example.test', 'synthetic-password');
-  const provider = new BackendProvider(origin, token);
+  const result = await login(origin, 'synthetic@example.test', 'synthetic-password');
+  assert.equal(result.kind, 'access');
+  const provider = new BackendProvider(origin, result.token);
   const events: string[] = [];
   await provider.start('synthetic ticket', context, async (event) => { events.push(event.event); });
   assert.deepEqual(events, ['execution_started', 'approval_required']);
   assert.deepEqual(captured, { ticket_text: 'synthetic ticket', workflow_type: 'auto', workspace_context: context });
   await provider.approve('test', false, 'synthetic feedback', async () => {});
   assert.deepEqual(captured, { approved: false, feedback: 'synthetic feedback' });
+});
+
+test('identity activation and expired-password renewal use the identity contract', async () => {
+  assert.equal(await identify(origin, 'invited@example.test'), 'activation');
+  await initialAdministrator(origin, 'first@example.test', 'Abc1!x');
+  assert.deepEqual(captured, { email: 'first@example.test', password: 'Abc1!x' });
+  const result = await login(origin, 'expired@example.test', 'old-password');
+  assert.deepEqual(result, { kind: 'password_change', token: 'synthetic-change-token' });
+  await changePassword(origin, result.token, 'old-password', 'new-password');
+  assert.equal(authorization, 'Bearer synthetic-change-token');
+  assert.deepEqual(captured, { current_password: 'old-password', new_password: 'new-password' });
+  await activateAccount(origin, 'synthetic-invitation', 'new-password');
+  assert.equal(authorization, undefined);
+  assert.deepEqual(captured, { token: 'synthetic-invitation', password: 'new-password' });
+  await activateAccount(origin, 'synthetic-invitation', 'new-password', 'invited@example.test');
+  assert.deepEqual(captured, { token: 'synthetic-invitation', password: 'new-password', email: 'invited@example.test' });
+  await assert.rejects(activateAccount(origin, 'invalid', 'new-password'), /HTTP 200/);
 });
 
 test('Genkit invokes Ollama locally and yields a validated proposal', async () => {

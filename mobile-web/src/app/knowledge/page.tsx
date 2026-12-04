@@ -20,7 +20,7 @@ export default function Knowledge() {
   return <Shell title="Knowledge">
     <form className="card space-y-3" onSubmit={(event) => { event.preventDefault(); setDebounced(query.trim()); }}>
       <label className="field">Buscar en documentos<input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={10000} required /></label>
-      <button className="button w-full" disabled={search.isFetching || !query.trim()}>{search.isFetching ? 'Buscando…' : 'Buscar'}</button>
+      <button type="submit" className="button w-full" disabled={search.isFetching || !query.trim()}>{search.isFetching ? 'Buscando…' : 'Buscar'}</button>
     </form>
     {search.error && <p role="alert" className="text-red-300">{search.error.message}</p>}
     {search.data?.length === 0 && <p>No se encontraron resultados.</p>}

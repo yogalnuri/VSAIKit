@@ -1,0 +1,25 @@
+from collections.abc import Awaitable, Callable
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.identity.grants import ResourceType
+from app.models import AgentConfig, LLMModelConfig, MCPServerConfig, PromptTemplate, SkillPackage
+
+RESOURCE_MODELS = {
+    ResourceType.AGENT: AgentConfig,
+    ResourceType.PROMPT: PromptTemplate,
+    ResourceType.MODEL: LLMModelConfig,
+    ResourceType.SKILL: SkillPackage,
+    ResourceType.MCP: MCPServerConfig,
+}
+
+
+def resource_lookup(
+    sessions: async_sessionmaker[AsyncSession],
+) -> Callable[[ResourceType, UUID], Awaitable[bool]]:
+    async def exists(kind: ResourceType, resource_id: UUID) -> bool:
+        async with sessions() as session:
+            return await session.get(RESOURCE_MODELS[kind], resource_id) is not None
+
+    return exists

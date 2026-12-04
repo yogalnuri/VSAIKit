@@ -1,8 +1,9 @@
 from json import JSONDecodeError
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,11 +20,17 @@ _DUMMY_HASH = "$2b$12$ASHk1ya3q1jRcbmqjPo0Ge2GN16Oz2KhEFPn5/lrFHUZ7fmAmyvm2"
 class LoginCredentials(BaseModel):
     email: str = Field(min_length=1, max_length=255)
     password: str = Field(min_length=1)
+    scope: Literal["configuration", "execution"] = "execution"
+
+
+class IdentifyCredentials(BaseModel):
+    email: str = Field(min_length=1, max_length=255)
 
 
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    scope: Literal["configuration", "execution"]
 
 
 class UserResponse(BaseModel):
@@ -33,6 +40,12 @@ class UserResponse(BaseModel):
     email: str
     full_name: str | None
     is_active: bool
+
+
+@router.post("/identify")
+async def identify(payload: IdentifyCredentials, session: Annotated[AsyncSession, Depends(get_db)]):
+    await session.scalar(select(User.id).where(User.email == payload.email.strip()))
+    return JSONResponse({"next": "password"}, headers={"Cache-Control": "no-store"})
 
 
 @router.post(
@@ -49,6 +62,7 @@ class UserResponse(BaseModel):
                         "properties": {
                             "email": {"type": "string"},
                             "password": {"type": "string", "format": "password"},
+                            "scope": {"type": "string", "enum": ["configuration", "execution"], "default": "execution"},
                         },
                     }
                 },
@@ -90,7 +104,8 @@ async def login(
 
     user = await session.scalar(select(User).where(User.email == credentials.email))
     password_valid = await run_in_threadpool(
-        verify_password, credentials.password, user.hashed_password if user else _DUMMY_HASH
+        verify_password, credentials.password,
+        user.hashed_password if user and user.hashed_password else _DUMMY_HASH,
     )
     if user is None or not user.is_active or not password_valid:
         raise HTTPException(
@@ -98,7 +113,9 @@ async def login(
             detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return TokenResponse(access_token=create_access_token(str(user.id)))
+    return TokenResponse(
+        access_token=create_access_token(str(user.id), credentials.scope), scope=credentials.scope
+    )
 
 
 @router.get("/me", response_model=UserResponse)

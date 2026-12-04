@@ -13,29 +13,86 @@ async function listen(server) {
 
 test("auth, restrictive proxy, health and unbuffered SSE", { timeout: 60000 }, async (t) => {
   const token = "header.payload.signature";
+  const changeToken = "change.payload.signature";
+  const identityToken = "identity.payload.signature";
   const id = "12345678-1234-1234-1234-123456789abc";
   let healthAuthorization;
   let proxiedAuthorization;
   let proxiedCookie;
   let mcpAuthorization;
   let finished = false;
+  let passwordChanged = false;
+  let activated = false;
+  let userPasswordChanged = false;
   const backend = http.createServer(async (request, response) => {
     if (request.url === "/api/v1/health") {
       healthAuthorization = request.headers.authorization;
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify({ status: "ok", database: "ok" }));
+    } else if (request.url === "/api/v1/auth/identify") {
+      let raw = "";
+      for await (const chunk of request) raw += chunk;
+      const { email } = JSON.parse(raw);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ next: email === "invited@example.invalid" ? "activation" :
+        email === "first@example.invalid" ? "initial_administrator" : "password" }));
+    } else if (request.url === "/api/v1/auth/initial-administrator") {
+      let raw = "";
+      for await (const chunk of request) raw += chunk;
+      const body = JSON.parse(raw);
+      response.writeHead(body.email === "first@example.invalid" && body.password === "Abc1!x" ? 204 : 409).end();
     } else if (request.url === "/api/v1/auth/login") {
       let raw = "";
       for await (const chunk of request) raw += chunk;
       const credentials = JSON.parse(raw);
       if (credentials.password !== "test-password") {
         response.writeHead(401).end();
+      } else if (credentials.email === "expired@example.invalid") {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({
+          access_token: null, token_type: "bearer", password_change_required: true, change_token: changeToken,
+        }));
+      } else if (credentials.email === "identity@example.invalid") {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ access_token: identityToken, token_type: "bearer" }));
       } else {
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify({ access_token: token, token_type: "bearer" }));
       }
+    } else if (request.url === "/api/v1/auth/activate" && request.method === "POST") {
+      let raw = "";
+      for await (const chunk of request) raw += chunk;
+      const body = JSON.parse(raw);
+      if (body.token === "invalid-response") {
+        response.writeHead(200).end();
+      } else if (!activated && body.token === "valid-invitation" && body.password === "new-password-long") {
+        activated = true;
+        response.writeHead(204).end();
+      } else {
+        response.writeHead(400).end();
+      }
+    } else if (request.url === "/api/v1/auth/password" && request.method === "POST") {
+      let raw = "";
+      for await (const chunk of request) raw += chunk;
+      const body = JSON.parse(raw);
+      if (body.new_password === "invalid-response") {
+        response.writeHead(200).end();
+      } else if (!passwordChanged && request.headers.authorization === `Bearer ${changeToken}` &&
+          body.current_password === "test-password" && body.new_password === "new-password-long") {
+        passwordChanged = true;
+        response.writeHead(204).end();
+      } else if (!userPasswordChanged && request.headers.authorization === `Bearer ${identityToken}` &&
+          body.current_password === "test-password" && body.new_password === "new-password-long") {
+        userPasswordChanged = true;
+        response.writeHead(204).end();
+      } else {
+        response.writeHead(401).end();
+      }
     } else if (request.url === "/api/v1/auth/me") {
-      if (request.headers.authorization !== `Bearer ${token}`) {
+      if (request.headers.authorization === `Bearer ${identityToken}`) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ id, email: "identity@example.invalid", full_name: null, is_active: true, role: "developer" }));
+      } else if (request.headers.authorization !== `Bearer ${token}`) {
         response.writeHead(401).end();
       } else {
         response.writeHead(200, { "content-type": "application/json" });
@@ -101,6 +158,19 @@ test("auth, restrictive proxy, health and unbuffered SSE", { timeout: 60000 }, a
   assert.equal((await fetch(`${origin}/api/auth/me`, { headers: { cookie: "tfm_mobile_session=x.y.z" } })).status, 401);
 
   const credentials = { email: "test@example.invalid", password: "test-password" };
+  const identify = (site, email) => fetch(`${origin}/api/auth/identify`, {
+    method: "POST", headers: { origin: site, "content-type": "application/json" }, body: JSON.stringify({ email }),
+  });
+  assert.equal((await identify("https://attacker.invalid", credentials.email)).status, 403);
+  for (const [email, next] of [[credentials.email, "password"], ["invited@example.invalid", "activation"],
+    ["first@example.invalid", "initial_administrator"]]) {
+    assert.deepEqual(await (await identify(origin, email)).json(), { next });
+  }
+  const firstAdmin = await fetch(`${origin}/api/auth/initial-administrator`, {
+    method: "POST", headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ email: "first@example.invalid", password: "Abc1!x" }),
+  });
+  assert.deepEqual(await firstAdmin.json(), { ok: true });
   const login = (site, body) => fetch(`${origin}/api/auth/login`, {
     method: "POST", headers: { origin: site, "content-type": "application/json" }, body: JSON.stringify(body),
   });
@@ -116,6 +186,48 @@ test("auth, restrictive proxy, health and unbuffered SSE", { timeout: 60000 }, a
   assert.match(setCookie, /SameSite=Strict/i);
   assert.match(setCookie, /Secure/i);
   const cookie = setCookie.split(";")[0];
+  const expired = await login(origin, { email: "expired@example.invalid", password: "test-password" });
+  assert.equal(expired.status, 200);
+  assert.deepEqual(await expired.json(), { password_change_required: true });
+  const changeCookie = expired.headers.getSetCookie().find((item) => item.startsWith("tfm_mobile_password_change="));
+  assert.match(changeCookie, /HttpOnly/i);
+  assert.match(changeCookie, /Max-Age=600/i);
+  const changeCookieHeader = changeCookie.split(";")[0];
+  const changePassword = (site, cookieValue) => fetch(`${origin}/api/auth/password`, {
+    method: "POST",
+    headers: { origin: site, cookie: cookieValue, "content-type": "application/json" },
+    body: JSON.stringify({ current_password: "test-password", new_password: "new-password-long" }),
+  });
+  assert.equal((await changePassword("https://attacker.invalid", changeCookieHeader)).status, 403);
+  assert.equal((await changePassword(origin, "")).status, 401);
+  assert.equal((await fetch(`${origin}/api/auth/password`, {
+    method: "POST", headers: { origin, cookie: changeCookieHeader, "content-type": "application/json" },
+    body: JSON.stringify({ current_password: "test-password", new_password: "invalid-response" }),
+  })).status, 502);
+  const changed = await changePassword(origin, changeCookieHeader);
+  assert.equal(changed.status, 200);
+  assert.deepEqual(await changed.json(), { ok: true });
+  assert.match(changed.headers.get("set-cookie"), /Max-Age=0/i);
+  assert.equal((await changePassword(origin, changeCookieHeader)).status, 401);
+  const identityLogin = await login(origin, { email: "identity@example.invalid", password: "test-password" });
+  const identityCookie = identityLogin.headers.getSetCookie().find((item) => item.startsWith("tfm_mobile_session=")).split(";")[0];
+  const identityMe = await fetch(`${origin}/api/auth/me`, { headers: { cookie: identityCookie } });
+  assert.equal((await identityMe.json()).role, "developer");
+  assert.equal((await changePassword(origin, identityCookie)).status, 200);
+  const activation = (site) => fetch(`${origin}/api/auth/activate`, {
+    method: "POST", headers: { origin: site, "content-type": "application/json" },
+    body: JSON.stringify({ token: "valid-invitation", password: "new-password-long" }),
+  });
+  assert.equal((await activation("https://attacker.invalid")).status, 403);
+  assert.equal((await fetch(`${origin}/api/auth/activate`, {
+    method: "POST", headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ token: "invalid-response", password: "new-password-long" }),
+  })).status, 502);
+  const activatedResponse = await activation(origin);
+  assert.equal(activatedResponse.status, 200);
+  assert.deepEqual(await activatedResponse.json(), { ok: true });
+  assert.match(activatedResponse.headers.get("cache-control"), /no-store/);
+  assert.equal((await activation(origin)).status, 400);
   const me = await fetch(`${origin}/api/auth/me`, { headers: { cookie } });
   assert.equal(me.status, 200);
   assert.doesNotMatch(JSON.stringify(await me.json()), /header\.payload\.signature/);

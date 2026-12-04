@@ -64,20 +64,17 @@ el valor de ejemplo `OLLAMA_API_BASE` apunta a
 `http://host.docker.internal:11434`; Ollama debe estar ejecutándose en el
 equipo anfitrión y tener el modelo correspondiente descargado.
 
-Las llamadas a proveedores externos, incluido **Probar conexión**, pueden
+Las llamadas a proveedores externos durante las ejecuciones pueden
 consumir cuota o generar costes. Revisa las condiciones de tu proveedor.
 
 ## 2. Usar la web
 
 ### 2.1. Iniciar la aplicación y acceder
 
-Con el backend iniciado, abre otra terminal en la raíz del proyecto:
+En la raíz del proyecto, inicia el panel y sus dependencias en Docker:
 
 ```powershell
-cd web
-npm ci
-if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
-npm run dev
+docker compose up --build -d
 ```
 
 Abre <http://localhost:3000/login>. El botón demo rellena los datos de acceso;
@@ -88,9 +85,8 @@ después pulsa **Entrar**:
 | Email | `demo@tfm-ai.dev` |
 | Contraseña | `DemoTFM2026!` |
 
-Si el backend está en otro origen, configura `NEXT_PUBLIC_API_URL` en
-`web/.env.local` con ese origen, sin `/api/v1`, y reinicia Next.js. Fuera de
-localhost se exige HTTPS. La web guarda el JWT en una cookie `HttpOnly`; al
+El contenedor web escucha en localhost; el puerto se configura mediante
+`WEB_PORT` en `.env`. La web guarda el JWT en una cookie `HttpOnly`; al
 cerrar sesión elimina la cookie, pero el token sigue siendo válido en el backend
 hasta que caduque.
 
@@ -102,8 +98,7 @@ En **Modelos IA** puedes consultar, añadir, editar y eliminar configuraciones.
 2. Indica nombre, proveedor, identificador, temperatura y máximo de tokens.
    El identificador debe corresponder al proveedor, por ejemplo
    `groq/llama-3.3-70b-versatile`.
-3. Pulsa **Guardar modelo**. Usa **Probar conexión** si deseas enviar una
-   petición real de prueba al proveedor.
+3. Pulsa **Guardar modelo**.
 4. En **Agentes**, asigna el modelo a los agentes que deban utilizarlo.
    Marcarlo como predeterminado no cambia por sí solo sus asignaciones.
 
@@ -169,27 +164,10 @@ base de conocimiento se comparte entre usuarios autenticados. La primera
 ingestión o búsqueda descarga el modelo de embeddings FastEmbed y puede tardar
 más; necesita acceso a la red durante esa descarga.
 
-### 2.7. Ejecutar un ticket en Playground
+### 2.7. Ejecuciones
 
-1. Abre **Playground**, describe el ticket o incidencia y pulsa **Iniciar
-   ejecución**. No incluyas secretos ni datos que no deban enviarse al proveedor.
-2. Sigue el **Timeline**. Según el tipo de ticket, el flujo puede terminar tras
-   el paso de conocimiento o continuar con arquitectura y desarrollo.
-3. Cuando aparezca **Aprobación requerida**, revisa la propuesta, añade feedback
-   si lo deseas y pulsa **Aprobar** o **Rechazar**. El rechazo puede provocar
-   una nueva propuesta o detener la ejecución según el agente.
-4. Revisa el diseño, la estimación y el código propuesto. Los diffs de la web
-   son de **solo lectura**: no modifican archivos del equipo. Los diagramas
-   Mermaid compatibles se renderizan; en caso contrario se conserva su fuente.
-5. Si se interrumpe la conexión, usa el ID de ejecución en **Consultar
-   ejecución por ID** y pulsa **Consultar estado** antes de volver a actuar.
-
-### 2.8. Historial y métricas
-
-En **Historial / Métricas** consulta ejecuciones, tokens, coste acumulado y
-latencia media por modelo. Pulsa **Ver** para revisar el detalle. Las medias
-solo incluyen llamadas con métricas de latencia registradas; las ejecuciones
-antiguas sin esos datos no se incluyen.
+El panel web se limita a la configuración. Para lanzar tickets, consultar sus
+resultados y gestionar aprobaciones, usa la PWA móvil o la extensión de VS Code.
 
 ## 3. Usar la extensión de VS Code
 
@@ -294,7 +272,7 @@ desconexión SSE posterior al inicio no se reenvía automáticamente a Ollama.
 | El modelo falla o devuelve un error de autenticación | Que la clave esté configurada en `.env`, el backend se haya recreado y el modelo asignado corresponda al proveedor. |
 | Ollama no responde | Que el servidor esté ejecutándose y que el modelo seleccionado esté descargado. La URL del backend Docker y la de la extensión pueden ser distintas. |
 | La búsqueda de conocimiento falla la primera vez | Comprueba la conexión para descargar el modelo FastEmbed y revisa los logs del backend. |
-| La ejecución se interrumpe | En la web, consulta el estado por ID antes de reintentar. En la extensión, comprueba el historial en la web para evitar duplicar una ejecución ya iniciada. |
+| La ejecución se interrumpe | Consulta su estado e historial en la PWA móvil antes de reintentar para evitar duplicarla. |
 | No puedo aplicar un parche | Reabre el diff; comprueba que la ruta está en el workspace, que el archivo no ha cambiado y que el bloque de búsqueda aparece una sola vez. |
 | La extensión no aparece | Comprueba la instalación del VSIX, recarga VS Code y busca **AI Delivery** en la barra de actividad o en la paleta de comandos. |
 

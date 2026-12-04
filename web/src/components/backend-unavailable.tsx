@@ -8,7 +8,7 @@ export function BackendUnavailable() {
         <p className="mt-2 text-sm text-slate-600">
           Comprueba que el backend esté disponible y vuelve a intentarlo.
         </p>
-        <form action="/playground" method="get">
+        <form action="/agents" method="get">
           <Button type="submit" className="mt-5">Reintentar</Button>
         </form>
       </div>

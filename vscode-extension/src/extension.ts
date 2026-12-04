@@ -23,6 +23,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('tfmAgents.solveIssue', run(() => sidebar.open())),
     vscode.commands.registerCommand('tfmAgents.openSettings', run(async () => { await vscode.commands.executeCommand('workbench.action.openSettings', 'tfmAgents'); })),
     vscode.commands.registerCommand('tfmAgents.login', run(() => sidebar.signIn())),
+    vscode.commands.registerCommand('tfmAgents.activateAccount', run(() => sidebar.activateAccount())),
+    vscode.commands.registerCommand('tfmAgents.changePassword', run(() => sidebar.changePassword())),
     vscode.commands.registerCommand('tfmAgents.logout', run(() => sidebar.signOut())),
     vscode.commands.registerCommand('tfmAgents.acceptPatch', run(() => sidebar.accept())),
   );

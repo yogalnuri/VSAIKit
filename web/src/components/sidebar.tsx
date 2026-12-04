@@ -2,13 +2,16 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LogOut } from 'lucide-react';
+import { BookOpen, KeyRound, LogOut, Users, UsersRound } from 'lucide-react';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { sections } from '@/lib/navigation';
 
-export function Sidebar({ name, email }: { name: string | null; email: string }) {
+export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdministrator, canManageGroups }: {
+  name: string | null; email: string; canChangePassword: boolean; canViewSkills: boolean;
+  isAdministrator: boolean; canManageGroups: boolean;
+}) {
   const pathname = usePathname();
   const [error, setError] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
@@ -49,10 +52,31 @@ export function Sidebar({ name, email }: { name: string | null; email: string })
             <Icon className="size-4" aria-hidden="true" /> {label}
           </Link>
         ))}
+        {canViewSkills && <Link href="/skills" aria-current={pathname === '/skills' ? 'page' : undefined}
+          className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+            pathname === '/skills' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
+          }`}>
+          <BookOpen className="size-4" aria-hidden="true" /> Skills
+        </Link>}
+        {isAdministrator && <Link href="/users" aria-current={pathname === '/users' ? 'page' : undefined}
+          className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+            pathname === '/users' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
+          }`}>
+          <Users className="size-4" aria-hidden="true" /> Usuarios
+        </Link>}
+        {canManageGroups && <Link href="/groups" aria-current={pathname === '/groups' ? 'page' : undefined}
+          className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+            pathname === '/groups' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
+          }`}>
+          <UsersRound className="size-4" aria-hidden="true" /> Grupos
+        </Link>}
       </nav>
       <div className="mt-auto border-t border-slate-100 px-5 py-4">
         <p className="truncate text-sm font-medium text-slate-900">{name || email}</p>
         {name && <p className="truncate text-xs text-slate-500">{email}</p>}
+        {canChangePassword && <Link href="/account" className="mt-2 flex items-center gap-2 text-sm text-slate-600">
+          <KeyRound className="size-4" aria-hidden="true" /> Cambiar contraseña
+        </Link>}
         <Button type="button" variant="ghost" className="mt-2 -ml-2 text-slate-600" onClick={logout} disabled={loggingOut}>
           <LogOut /> {loggingOut ? 'Cerrando...' : 'Cerrar sesión'}
         </Button>

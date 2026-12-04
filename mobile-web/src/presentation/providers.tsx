@@ -20,7 +20,7 @@ type StreamState = {
 const StreamContext = createContext<StreamState | null>(null);
 const ControlPlaneContext = createContext<MobileControlPlane>(mobileControlPlane);
 
-function StreamProvider({ children }: { children: React.ReactNode }) {
+function StreamProvider({ children }: Readonly<{ children: React.ReactNode }>) {
   const query = useQueryClient();
   const controlPlane = useContext(ControlPlaneContext);
   const [busy, setBusy] = useState(false);
@@ -94,7 +94,7 @@ function StreamProvider({ children }: { children: React.ReactNode }) {
   return <StreamContext.Provider value={value}>{children}</StreamContext.Provider>;
 }
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({ children }: Readonly<{ children: React.ReactNode }>) {
   const [client] = useState(() => new QueryClient({
     defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true }, mutations: { retry: false } },
   }));

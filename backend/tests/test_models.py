@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
+from app.domain.skill_package import SkillFormat
 from app.models import (
     AgentConfig,
     ExecutionRun,
@@ -14,8 +15,11 @@ from app.models import (
     LLMModelConfig,
     MCPServerConfig,
     PromptTemplate,
+    SkillPackage,
     User,
 )
+from app.schemas.configuration import SkillCreate
+from app.services.skill_packages import create_skill, skill_file
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DATABASE_URL"), reason="DATABASE_URL is required for database tests"
@@ -97,3 +101,18 @@ async def test_knowledge_embedding_dimension(session: AsyncSession):
         async with session.begin_nested():
             session.add(KnowledgeChunk(source_name="test", content="content", embedding=[0.0]))
             await session.flush()
+
+
+@pytest.mark.asyncio
+async def test_migrated_skill_table_persists_package(session: AsyncSession):
+    skill = create_skill(SkillCreate(
+        name=str(uuid.uuid4()), format=SkillFormat.GENERIC_INSTRUCTIONS,
+        entrypoint="guide.md", files={"guide.md": "Instructions"},
+    ))
+    session.add(skill)
+    await session.flush()
+    skill_id = skill.id
+    session.expunge(skill)
+    stored = await session.get(SkillPackage, skill_id)
+    assert stored is not None
+    assert skill_file(stored) == "Instructions"

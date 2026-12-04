@@ -1,4 +1,20 @@
 services:
+  identity-db:
+    profiles: ["identity"]
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ${IDENTITY_POSTGRES_DB:-tfm_identity}
+      POSTGRES_USER: ${IDENTITY_POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${IDENTITY_POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - identity_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
   db:
     image: pgvector/pgvector:pg16
     environment:
@@ -25,10 +41,35 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      identity-db:
+        condition: service_healthy
+        required: false
     ports:
-      - "8000:8000"
+      - "${BACKEND_BIND_ADDRESS:-0.0.0.0}:8000:8000"
     volumes:
       - ./backend:/app
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:8000' + os.getenv('API_V1_STR', '/api/v1') + '/health', timeout=2).read()"
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 30s
+
+  web:
+    build: ./web
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+      IDENTITY_ENABLED: ${IDENTITY_ENABLED:-false}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
 
 volumes:
   pgdata:
+  identity_pgdata:

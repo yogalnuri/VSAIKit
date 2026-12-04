@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.domain.skill_package import SkillFormat, validate_skill_package
 
 class Schema(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
@@ -123,4 +124,32 @@ class AgentUpdate(UpdateSchema):
 
 
 class AgentRead(AgentCreate, ReadSchema):
+    pass
+
+
+class SkillCreate(Schema):
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = None
+    format: SkillFormat
+    entrypoint: str = Field(min_length=1, max_length=512)
+    files: dict[str, str]
+    is_active: bool = True
+
+    @model_validator(mode="after")
+    def validate_package(self):
+        validate_skill_package(self.format, self.entrypoint, self.files)
+        return self
+
+
+class SkillUpdate(UpdateSchema):
+    nullable_fields = frozenset({"description"})
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = None
+    format: SkillFormat | None = None
+    entrypoint: str | None = Field(default=None, min_length=1, max_length=512)
+    files: dict[str, str] | None = None
+    is_active: bool | None = None
+
+
+class SkillRead(SkillCreate, ReadSchema):
     pass

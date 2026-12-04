@@ -42,6 +42,7 @@ async def test_seed_values_and_agent_links(session: AsyncSession):
     await run_seed(session)
     user = (await session.execute(select(User).where(User.email == DEMO_EMAIL))).scalar_one()
     assert user.full_name == "Usuario Demo TFM"
+    assert user.hashed_password is not None
     assert bcrypt.checkpw(DEMO_PASSWORD.encode(), user.hashed_password.encode())
 
     models = (await session.execute(select(LLMModelConfig))).scalars().all()

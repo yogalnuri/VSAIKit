@@ -28,13 +28,13 @@ function QuickModel() {
     <div className="grid gap-3 pb-3">
       <p className="text-xs text-slate-400">El cambio se guarda para todos los usuarios.</p>
       {(agents.error || models.error || assign.error) && <p role="alert" className="text-red-300">{(agents.error || models.error || assign.error)?.message}</p>}
-      <label className="field">Agente
+      <label className="field"><span>Agente</span>
         <select value={agent?.id ?? ''} disabled={!agent} onChange={(event) => setSelected(event.target.value)}>
           {!agent && <option value="">Cargando…</option>}
           {agents.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </label>
-      <label className="field">Modelo
+      <label className="field"><span>Modelo</span>
         <select value={agent?.llm_model_id ?? ''} disabled={!agent || !models.data || assign.isPending}
           onChange={(event) => { if (agent) assign.mutate({ agent: agent.id, model: event.target.value }); }}>
           {!agent && <option value="">Cargando…</option>}
@@ -46,7 +46,7 @@ function QuickModel() {
   </details>;
 }
 
-export function Shell({ title, children }: { title: string; children: React.ReactNode }) {
+export function Shell({ title, children }: Readonly<{ title: string; children: React.ReactNode }>) {
   const router = useRouter();
   const path = usePathname();
   const controlPlane = useControlPlane();
@@ -66,12 +66,13 @@ export function Shell({ title, children }: { title: string; children: React.Reac
   if (session.isPending || session.data === false) return <main className="p-6">Comprobando sesión…</main>;
   if (session.error) return <main className="p-6" role="alert">{session.error.message} <button className="button" onClick={() => void session.refetch()}>Reintentar</button></main>;
   const pending = executions.data?.filter((item) => item.status === 'waiting_approval').length ?? 0;
+  const healthStatus = health.data ? '🟢 Conectado' : '🔴 Sin conexión';
   return (
     <div className="mx-auto min-h-dvh max-w-2xl pb-28">
       <header className="sticky top-0 z-10 border-b border-slate-700 bg-slate-950/95 px-4 py-3">
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-xl font-bold">{title}</h1>
-          <span className="text-xs" role="status">{health.isPending ? 'Conectando…' : health.data ? '🟢 Conectado' : '🔴 Sin conexión'}</span>
+          <output className="text-xs">{health.isPending ? 'Conectando…' : healthStatus}</output>
         </div>
         <QuickModel />
       </header>

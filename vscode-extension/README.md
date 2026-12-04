@@ -36,6 +36,13 @@ la barra de actividad como **AI Delivery**.
    nuevos que ya existan y bloques de búsqueda ausentes o ambiguos. Si el
    archivo cambia tras abrir el diff, hay que revisarlo de nuevo.
 
+La paleta de comandos incluye **AI Delivery: Activar cuenta** y
+**AI Delivery: Cambiar contraseña**, y el inicio de sesión admite una renovación
+obligatoria de contraseña. Estos flujos requieren la API de identidad aislada,
+que aún es experimental y no está conectada al backend principal; no están
+disponibles con la autenticación demo actual. Los códigos y contraseñas se
+introducen mediante cuadros protegidos de VS Code y no se guardan.
+
 Los selectores de agente y modelo editan la configuración compartida del backend
 para futuras ejecuciones; no son una selección temporal por ticket. La
 extensión pide confirmación antes de guardar el cambio.

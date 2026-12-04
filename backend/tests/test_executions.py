@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app.agents.graph import AgentWorkflow
 from app.api.v1 import executions
 from app.core.security import create_access_token
+from app.db.seed import DEMO_EMAIL, DEMO_PASSWORD
 from app.main import app
 from app.models import AgentConfig, ExecutionRun, LLMModelConfig, MCPServerConfig, User
 from tests.test_agent_graph import ARCHITECT, DEVELOPER, ROUTER, answer, dependencies
@@ -40,6 +41,14 @@ def install_workflow(monkeypatch, responses):
     return gateway, rag
 
 
+async def test_execution_error_responses_are_documented():
+    paths = app.openapi()["paths"]
+    assert "422" in paths["/api/v1/executions/stream"]["post"]["responses"]
+    assert {"404", "409"} <= paths["/api/v1/executions/{execution_id}/approve"]["post"]["responses"].keys()
+    assert {"404", "422"} <= paths["/api/v1/executions/{execution_id}/events"]["get"]["responses"].keys()
+    assert "404" in paths["/api/v1/executions/{execution_id}"]["get"]["responses"]
+
+
 async def test_stream_approvals_history_and_ownership(phase_client, monkeypatch):
     client, session = phase_client
     gateway, _ = install_workflow(monkeypatch, [
@@ -53,7 +62,8 @@ async def test_stream_approvals_history_and_ownership(phase_client, monkeypatch)
         json={"ticket_text": "Implement feature", "workflow_type": "auto",
               "workspace_context": {"active_file": "src/main.py", "git_diff": "diff"}},
     )
-    assert response.status_code == 200 and response.headers["content-type"].startswith("text/event-stream")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
     events = parse_events(response.text)
     execution_id = events[0]["execution_id"]
     assert events[0]["event"] == "execution_started"
@@ -61,8 +71,32 @@ async def test_stream_approvals_history_and_ownership(phase_client, monkeypatch)
         "router", "knowledge", "architect"
     ]
     assert events[-1]["event"] == "approval_required"
-    assert events[-1]["role"] == "architect" and events[-1]["architect_proposal"] == ARCHITECT
+    assert events[-1]["role"] == "architect"
+    assert events[-1]["architect_proposal"] == ARCHITECT
     assert events[-1]["total_tokens"] == 30
+
+    configuration_login = await client.post("/api/v1/auth/login", json={
+        "email": DEMO_EMAIL, "password": DEMO_PASSWORD, "scope": "configuration",
+    })
+    assert configuration_login.status_code == 200
+    assert configuration_login.json()["scope"] == "configuration"
+    configuration_headers = {"Authorization": f"Bearer {configuration_login.json()['access_token']}"}
+    assert (await client.get("/api/v1/models", headers=configuration_headers)).status_code == 200
+    assert (await client.post(
+        "/api/v1/executions/stream", headers=configuration_headers, json={"ticket_text": "blocked"},
+    )).status_code == 403
+    assert (await client.post(
+        f"/api/v1/executions/{execution_id}/approve", headers=configuration_headers, json={"approved": True},
+    )).status_code == 403
+    for path in (
+        "/api/v1/executions", f"/api/v1/executions/{execution_id}",
+        f"/api/v1/executions/{execution_id}/events",
+    ):
+        assert (await client.get(path, headers=configuration_headers)).status_code == 403
+    assert (await client.post(
+        f"/api/v1/models/{uuid4()}/test", headers=configuration_headers,
+    )).status_code == 403
+    assert gateway.generate.await_count == 3
 
     other = User(email="other@example.test", hashed_password="unused", is_active=True)
     session.add(other)
@@ -103,7 +137,8 @@ async def test_stream_approvals_history_and_ownership(phase_client, monkeypatch)
         f"/api/v1/executions/{execution_id}/approve", headers=headers, json={"approved": True}
     )).status_code == 409
     history = await client.get("/api/v1/executions", headers=headers)
-    assert len(history.json()) == 1 and history.json()[0]["id"] == execution_id
+    assert len(history.json()) == 1
+    assert history.json()[0]["id"] == execution_id
     detail = await client.get(f"/api/v1/executions/{execution_id}", headers=headers)
     assert detail.json()["status"] == "completed"
     assert detail.json()["total_tokens"] == 50
@@ -278,7 +313,8 @@ async def test_rejecting_router_approval_stops_workflow(phase_client, monkeypatc
     )
     events = parse_events(response.text)
     execution_id = events[0]["execution_id"]
-    assert events[-1]["event"] == "approval_required" and events[-1]["role"] == "router"
+    assert events[-1]["event"] == "approval_required"
+    assert events[-1]["role"] == "router"
     response = await client.post(
         f"/api/v1/executions/{execution_id}/approve",
         headers=headers, json={"approved": False, "feedback": "Do not proceed"},
@@ -322,7 +358,8 @@ async def test_mcp_tool_event_in_stream(phase_client, monkeypatch):
     events = parse_events(response.text)
     tool_events = [event for event in events if event["event"] == "tool_called"]
     assert len(tool_events) == 1
-    assert tool_events[0]["tool"] == "read_file" and tool_events[0]["server_id"] == str(server.id)
+    assert tool_events[0]["tool"] == "read_file"
+    assert tool_events[0]["server_id"] == str(server.id)
     assert events[-1]["event"] == "workflow_completed"
     assert events[-1]["output"]["route_decision"]["ticket_type"] == "CONSULTA"
     mcp.list_tools.assert_awaited_once()

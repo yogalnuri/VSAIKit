@@ -9,8 +9,21 @@ import { useControlPlane, useStream } from './providers';
 import { Shell } from './shell';
 
 function text(value: unknown): string { return typeof value === 'string' ? value : ''; }
+function scalar(value: unknown): string {
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
+}
 
-function Proposal({ architect, developer }: { architect: unknown; developer: unknown }) {
+function keyed<T>(items: T[]): { key: string; value: T }[] {
+  const counts = new Map<string, number>();
+  return items.map((value) => {
+    const identity = JSON.stringify(value) ?? 'null';
+    const occurrence = counts.get(identity) ?? 0;
+    counts.set(identity, occurrence + 1);
+    return { key: `${identity}:${occurrence}`, value };
+  });
+}
+
+function Proposal({ architect, developer }: Readonly<{ architect: unknown; developer: unknown }>) {
   const design = record(architect);
   const code = record(developer);
   const tasks = Array.isArray(design?.tasks) ? design.tasks : [];
@@ -22,21 +35,23 @@ function Proposal({ architect, developer }: { architect: unknown; developer: unk
       <h2 className="text-lg font-semibold">Diseño técnico</h2>
       <p className="whitespace-pre-wrap break-words">{text(design.summary)}</p>
       {text(design.mermaid_diagram) && <Diagram source={text(design.mermaid_diagram)} />}
-      {tasks.map((task, index) => {
+      {keyed(tasks).map(({ key, value: task }) => {
         const item = record(task);
-        return <article className="rounded-xl bg-slate-800 p-3" key={index}>
+        return <article className="rounded-xl bg-slate-800 p-3" key={key}>
           <strong>{text(item?.title)}</strong>
-          <p>Horas: {String(item?.hours_min ?? '')}–{String(item?.hours_max ?? '')} · Riesgo: {text(item?.risk)}</p>
+          <p>Horas: {scalar(item?.hours_min)}–{scalar(item?.hours_max)} · Riesgo: {text(item?.risk)}</p>
         </article>;
       })}
     </section>}
     {code && <section className="card space-y-3">
       <h2 className="text-lg font-semibold">Parches propuestos</h2>
       <p className="whitespace-pre-wrap">{text(code.explanation)}</p>
-      {patches.map((patch, index) => {
+      {keyed(patches).map(({ key, value: patch }) => {
         const item = record(patch);
-        const diff = `--- ${text(item?.file_path)}\n+++ ${text(item?.file_path)}\n${text(item?.search_block).split('\n').map((line) => `- ${line}`).join('\n')}\n${text(item?.replace_block).split('\n').map((line) => `+ ${line}`).join('\n')}`;
-        return <article key={index} className="space-y-2">
+        const removed = text(item?.search_block).split('\n').map((line) => `- ${line}`).join('\n');
+        const added = text(item?.replace_block).split('\n').map((line) => `+ ${line}`).join('\n');
+        const diff = `--- ${text(item?.file_path)}\n+++ ${text(item?.file_path)}\n${removed}\n${added}`;
+        return <article key={key} className="space-y-2">
           <h3 className="break-all font-semibold">{text(item?.file_path)}</h3>
           <pre className="max-h-80 overflow-auto rounded bg-slate-950 p-3 text-xs">{diff}</pre>
           <button className="button-secondary" onClick={() => {
@@ -45,13 +60,13 @@ function Proposal({ architect, developer }: { architect: unknown; developer: unk
           }}>Copiar parche</button>
         </article>;
       })}
-      {copied && <p role="status">Copiado: {copied}</p>}
+      {copied && <output>Copiado: {copied}</output>}
       {copyError && <p role="alert">{copyError}</p>}
     </section>}
   </>;
 }
 
-export function ExecutionDetail({ id }: { id: string }) {
+export function ExecutionDetail({ id }: Readonly<{ id: string }>) {
   const controlPlane = useControlPlane();
   const execution = useQuery({ queryKey: ['execution', id], queryFn: () => controlPlane.execution(id), refetchInterval: 10000 });
   const stream = useStream();
@@ -91,7 +106,7 @@ export function ExecutionDetail({ id }: { id: string }) {
     catch (error) { setActionError(error instanceof Error ? error.message : 'No se pudo continuar.'); }
   }
   return <Shell title="Ejecución">
-    {execution.isPending && <p role="status">Cargando ejecución…</p>}
+    {execution.isPending && <output>Cargando ejecución…</output>}
     {execution.error && <p role="alert">{execution.error.message}</p>}
     {execution.data && <>
       <section className="card space-y-2">
@@ -102,8 +117,8 @@ export function ExecutionDetail({ id }: { id: string }) {
       {active && stream.error && <p role="alert" className="text-red-300">{stream.error}</p>}
       <section className="card space-y-2"><h2 className="font-semibold">Timeline</h2>
         {events.length === 0 && <p>Sin eventos todavía.</p>}
-        {events.map((event, index) => <details className="rounded-xl bg-slate-800 p-3" key={index}>
-          <summary className="min-h-11 cursor-pointer">{String(event.node || event.role || 'Flujo')} · {String(event.event)}</summary>
+        {keyed(events).map(({ key, value: event }) => <details className="rounded-xl bg-slate-800 p-3" key={key}>
+          <summary className="min-h-11 cursor-pointer">{scalar(event.node) || scalar(event.role) || 'Flujo'} · {scalar(event.event)}</summary>
           {typeof event.tool === 'string' && <p>Herramienta: {event.tool}</p>}
           {typeof event.message === 'string' && <p>{event.message}</p>}
         </details>)}
