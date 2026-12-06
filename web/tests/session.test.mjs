@@ -109,7 +109,7 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
         for await (const chunk of request) raw += chunk;
         createdUser = { id: '12345678-1234-1234-1234-123456789abc', ...JSON.parse(raw), is_active: true };
         response.writeHead(201, { 'content-type': 'application/json' });
-        response.end(JSON.stringify({ user: createdUser, activation_token: 'synthetic-invitation' }));
+        response.end(JSON.stringify({ user: createdUser }));
       } else {
         response.writeHead(405).end();
       }
@@ -337,19 +337,19 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
     method: 'POST', headers: { origin, cookie: adminCookie, 'content-type': 'application/json' }, body: JSON.stringify(newUser),
   });
   assert.equal(created.status, 201);
-  assert.equal((await created.json()).activation_token, 'synthetic-invitation');
+  assert.equal('activation_token' in (await created.json()), false);
   assert.deepEqual((await (await fetch(`${origin}/api/backend/users`, { headers: { cookie: adminCookie } })).json())[0], {
     id: '12345678-1234-1234-1234-123456789abc', ...newUser, is_active: true,
   });
   assert.equal((await changePassword(origin, identityCookie)).status, 200);
   const activation = (site) => fetch(`${origin}/api/auth/activate`, {
     method: 'POST', headers: { origin: site, 'content-type': 'application/json' },
-    body: JSON.stringify({ token: 'valid-invitation', password: 'new-password-long' }),
+    body: JSON.stringify({ token: 'valid-invitation', password: 'new-password-long', email: 'invited@example.invalid' }),
   });
   assert.equal((await activation('https://attacker.invalid')).status, 403);
   assert.equal((await fetch(`${origin}/api/auth/activate`, {
     method: 'POST', headers: { origin, 'content-type': 'application/json' },
-    body: JSON.stringify({ token: 'invalid-response', password: 'new-password-long' }),
+    body: JSON.stringify({ token: 'invalid-response', password: 'new-password-long', email: 'invited@example.invalid' }),
   })).status, 502);
   const activatedResponse = await activation(origin);
   assert.equal(activatedResponse.status, 200);

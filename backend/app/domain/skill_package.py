@@ -14,7 +14,8 @@ MAX_PACKAGE_BYTES = 1024 * 1024
 
 
 def validate_skill_package(
-    skill_format: SkillFormat, entrypoint: str, files: Mapping[str, str]
+    skill_format: SkillFormat, entrypoint: str, files: Mapping[str, str],
+    *, allow_empty_entrypoint: bool = False,
 ) -> None:
     if not isinstance(skill_format, SkillFormat):
         raise ValueError("Unsupported skill format")
@@ -45,7 +46,7 @@ def validate_skill_package(
         total += size
         if total > MAX_PACKAGE_BYTES:
             raise ValueError("Skill package exceeds the maximum size")
-    if entrypoint not in files or not files[entrypoint].strip():
+    if entrypoint not in files or (not allow_empty_entrypoint and not files[entrypoint].strip()):
         raise ValueError("Skill entrypoint must be a non-empty package file")
     if skill_format == SkillFormat.AGENT_SKILL and entrypoint != "SKILL.md":
         raise ValueError("Agent Skills require a root SKILL.md entrypoint")

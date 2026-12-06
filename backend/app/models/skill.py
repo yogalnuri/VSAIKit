@@ -5,9 +5,10 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.models.resource_lifecycle import ResourceLifecycle
 
 
-class SkillPackage(Base):
+class SkillPackage(ResourceLifecycle, Base):
     __tablename__ = "skill_packages"
     __table_args__ = (
         CheckConstraint(
@@ -16,12 +17,19 @@ class SkillPackage(Base):
         ),
     )
 
-    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     format: Mapped[str] = mapped_column(String(32), nullable=False)
     entrypoint: Mapped[str] = mapped_column(String(512), nullable=False)
     files: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    license: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    compatibility: Mapped[str] = mapped_column(Text, default="", server_default="")
+    tools: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    allowed_mcp_ids: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    mcp_tools_json: Mapped[dict[str, list[str]]] = mapped_column(JSONB, default=dict, server_default="{}")
+    skill_sections: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict, server_default="{}")
 
 
 class AgentSkill(Base):

@@ -1,0 +1,19 @@
+export type ProjectAgentAssignment = {
+  agent_id: string; prompt_id: string | null; skill_ids: string[];
+  allowed_mcp_ids: string[]; mcp_tools_json: Record<string, string[]>;
+};
+
+export type ProjectChanges = {
+  name: string; description: string; agents: ProjectAgentAssignment[];
+  prompt_ids: string[]; skill_ids: string[];
+  allowed_mcp_ids: string[]; mcp_tools_json: Record<string, string[]>;
+};
+
+export type Project = ProjectChanges & {
+  id: string; owner_id: string; created_at: string; updated_at: string;
+};
+
+export type ProjectAgentEffective = {
+  project_id: string; agent_id: string; prompt_id: string | null; skill_ids: string[];
+  allowed_mcp_ids: string[]; mcp_tools_json: Record<string, string[]>;
+};

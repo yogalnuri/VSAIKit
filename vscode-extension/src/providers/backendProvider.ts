@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { SSEParser } from './sse';
-import { ExecutionProvider, record, WorkflowEvent, WorkspaceContext } from '../domain/types';
+import { record, type AgentProfile, type BackendClient, type LoginResult, type ModelProfile, type WorkflowEvent, type WorkspaceContext } from '../domain/types';
+export type { AgentProfile, LoginResult, ModelProfile } from '../domain/types';
 
 export class BackendUnavailableError extends Error {}
 
@@ -19,10 +20,25 @@ export function tokenKey(origin: string): string {
   return `tfmAgents.jwt.${createHash('sha256').update(origin).digest('hex')}`;
 }
 
-export interface AgentProfile { id: string; name: string; role: string; llm_model_id: string }
-export interface ModelProfile { id: string; name: string }
+export async function backendHealth(
+  origin: string,
+  reportUnavailable: (message: string) => void,
+): Promise<number | undefined> {
+  try {
+    return (await fetch(`${origin}/api/v1/health`, {
+      signal: AbortSignal.timeout(3000), redirect: 'error',
+    })).status;
+  } catch (error) {
+    if (error instanceof TypeError ||
+        (error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name))) {
+      reportUnavailable('AI Delivery: backend health unavailable');
+      return undefined;
+    }
+    throw error;
+  }
+}
 
-export class BackendProvider implements ExecutionProvider {
+export class BackendProvider implements BackendClient {
   constructor(private readonly origin: string, private readonly token: string) {}
 
   private async request(path: string, init: RequestInit = {}): Promise<Response> {
@@ -47,10 +63,11 @@ export class BackendProvider implements ExecutionProvider {
     if (!Array.isArray(a) || !Array.isArray(m) ||
         !a.every((x) => typeof x?.id === 'string' && typeof x?.name === 'string' &&
           typeof x?.role === 'string' && typeof x?.llm_model_id === 'string') ||
-        !m.every((x) => typeof x?.id === 'string' && typeof x?.name === 'string')) {
+        !m.every((x) => typeof x?.id === 'string' && typeof x?.name === 'string' &&
+          (x.is_available === undefined || typeof x.is_available === 'boolean'))) {
       throw new Error('La configuración recibida del backend no es válida.');
     }
-    return { agents: a, models: m };
+    return { agents: a, models: m.filter((model) => model.is_available !== false) };
   }
 
   async assignModel(agentId: string, modelId: string): Promise<void> {
@@ -115,10 +132,6 @@ export class BackendProvider implements ExecutionProvider {
   }
 }
 
-export type LoginResult =
-  | { kind: 'access'; token: string }
-  | { kind: 'password_change'; token: string };
-
 export async function identify(origin: string, email: string): Promise<'password' | 'activation' | 'initial_administrator'> {
   let response: Response;
   try {
@@ -169,8 +182,8 @@ async function submitIdentityChange(origin: string, path: string, body: object, 
   if (response.status !== 204) throw new Error(`No se pudo completar la operación (HTTP ${response.status}).`);
 }
 
-export function activateAccount(origin: string, token: string, password: string, email?: string): Promise<void> {
-  return submitIdentityChange(origin, 'activate', { token, password, ...(email ? { email } : {}) });
+export function activateAccount(origin: string, token: string, password: string, email: string): Promise<void> {
+  return submitIdentityChange(origin, 'activate', { token, password, email });
 }
 
 export function initialAdministrator(origin: string, email: string, password: string): Promise<void> {

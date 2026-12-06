@@ -1,5 +1,5 @@
 /**
- * Shared Logger Utility
+ * Logger Adapter
  *
  * Centralized logging service for the extension.
  * Provides structured logging with different severity levels.

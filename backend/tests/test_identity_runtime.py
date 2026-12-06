@@ -63,7 +63,17 @@ from app.core.security import create_access_token
 from app.main import app
 from uuid import uuid4
 
+class RecordingDelivery:
+    def __init__(self):
+        self.token = None
+    def validate_configuration(self):
+        pass
+    async def send(self, email, token):
+        self.token = token
+
 with TestClient(app) as client:
+    delivery = RecordingDelivery()
+    app.state.invitation_delivery = delivery
     assert client.get('/api/v1/health').json()['identity_database'] == 'ok'
     assert client.post('/api/v1/auth/identify', json={'email': 'first@example.test'}).json() == {
         'next': 'initial_administrator'
@@ -84,7 +94,7 @@ with TestClient(app) as client:
     })
     assert user.status_code == 201
     assert client.post('/api/v1/auth/activate', json={
-        'email': 'developer@example.test', 'token': user.json()['activation_token'],
+        'email': 'developer@example.test', 'token': delivery.token,
         'password': 'Dev1!x'
     }).status_code == 204
     developer = client.post('/api/v1/auth/login', json={

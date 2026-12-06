@@ -5,14 +5,16 @@ import { KnowledgePanel } from '@/components/knowledge-panel';
 import { MCPPanel } from '@/components/mcp-panel';
 import { ModelsPanel } from '@/components/models-panel';
 import { PromptsPanel } from '@/components/prompts-panel';
+import { ProjectsPanel } from '@/components/projects-panel';
 import { Badge } from '@/components/ui/badge';
 import { BackendUnavailable } from '@/components/backend-unavailable';
-import { sections } from '@/lib/navigation';
+import { sections } from '@/components/navigation';
 import { currentUser, type User } from '@/lib/session';
 
 const panels = {
   agents: AgentsPanel, prompts: PromptsPanel, models: ModelsPanel,
   mcp: MCPPanel, knowledge: KnowledgePanel,
+  projects: ProjectsPanel,
 };
 
 export default async function SectionPage({ params }: { params: Promise<{ section: string }> }) {
@@ -28,6 +30,7 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
     return <BackendUnavailable />;
   }
   if (!user) redirect('/login');
+  if (section === 'projects' && user.role !== 'administrator' && user.role !== 'manager') notFound();
   const Icon = current.icon;
   return (
     <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
@@ -42,7 +45,10 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
           <p className="mt-2 text-slate-600">{current.description}</p>
         </div>
       </div>
-      <div className="mt-10"><Panel /></div>
+      <div className="mt-10">{section === 'agents' ? <AgentsPanel role={user.role ?? 'developer'} /> :
+        section === 'prompts' ? <PromptsPanel role={user.role ?? 'developer'} /> :
+        section === 'models' ? <ModelsPanel role={user.role ?? 'developer'} /> :
+        section === 'mcp' ? <MCPPanel role={user.role ?? 'developer'} /> : <Panel />}</div>
     </div>
   );
 }

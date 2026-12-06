@@ -1,5 +1,8 @@
 'use client';
 
+import type { AuthAction } from '@/application/authentication';
+import { useServices } from '@/components/services-context';
+
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, LoaderCircle, Sparkles } from 'lucide-react';
@@ -11,6 +14,7 @@ import { Input } from '@/components/ui/input';
 type Step = 'identify' | 'password' | 'activation' | 'initial_administrator' | 'password_change';
 
 export function LoginForm({ showDemo }: { showDemo: boolean }) {
+  const { authentication } = useServices();
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -32,10 +36,10 @@ export function LoginForm({ showDemo }: { showDemo: boolean }) {
     }
     setSubmitting(true);
     try {
-      const path = {
+      const paths: Record<Step, AuthAction> = {
         identify: 'identify', password: 'login', activation: 'activate',
         initial_administrator: 'initial-administrator', password_change: 'password',
-      }[step];
+      };
       const data = {
         identify: { email },
         password: { email, password },
@@ -43,13 +47,9 @@ export function LoginForm({ showDemo }: { showDemo: boolean }) {
         initial_administrator: { email, password: newPassword },
         password_change: { current_password: password, new_password: newPassword },
       }[step];
-      const response = await fetch(`/api/auth/${path}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
+      const response = await authentication.submit(paths[step], data);
       if (!response.ok) {
-        const result: unknown = await response.json();
+        const result = response.body;
         setError(
           typeof result === 'object' && result !== null && 'error' in result && typeof result.error === 'string'
             ? result.error
@@ -57,7 +57,7 @@ export function LoginForm({ showDemo }: { showDemo: boolean }) {
         );
         return;
       }
-      const result: unknown = await response.json();
+      const result = response.body;
       if (step === 'identify') {
         if (typeof result !== 'object' || result === null || !('next' in result) ||
             (result.next !== 'password' && result.next !== 'activation' && result.next !== 'initial_administrator')) {

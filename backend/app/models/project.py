@@ -1,0 +1,94 @@
+import uuid
+
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="", server_default="")
+
+
+class ProjectPrompt(Base):
+    __tablename__ = "project_prompts"
+    __table_args__ = (UniqueConstraint("project_id", "prompt_id", name="uq_project_prompt"),)
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    prompt_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("prompt_templates.id", ondelete="RESTRICT"))
+
+
+class ProjectSkill(Base):
+    __tablename__ = "project_skills"
+    __table_args__ = (UniqueConstraint("project_id", "skill_id", name="uq_project_skill"),)
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    skill_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("skill_packages.id", ondelete="RESTRICT"))
+
+
+class ProjectMCP(Base):
+    __tablename__ = "project_mcps"
+    __table_args__ = (UniqueConstraint("project_id", "server_id", name="uq_project_mcp"),)
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    server_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("mcp_server_configs.id", ondelete="RESTRICT"))
+    tools_json: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+
+
+class ProjectAgent(Base):
+    __tablename__ = "project_agents"
+    __table_args__ = (
+        UniqueConstraint("project_id", "agent_id", name="uq_project_agent"),
+        ForeignKeyConstraint(
+            ["project_id", "prompt_id"], ["project_prompts.project_id", "project_prompts.prompt_id"],
+            name="fk_project_agent_prompt", ondelete="RESTRICT",
+        ),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_configs.id", ondelete="RESTRICT"))
+    prompt_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+
+
+class ProjectAgentSkill(Base):
+    __tablename__ = "project_agent_skills"
+    __table_args__ = (
+        UniqueConstraint("project_id", "agent_id", "skill_id", name="uq_project_agent_skill"),
+        ForeignKeyConstraint(
+            ["project_id", "agent_id"], ["project_agents.project_id", "project_agents.agent_id"],
+            name="fk_project_agent_skill_agent", ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "skill_id"], ["project_skills.project_id", "project_skills.skill_id"],
+            name="fk_project_agent_skill_skill", ondelete="RESTRICT",
+        ),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column()
+    agent_id: Mapped[uuid.UUID] = mapped_column()
+    skill_id: Mapped[uuid.UUID] = mapped_column()
+
+
+class ProjectAgentMCP(Base):
+    __tablename__ = "project_agent_mcps"
+    __table_args__ = (
+        UniqueConstraint("project_id", "agent_id", "server_id", name="uq_project_agent_mcp"),
+        ForeignKeyConstraint(
+            ["project_id", "agent_id"], ["project_agents.project_id", "project_agents.agent_id"],
+            name="fk_project_agent_mcp_agent", ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "server_id"], ["project_mcps.project_id", "project_mcps.server_id"],
+            name="fk_project_agent_mcp_server", ondelete="RESTRICT",
+        ),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column()
+    agent_id: Mapped[uuid.UUID] = mapped_column()
+    server_id: Mapped[uuid.UUID] = mapped_column()
+    tools_json: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")

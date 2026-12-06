@@ -6,6 +6,7 @@ import { useControlPlane } from '@/presentation/providers';
 
 export default function ActivationPage() {
   const token = useRef<HTMLInputElement>(null);
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState('');
@@ -30,7 +31,7 @@ export default function ActivationPage() {
     }
     setBusy(true);
     try {
-      await controlPlane.activate(token.current?.value ?? '', password);
+      await controlPlane.activate(token.current?.value ?? '', password, email);
       setPassword(''); setConfirmation(''); setActivated(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No se pudo activar la cuenta.');
@@ -44,6 +45,7 @@ export default function ActivationPage() {
       <h1 className="my-4 text-3xl font-bold">Activar cuenta</h1>
       {activated ? <p role="status">Cuenta activada. <Link href="/login">Inicia sesión</Link>.</p> :
         <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+          <label className="field">Confirma tu correo<input required type="email" autoComplete="username" maxLength={255} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
           <label className="field">Código de invitación<input ref={token} required type="password" autoComplete="off" maxLength={128} /></label>
           <label className="field">Contraseña nueva<input required type="password" autoComplete="new-password" maxLength={1024} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
           <label className="field">Confirmar contraseña<input required type="password" autoComplete="new-password" maxLength={1024} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label>

@@ -1,5 +1,7 @@
 'use client';
 
+import { useServices } from '@/components/services-context';
+
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { Field, Notice, selectClass, useResource } from '@/components/configuration-common';
@@ -7,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { api, message } from '@/lib/configuration-api';
+import { message } from '@/application/configuration';
 
 type Role = 'administrator' | 'manager' | 'developer';
 type Group = { id: string; name: string; description: string | null; can_manage: boolean };
@@ -18,12 +20,12 @@ type Grant = { resource_type: Kind; resource_id: string };
 type Resource = { id: string; name?: string; slug?: string; version?: number };
 type Resources = Record<Kind, Resource[]>;
 
-const kinds: Record<Kind, { label: string; path: string }> = {
-  agent: { label: 'Agente', path: '/agents' },
-  prompt: { label: 'Prompt', path: '/prompts' },
-  model: { label: 'Modelo', path: '/models' },
-  mcp: { label: 'Servidor MCP', path: '/mcp-servers' },
-  skill: { label: 'Skill', path: '/skills' },
+const kinds: Record<Kind, { label: string }> = {
+  agent: { label: 'Agente' },
+  prompt: { label: 'Prompt' },
+  model: { label: 'Modelo' },
+  mcp: { label: 'Servidor MCP' },
+  skill: { label: 'Skill' },
 };
 
 function resourceName(resource: Resource): string {
@@ -31,7 +33,8 @@ function resourceName(resource: Resource): string {
 }
 
 export function GroupsPanel({ administrator }: { administrator: boolean }) {
-  const { data: groups, error: loadError, reload } = useResource<Group[]>('/groups');
+  const { configuration } = useServices();
+  const { data: groups, error: loadError, reload } = useResource({ kind: 'list', resource: 'groups' });
   const [selectedId, setSelectedId] = useState('');
   const selected = groups?.find((group) => group.id === selectedId);
   const [members, setMembers] = useState<Member[] | null>(null);
@@ -55,19 +58,13 @@ export function GroupsPanel({ administrator }: { administrator: boolean }) {
     let active = true;
     if (!selectedId || !selected?.can_manage) return () => { active = false; };
     const id = selectedId;
-    Promise.all([
-      api<Member[]>(`/groups/${id}/members`), api<User[]>('/users'),
-      api<Grant[]>(`/groups/${id}/resources`),
-      api<Resource[]>('/agents'), api<Resource[]>('/prompts'), api<Resource[]>('/models'),
-      api<Resource[]>('/mcp-servers'), api<Resource[]>('/skills'),
-    ]).then(([nextMembers, nextUsers, nextGrants, agents, prompts, models, mcp, skills]) => {
+    configuration.groupDetails(id).then(({ members, users, grants, resources }) => {
       if (!active) return;
-      setMembers(nextMembers); setUsers(nextUsers); setGrants(nextGrants);
-      setResources({ agent: agents, prompt: prompts, model: models, mcp, skill: skills });
+      setMembers(members); setUsers(users); setGrants(grants); setResources(resources);
       setError('');
     }).catch((reason: unknown) => { if (active) setError(message(reason)); });
     return () => { active = false; };
-  }, [selectedId, selected?.can_manage, revision]);
+  }, [configuration, selectedId, selected?.can_manage, revision]);
 
   function chooseGroup(id: string) {
     setSelectedId(id); setMembers(null); setUsers([]); setGrants([]); setResources(null);
@@ -84,9 +81,7 @@ export function GroupsPanel({ administrator }: { administrator: boolean }) {
     setBusy(true); setError(''); setSuccess('');
     try {
       const payload = { name: name.trim(), description: description.trim() || null };
-      await api<Group>(editing ? `/groups/${editing.id}` : '/groups', {
-        method: editing ? 'PATCH' : 'POST', body: payload,
-      });
+      await configuration.saveGroup(editing?.id, payload);
       setOpen(false); setSuccess('Grupo guardado.'); await reload();
     } catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
@@ -96,16 +91,16 @@ export function GroupsPanel({ administrator }: { administrator: boolean }) {
     if (!window.confirm(`¿Eliminar el grupo "${group.name}" y sus asignaciones?`)) return;
     setBusy(true); setError(''); setSuccess('');
     try {
-      await api<void>(`/groups/${group.id}`, { method: 'DELETE' });
+      await configuration.removeGroup(group.id);
       chooseGroup(''); setSuccess('Grupo eliminado.'); await reload();
     } catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
   }
 
-  async function change(path: string, method: 'PUT' | 'DELETE', body?: unknown) {
+  async function change(operation: () => Promise<void>) {
     setBusy(true); setError(''); setSuccess('');
     try {
-      await api<void>(path, { method, body });
+      await operation();
       setMemberId(''); setMemberManager(false); setResourceId('');
       setSuccess('Asignaciones actualizadas.'); setRevision((value) => value + 1);
     } catch (reason) { setError(message(reason)); }
@@ -143,10 +138,10 @@ export function GroupsPanel({ administrator }: { administrator: boolean }) {
           <span>{item.email}{item.is_manager ? ' (gestor del grupo)' : ''}</span>
           {administrator && item.role === 'manager' && <Button size="sm" variant="outline" disabled={busy}
             onClick={() => void change(
-              `/groups/${selected.id}/members/${item.id}`, 'PUT', { is_manager: !item.is_manager },
+              () => configuration.setMember(selected.id, item.id, !item.is_manager),
             )}>{item.is_manager ? 'Quitar gestión' : 'Hacer gestor'}</Button>}
           {(administrator || item.role === 'developer') && <Button size="sm" variant="outline" disabled={busy}
-            onClick={() => void change(`/groups/${selected.id}/members/${item.id}`, 'DELETE')}>Quitar</Button>}
+            onClick={() => void change(() => configuration.setMember(selected.id, item.id, null))}>Quitar</Button>}
         </li>)}</ul>
         <Field label="Añadir miembro"><select className={selectClass} value={memberId} disabled={busy}
           onChange={(event) => { setMemberId(event.target.value); setMemberManager(false); }}>
@@ -158,7 +153,7 @@ export function GroupsPanel({ administrator }: { administrator: boolean }) {
           Puede gestionar este grupo
         </label>}
         <Button disabled={busy || !memberId} onClick={() => void change(
-          `/groups/${selected.id}/members/${memberId}`, 'PUT', { is_manager: memberManager },
+          () => configuration.setMember(selected.id, memberId, memberManager),
         )}>Añadir miembro</Button>
       </>}
     </CardContent></Card>}
@@ -171,7 +166,7 @@ export function GroupsPanel({ administrator }: { administrator: boolean }) {
             resources[grant.resource_type].find((item) => item.id === grant.resource_id) || { id: grant.resource_id },
           )}</span>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void change(
-            `/groups/${selected.id}/resources/${grant.resource_type}/${grant.resource_id}`, 'DELETE',
+            () => configuration.setGrant(selected.id, grant.resource_type, grant.resource_id, false),
           )}>Quitar</Button>
         </li>)}</ul>
         <Field label="Tipo de recurso"><select className={selectClass} value={kind} disabled={busy}
@@ -184,7 +179,7 @@ export function GroupsPanel({ administrator }: { administrator: boolean }) {
           {availableResources.map((resource) => <option key={resource.id} value={resource.id}>{resourceName(resource)}</option>)}
         </select></Field>
         <Button disabled={busy || !resourceId} onClick={() => void change(
-          `/groups/${selected.id}/resources/${kind}/${resourceId}`, 'PUT',
+          () => configuration.setGrant(selected.id, kind, resourceId, true),
         )}>Asignar recurso</Button>
       </>}
     </CardContent></Card>}

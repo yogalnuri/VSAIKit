@@ -1,5 +1,7 @@
 'use client';
 
+import { useServices } from '@/components/services-context';
+
 import { useState, type FormEvent } from 'react';
 
 import { Field, Notice, selectClass, useResource } from '@/components/configuration-common';
@@ -8,7 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { api, message } from '@/lib/configuration-api';
+import { message } from '@/application/configuration';
 
 type Role = 'administrator' | 'manager' | 'developer';
 type Account = { id: string; email: string; full_name: string | null; role: Role; is_active: boolean };
@@ -19,11 +21,11 @@ const labels: Record<Role, string> = {
 };
 
 export function UsersPanel() {
-  const { data: accounts, error: loadError, reload } = useResource<Account[]>('/users');
+  const { configuration } = useServices();
+  const { data: accounts, error: loadError, reload } = useResource({ kind: 'list', resource: 'users' });
   const [form, setForm] = useState<AccountForm>(empty);
   const [editing, setEditing] = useState<Account | null>(null);
   const [open, setOpen] = useState(false);
-  const [invitation, setInvitation] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [busy, setBusy] = useState(false);
@@ -49,21 +51,16 @@ export function UsersPanel() {
         if (form.role !== editing.role) changes.role = form.role;
         if (form.is_active !== editing.is_active) changes.is_active = form.is_active;
         if (Object.keys(changes).length) {
-          await api<Account>(`/users/${editing.id}`, { method: 'PATCH', body: changes });
+          await configuration.saveAccount(editing.id, changes);
         }
         setSuccess('Usuario actualizado.');
       } else {
-        const result = await api<{ user: Account; activation_token: string }>('/users', {
-          method: 'POST', body: { email, full_name: fullName, role: form.role },
-        });
-        if (typeof result.activation_token !== 'string' || !result.activation_token) {
-          throw new Error('El servidor no devolvió un código de activación válido.');
-        }
-        setInvitation(result.activation_token);
+        await configuration.saveAccount(undefined, { email, full_name: fullName, role: form.role });
+        setSuccess('Usuario creado. La invitación se ha enviado al servidor de correo.');
       }
       setOpen(false);
       await reload();
-    } catch (reason) { setError(message(reason)); }
+    } catch (reason) { setError(message(reason)); await reload(); }
     finally { setBusy(false); }
   }
 
@@ -71,11 +68,18 @@ export function UsersPanel() {
     if (!window.confirm(`¿Invalidar la invitación anterior de ${account.email} y crear otra?`)) return;
     setBusy(true); setError(''); setSuccess('');
     try {
-      const result = await api<{ activation_token: string }>(`/users/${account.id}/activation`, { method: 'POST' });
-      if (typeof result.activation_token !== 'string' || !result.activation_token) {
-        throw new Error('El servidor no devolvió un código de activación válido.');
-      }
-      setInvitation(result.activation_token);
+      await configuration.sendInvitation(account.id);
+      setSuccess('Invitación enviada al servidor de correo.');
+    } catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function revoke(account: Account) {
+    if (!window.confirm(`¿Revocar la invitación de ${account.email}?`)) return;
+    setBusy(true); setError(''); setSuccess('');
+    try {
+      await configuration.revokeInvitation(account.id);
+      setSuccess('Invitación revocada.');
     } catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
   }
@@ -84,7 +88,7 @@ export function UsersPanel() {
     if (!window.confirm(`¿Eliminar la cuenta ${account.email}?`)) return;
     setBusy(true); setError(''); setSuccess('');
     try {
-      await api<void>(`/users/${account.id}`, { method: 'DELETE' });
+      await configuration.removeAccount(account.id);
       setSuccess('Usuario eliminado.');
       await reload();
     } catch (reason) { setError(message(reason)); }
@@ -104,6 +108,7 @@ export function UsersPanel() {
             <TableCell><div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" disabled={busy} onClick={() => edit(account)}>Editar</Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void reissue(account)}>Nueva invitación</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void revoke(account)}>Revocar invitación</Button>
               <Button size="sm" variant="destructive" disabled={busy} onClick={() => void remove(account)}>Eliminar</Button>
             </div></TableCell>
           </TableRow>)}</TableBody>
@@ -112,7 +117,7 @@ export function UsersPanel() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent>
         <DialogHeader><DialogTitle>{editing ? 'Editar usuario' : 'Crear usuario'}</DialogTitle>
-          <DialogDescription>La contraseña la establece el usuario al activar su cuenta.</DialogDescription></DialogHeader>
+          <DialogDescription>El usuario recibirá una invitación por correo para establecer su contraseña.</DialogDescription></DialogHeader>
         <form onSubmit={save} className="space-y-4">
           <Field label="Correo"><Input type="email" required maxLength={255} value={form.email}
             onChange={(event) => setForm({ ...form, email: event.target.value })} /></Field>
@@ -128,14 +133,6 @@ export function UsersPanel() {
           <Notice error={error} />
           <Button type="submit" disabled={busy}>{busy ? 'Guardando...' : 'Guardar usuario'}</Button>
         </form>
-      </DialogContent>
-    </Dialog>
-    <Dialog open={invitation !== null} onOpenChange={(value) => { if (!value) setInvitation(null); }}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>Código de activación</DialogTitle>
-          <DialogDescription>Compártelo de forma segura. Es de un solo uso, caduca en 24 horas y solo se muestra ahora.</DialogDescription></DialogHeader>
-        <code className="break-all rounded bg-slate-100 p-3">{invitation}</code>
-        <Button type="button" onClick={() => setInvitation(null)}>He guardado el código</Button>
       </DialogContent>
     </Dialog>
   </div>;

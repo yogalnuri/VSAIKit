@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { isSafeMermaid } from '@/lib/playground-mermaid';
+import { isSafeMermaid } from '@/components/playground-mermaid';
 
 export function PlaygroundDiagram({ source }: { source: string }) {
   const [result, setResult] = useState<{ source: string; svg?: string; error?: string } | null>(null);

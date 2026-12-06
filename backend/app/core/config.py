@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -17,7 +18,16 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=1440, gt=0)
     IDENTITY_ENABLED: bool = False
     IDENTITY_ALLOW_INITIAL_ADMINISTRATOR: bool = False
+    INVITATION_DELIVERY_MODE: Literal["smtp", "local"] = "smtp"
+    INVITATION_WEB_URL: str = ""
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = Field(default=587, ge=1, le=65535)
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: SecretStr = SecretStr("")
+    SMTP_FROM: str = ""
     OLLAMA_API_BASE: str = "http://host.docker.internal:11434"
+    LMSTUDIO_API_BASE: str = "http://host.docker.internal:1234"
+    LMSTUDIO_API_KEY: SecretStr = SecretStr("")
     GROQ_API_KEY: str = ""
     GEMINI_API_KEY: str = ""
     OPENROUTER_API_KEY: str = ""

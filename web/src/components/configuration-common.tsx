@@ -2,28 +2,33 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
-import { api, message } from '@/lib/configuration-api';
+import { message, type Query, type QueryResult } from '@/application/configuration';
+import { useServices } from '@/components/services-context';
 
-export function useResource<T>(path: string) {
-  const [data, setData] = useState<T | null>(null);
+export function useResource<Q extends Query>(query: Q | null) {
+  const { configuration } = useServices();
+  const key = query === null ? null : JSON.stringify(query);
+  const [data, setData] = useState<QueryResult<Q> | null>(null);
   const [error, setError] = useState('');
   const reload = useCallback(async () => {
+    if (key === null) return;
     try {
-      setData(await api<T>(path));
+      setData(await configuration.load(JSON.parse(key) as Q));
       setError('');
     } catch (error) {
       setError(message(error));
     }
-  }, [path]);
+  }, [configuration, key]);
   useEffect(() => {
+    if (key === null) return;
     let active = true;
-    api<T>(path).then((value) => {
+    configuration.load(JSON.parse(key) as Q).then((value) => {
       if (active) { setData(value); setError(''); }
     }).catch((reason: unknown) => {
       if (active) setError(message(reason));
     });
     return () => { active = false; };
-  }, [path]);
+  }, [configuration, key]);
   return { data, error, reload };
 }
 

@@ -7,7 +7,7 @@ export interface ControlPlane {
   initialAdministrator(email: string, password: string): Promise<void>;
   login(email: string, password: string): Promise<'authenticated' | 'password_change_required'>;
   changePassword(currentPassword: string, newPassword: string): Promise<void>;
-  activate(token: string, password: string, email?: string): Promise<void>;
+  activate(token: string, password: string, email: string): Promise<void>;
   canChangePassword(): Promise<boolean>;
   logout(): Promise<void>;
   session(): Promise<boolean>;
@@ -43,9 +43,9 @@ export class MobileControlPlane {
     if (!currentPassword || !newPassword) throw new Error('Introduce las dos contraseñas.');
     return this.api.changePassword(currentPassword, newPassword);
   }
-  activate(token: string, password: string, email?: string) {
-    if (!token || !password) throw new Error('Introduce un código y una contraseña.');
-    return this.api.activate(token, password, email);
+  activate(token: string, password: string, email: string) {
+    if (!token || !password || !email.trim()) throw new Error('Introduce correo, código y contraseña.');
+    return this.api.activate(token, password, email.trim());
   }
   canChangePassword() { return this.api.canChangePassword(); }
   logout() { return this.api.logout(); }

@@ -50,6 +50,13 @@ async def strict_knowledge_access(
 KnowledgeAccess = Annotated[IdentityKnowledgeAccess, Depends(strict_knowledge_access)]
 
 
+def get_knowledge_service(session: DB) -> RAGService:
+    return RAGService(session)
+
+
+KnowledgeService = Annotated[RAGService, Depends(get_knowledge_service)]
+
+
 class TextDocument(BaseModel):
     source_name: str = Field(min_length=1, max_length=255)
     content: str = Field(min_length=1)
@@ -88,12 +95,12 @@ class SearchResult(BaseModel):
         }
     },
 )
-async def ingest(request: Request, session: DB) -> IngestResult:
-    return await _ingest(request, session)
+async def ingest(request: Request, service: KnowledgeService) -> IngestResult:
+    return await _ingest(request, service)
 
 
 async def _ingest(
-    request: Request, session: AsyncSession, access: IdentityKnowledgeAccess | None = None,
+    request: Request, service: RAGService, access: IdentityKnowledgeAccess | None = None,
 ) -> IngestResult:
     content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
     if content_type == "application/json":
@@ -124,7 +131,7 @@ async def _ingest(
     if access is not None:
         await access.require()
     try:
-        count = await RAGService(session).ingest_document(document.source_name, document.content)
+        count = await service.ingest_document(document.source_name, document.content)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except EmbeddingError as exc:
@@ -134,12 +141,16 @@ async def _ingest(
 
 @router.get("/search", response_model=list[SearchResult])
 async def search(
-    session: DB,
+    service: KnowledgeService,
     q: Annotated[str, Query(min_length=1, max_length=10000)],
     top_k: Annotated[int, Query(ge=1, le=100)] = 5,
 ) -> list[dict]:
+    return await _search(service, q, top_k)
+
+
+async def _search(service: RAGService, q: str, top_k: int) -> list[dict]:
     try:
-        return await RAGService(session).search_similar(q, top_k)
+        return await service.search_similar(q, top_k)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except EmbeddingError as exc:
@@ -147,8 +158,12 @@ async def search(
 
 
 @router.delete("/{source_name:path}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_source(source_name: str, session: DB) -> None:
-    if not await RAGService(session).delete_source(source_name):
+async def delete_source(source_name: str, service: KnowledgeService) -> None:
+    await _delete_source(source_name, service)
+
+
+async def _delete_source(source_name: str, service: RAGService) -> None:
+    if not await service.delete_source(source_name):
         raise HTTPException(status_code=404, detail="Source not found")
 
 
@@ -169,21 +184,21 @@ async def delete_source(source_name: str, session: DB) -> None:
         }
     },
 )
-async def identity_ingest(request: Request, session: DB, access: KnowledgeAccess) -> IngestResult:
-    return await _ingest(request, session, access)
+async def identity_ingest(request: Request, service: KnowledgeService, access: KnowledgeAccess) -> IngestResult:
+    return await _ingest(request, service, access)
 
 
 @identity_router.get("/search", response_model=list[SearchResult])
 async def identity_search(
-    session: DB, access: KnowledgeAccess,
+    service: KnowledgeService, access: KnowledgeAccess,
     q: Annotated[str, Query(min_length=1, max_length=10000)],
     top_k: Annotated[int, Query(ge=1, le=100)] = 5,
 ) -> list[dict]:
     await access.require()
-    return await search(session, q, top_k)
+    return await _search(service, q, top_k)
 
 
 @identity_router.delete("/{source_name:path}", status_code=status.HTTP_204_NO_CONTENT)
-async def identity_delete_source(source_name: str, session: DB, access: KnowledgeAccess) -> None:
+async def identity_delete_source(source_name: str, service: KnowledgeService, access: KnowledgeAccess) -> None:
     await access.require()
-    return await delete_source(source_name, session)
+    await _delete_source(source_name, service)

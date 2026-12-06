@@ -2,6 +2,7 @@ export interface Model {
   id: string;
   name: string;
   provider: string;
+  is_available?: boolean;
 }
 
 export interface Agent {

@@ -1,5 +1,3 @@
-export type { Agent, KnowledgeResult, MCPServer, Model, Prompt } from '@/domain/configuration';
-
 type Options = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown };
 
 export async function api<T>(path: string, options: Options = {}): Promise<T> {
@@ -28,6 +26,3 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export function message(error: unknown): string {
-  return error instanceof Error ? error.message : 'La operación ha fallado.';
-}

@@ -1,0 +1,280 @@
+'use client';
+
+import { useServices } from '@/components/services-context';
+
+import { useState, type FormEvent } from 'react';
+import { Field, Notice, selectClass, useResource } from '@/components/configuration-common';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { message, type Trash } from '@/application/configuration';
+import { AgentTemplateFields } from '@/components/agent-template-fields';
+import { emptyAgentSections, type AgentSections } from '@/domain/agent-template';
+import { ResourceVersionHistory } from '@/components/resource-version-history';
+import { PromptTemplateFields } from '@/components/prompt-template-fields';
+import { emptyPromptSections, type PromptSections } from '@/domain/prompt-template';
+import { SkillTemplateFields } from '@/components/skill-template-fields';
+import { emptySkillSections, type SkillFormat, type SkillSections } from '@/domain/skill-template';
+import { parseSkillFiles } from '@/application/skills';
+import { MCPToolPicker } from '@/components/mcp-tool-picker';
+
+type Kind = 'agents' | 'prompts' | 'skills';
+type Role = 'administrator' | 'manager' | 'developer';
+import type { Resource } from '@/domain/resources';
+
+type Form = {
+  name: string; description: string; role: string; model: string; prompt: string; mcp: string[];
+  approval: boolean; schema: string;
+  format: SkillFormat; entrypoint: string; files: string; active: boolean;
+  tools: string; sections: AgentSections;
+  slug: string; variables: string; promptSections: PromptSections;
+  title: string; license: string; compatibility: string; skillSections: SkillSections;
+  mcpTools: Record<string, string[]>;
+};
+
+const labels: Record<Kind, string> = { agents: 'agente', prompts: 'prompt', skills: 'skill' };
+function formFor(kind: Kind, item?: Resource): Form {
+  return {
+    name: item?.name ?? item?.slug ?? '', description: item?.description ?? '',
+    role: item?.role ?? 'router', model: item?.llm_model_id ?? '', prompt: item?.prompt_id ?? '',
+    mcp: item?.allowed_mcp_ids ?? [], approval: item?.requires_approval ?? false,
+    mcpTools: item?.mcp_tools_json ?? {},
+    schema: item?.output_schema_json ? JSON.stringify(item.output_schema_json, null, 2) : '',
+    format: item?.format ?? 'agent_skill',
+    entrypoint: item?.entrypoint ?? 'SKILL.md',
+    files: JSON.stringify(Object.fromEntries(
+      Object.entries(item?.files ?? {}).filter(([path]) => path !== (item?.entrypoint ?? 'SKILL.md')),
+    ), null, 2),
+    tools: item?.tools?.join(', ') ?? '',
+    sections: { ...emptyAgentSections, ...item?.agent_sections },
+    slug: item?.slug ?? '', variables: item?.variables?.join(', ') ?? 'ticket_title, ticket_description, architecture_context',
+    promptSections: { ...emptyPromptSections, ...item?.prompt_sections },
+    active: item?.is_active ?? true,
+    title: item?.title ?? '', license: item?.license ?? 'MIT', compatibility: item?.compatibility ?? '',
+    skillSections: { ...emptySkillSections, ...item?.skill_sections },
+  };
+}
+
+function objectJson(text: string): Record<string, unknown> {
+  const value: unknown = JSON.parse(text);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Introduce un objeto JSON válido.');
+  return value as Record<string, unknown>;
+}
+
+export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
+  const { configuration, agentConfiguration, promptConfiguration, skillConfiguration } = useServices();
+  const resources = useResource({ kind: 'list', resource: kind });
+  const models = useResource(kind === 'agents' ? { kind: 'list', resource: 'models' } : null);
+  const prompts = useResource(kind === 'agents' ? { kind: 'list', resource: 'prompts' } : null);
+  const servers = useResource(kind !== 'prompts' ? { kind: 'list', resource: 'mcp-servers' } : null);
+  const [editing, setEditing] = useState<Resource>();
+  const [form, setForm] = useState<Form>(() => formFor(kind));
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [trash, setTrash] = useState<Trash[] | null>(null);
+  const [history, setHistory] = useState<Resource>();
+  const canEdit = role === 'administrator' ||
+    (role === 'manager' && Boolean(editing) && editing?.can_modify !== false);
+  function edit(item?: Resource) {
+    setEditing(item); setForm(formFor(kind, item)); setError(''); setOpen(true);
+  }
+  function field(key: keyof Form, value: string | number | boolean | string[]) {
+    setForm((previous) => ({ ...previous, [key]: value }));
+  }
+  async function save(draft: boolean) {
+    setBusy(true); setError('');
+    try {
+      if (kind === 'agents') {
+        await agentConfiguration.save(editing?.id, { is_draft: draft, name: form.name.trim(), description: form.description || null,
+          role: form.role, llm_model_id: form.model || null, prompt_id: form.prompt || null,
+          allowed_mcp_ids: form.mcp, requires_approval: form.approval,
+          mcp_tools_json: form.mcpTools,
+          tools: [...new Set(form.tools.split(',').map((tool) => tool.trim()).filter(Boolean))],
+          agent_sections: form.sections }, models.data ?? [], prompts.data ?? [],
+          editing?.version ? {
+            expected_version: editing.current_version ?? editing.version, source_version: editing.version,
+          } : undefined);
+        setOpen(false); await resources.reload();
+        return;
+      } else if (kind === 'prompts') {
+        await promptConfiguration.save(editing?.id, {
+          is_draft: draft, name: form.name.trim(), slug: form.slug.trim(), description: form.description || null,
+          tools: [...new Set(form.tools.split(',').map((tool) => tool.trim()).filter(Boolean))],
+          variables: [...new Set(form.variables.split(',').map((key) => key.trim().replace(/^\{\{(.+)\}\}$/, '$1')).filter(Boolean))],
+          prompt_sections: form.promptSections,
+          system_prompt: '', user_prompt_template: '',
+          output_schema_json: form.schema.trim() ? objectJson(form.schema) : null, is_active: form.active,
+        }, editing?.version ? {
+          expected_version: editing.current_version ?? editing.version, source_version: editing.version,
+        } : undefined);
+        setOpen(false); await resources.reload();
+        return;
+      } else {
+        await skillConfiguration.save(editing?.id, {
+          is_draft: draft, name: form.name.trim(), description: form.description || null,
+          title: form.title, license: form.license, compatibility: form.compatibility,
+          tools: [...new Set(form.tools.split(',').map((tool) => tool.trim()).filter(Boolean))],
+          skill_sections: form.skillSections, format: form.format, entrypoint: form.entrypoint,
+          files: parseSkillFiles(form.files), is_active: form.active,
+          allowed_mcp_ids: form.mcp, mcp_tools_json: form.mcpTools,
+        });
+      }
+      setOpen(false); await resources.reload();
+    } catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
+  }
+  async function remove(item: Resource) {
+    if (!window.confirm(`¿Mover "${item.name ?? item.slug}" a la papelera? Podrás restaurarlo durante 15 días.`)) return;
+    setBusy(true); setError('');
+    try {
+      if (kind === 'agents') await agentConfiguration.remove(item.id);
+      else await configuration.removeResource(kind, item.id);
+      await resources.reload();
+    }
+    catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
+  }
+  async function showTrash() {
+    setError('');
+    try { setTrash(await configuration.trash()); } catch (reason) { setError(message(reason)); }
+  }
+  async function recover(item: Trash) {
+    setBusy(true); setError('');
+    try {
+      await configuration.restore(item.kind, item.id);
+      await resources.reload(); await showTrash();
+    } catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
+  }
+  function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void save(false); }
+  return <div className="space-y-5">
+    <div className="flex justify-end gap-2">
+      {role === 'administrator' && <>
+        <Button variant="outline" disabled={busy} onClick={() => void showTrash()}>Papelera</Button>
+        <Button disabled={busy} onClick={() => edit()}>Crear nuevo {labels[kind]}</Button>
+      </>}
+    </div>
+    <Notice error={resources.error || (!open ? error : '')} />
+    {!resources.data ? <p>Cargando...</p> : <div className="grid gap-4 xl:grid-cols-2">
+      {resources.data.map((item) => <Card key={item.id}><CardContent className="space-y-3">
+        <h2 className="text-lg font-semibold">{(kind === 'skills' ? item.title || item.name : item.name) ?? item.slug}{item.version ? ` · v${item.version}` : ''}</h2>
+        {kind === 'skills' && item.title && <p className="text-xs text-slate-500">{item.name}</p>}
+        <p className="text-sm text-slate-500">{item.description || item.role || item.format}</p>
+        <p className="text-sm">{item.is_draft ? 'Borrador' : item.is_active === false ? 'Inactivo' : 'Publicado'}</p>
+        <div className="flex gap-2">
+          <Button variant="outline" disabled={busy} onClick={() => edit(item)}>
+            {role === 'developer' || item.can_modify === false ? 'Ver' : 'Modificar'}
+          </Button>
+          {role === 'administrator' && <Button variant="destructive" disabled={busy} onClick={() => void remove(item)}>Eliminar</Button>}
+          {kind !== 'skills' && <Button variant="outline" disabled={busy} onClick={() => { setError(''); setHistory(item); }}>Versiones</Button>}
+        </div>
+      </CardContent></Card>)}
+      {resources.data.length === 0 && <p>No hay recursos.</p>}
+    </div>}
+    <Dialog open={open} onOpenChange={(value) => { if (!busy) setOpen(value); }}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+        <DialogHeader><DialogTitle>{editing ? 'Modificar' : 'Nuevo'} {labels[kind]}</DialogTitle>
+          <DialogDescription>{kind === 'agents' ? 'Perfil, herramientas y comportamiento de la sesión.' :
+            kind === 'prompts' ? 'Orden de trabajo con variables de entrada y formato de salida.' :
+              'Procedimiento reutilizable bajo demanda. Los scripts se almacenan, no se ejecutan.'}</DialogDescription></DialogHeader>
+        <form onSubmit={submit} className="space-y-4">
+          {kind !== 'skills' && editing && <p role="status" className="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-900">
+            Basada en v{editing.version}. Al guardar se creará una nueva versión, sin sobrescribir el historial.
+          </p>}
+          <fieldset disabled={!canEdit || busy} className="space-y-4">
+            <Field label="Nombre"><Input required maxLength={kind === 'skills' ? 64 : 100}
+              pattern={kind === 'skills' ? '[a-z0-9]+(?:-[a-z0-9]+)*' : undefined}
+              placeholder={kind === 'skills' ? 'fastapi-crud-generator' : undefined}
+              value={form.name} onChange={(e) => field('name', e.target.value)} /></Field>
+            <Field label="Descripción y cuándo utilizarlo"><Textarea
+              maxLength={kind === 'skills' ? 1024 : kind === 'prompts' ? 4000 : undefined}
+              value={form.description} onChange={(e) => field('description', e.target.value)} /></Field>
+            {kind === 'agents' && <>
+              <Field label="Modelo preferido"><select className={selectClass} value={form.model} onChange={(e) => field('model', e.target.value)}>
+                <option value="">Sin seleccionar (borrador)</option>
+                {models.data && form.model && !models.data.some((m) => m.id === form.model) &&
+                  <option value={form.model} disabled>Modelo de esta versión no disponible: selecciona otro</option>}
+                {models.data?.map((m) => <option key={m.id} value={m.id} disabled={m.is_available === false}>
+                  {m.name}{m.is_available === false ? ' (no disponible)' : ''}
+                </option>)}
+              </select></Field>
+              <Field label="Tools: nombres separados por comas"><Input value={form.tools}
+                placeholder="codebase, terminal, github" onChange={(e) => field('tools', e.target.value)} /></Field>
+              <p className="text-xs text-slate-500">Estos nombres describen herramientas en la plantilla; no conceden permisos de ejecución.</p>
+              <AgentTemplateFields value={form.sections} onChange={(key, text) =>
+                setForm((previous) => ({ ...previous, sections: { ...previous.sections, [key]: text } }))} />
+              <details className="space-y-3 rounded-lg border p-4">
+                <summary className="cursor-pointer font-medium">Configuración de ejecución del control plane</summary>
+                <Field label="Rol de enrutamiento (independiente del rol técnico del apartado 1)">
+                  <Input required maxLength={50} value={form.role} onChange={(e) => field('role', e.target.value)} />
+                </Field>
+                <Field label="Prompt asociado"><select className={selectClass} value={form.prompt} onChange={(e) => field('prompt', e.target.value)}>
+                  <option value="">Sin seleccionar (borrador)</option>
+                  {prompts.data && form.prompt && !prompts.data.some((p) => p.id === form.prompt && p.is_active && !p.is_draft) &&
+                    <option value={form.prompt} disabled>Prompt de esta versión no disponible para publicación</option>}
+                  {prompts.data?.filter((p) => p.is_active && !p.is_draft).map((p) => <option key={p.id} value={p.id}>{p.slug} · v{p.version}</option>)}
+                </select></Field>
+                <label className="flex gap-2"><input type="checkbox" checked={form.approval} onChange={(e) => field('approval', e.target.checked)} />Requiere aprobación humana</label>
+                <p className="text-xs text-slate-500">Para publicar y ejecutar se mantienen el modelo y el prompt asociado. En borrador pueden quedar sin seleccionar.</p>
+              </details>
+            </>}
+            {kind === 'prompts' && <>
+              <Field label="Slug / identificador"><Input required maxLength={100} value={form.slug} onChange={(e) => field('slug', e.target.value)} /></Field>
+              <Field label="Tools: nombres separados por comas"><Input value={form.tools}
+                placeholder="codebase, terminal, github" onChange={(e) => field('tools', e.target.value)} /></Field>
+              <Field label="Variables: nombres o {{variable}}, separados por comas"><Input value={form.variables}
+                onChange={(e) => field('variables', e.target.value)} /></Field>
+              <p className="text-xs text-slate-500">El workflow aporta ticket_title, ticket_description, architecture_context, ticket, documentation, workspace_context y human_feedback. Las tools no conceden permisos; el modelo lo configura el agente.</p>
+              <PromptTemplateFields value={form.promptSections} onChange={(key, text) =>
+                setForm((previous) => ({ ...previous, promptSections: { ...previous.promptSections, [key]: text } }))} />
+              <Field label="Esquema JSON de salida (opcional)"><Textarea value={form.schema} onChange={(e) => field('schema', e.target.value)} /></Field>
+            </>}
+            {kind === 'skills' && <>
+              <Field label="Título legible"><Input maxLength={200} value={form.title} onChange={(e) => field('title', e.target.value)} /></Field>
+              <Field label="Licencia"><Input maxLength={100} value={form.license} onChange={(e) => field('license', e.target.value)} /></Field>
+              <Field label="Compatibilidad y requisitos"><Textarea maxLength={2000} value={form.compatibility}
+                onChange={(e) => field('compatibility', e.target.value)} /></Field>
+              <Field label="Allowed-tools: nombres separados por comas"><Input value={form.tools}
+                placeholder="codebase, terminal" onChange={(e) => field('tools', e.target.value)} /></Field>
+              <p className="text-xs text-slate-500">Las tools son metadatos. No conceden permisos ni ejecutan scripts automáticamente; el modelo lo configura el agente.</p>
+              <SkillTemplateFields value={form.skillSections} onChange={(key, text) =>
+                setForm((previous) => ({ ...previous, skillSections: { ...previous.skillSections, [key]: text } }))} />
+              <Field label="Formato"><select className={selectClass} value={form.format} onChange={(e) => field('format', e.target.value)}>
+                <option value="agent_skill">Agent Skill</option><option value="copilot_instructions">Copilot instructions</option><option value="generic_instructions">Instrucciones genéricas</option>
+              </select></Field>
+              <Field label="Archivo principal"><Input required value={form.entrypoint} onChange={(e) => field('entrypoint', e.target.value)} /></Field>
+              <Field label="Archivos auxiliares: ruta y contenido (JSON)"><Textarea rows={10} value={form.files} onChange={(e) => field('files', e.target.value)} /></Field>
+              <p className="text-xs text-slate-500">El backend genera el archivo principal desde los campos de la plantilla. Aquí solo se editan archivos auxiliares.</p>
+            </>}
+            {kind !== 'prompts' && <>
+              <MCPToolPicker servers={servers.data} ids={form.mcp} tools={form.mcpTools}
+                onChange={(mcp, mcpTools) => setForm((previous) => ({ ...previous, mcp, mcpTools }))} />
+              {kind === 'skills' && <p className="text-xs text-slate-500">Estos MCP son requisitos de la skill. El agente que la utilice debe tener habilitados los mismos servidores y tools; la skill no amplía sus permisos.</p>}
+            </>}
+            {kind !== 'agents' && <label className="flex gap-2"><input type="checkbox" checked={form.active} onChange={(e) => field('active', e.target.checked)} />Activo al publicar</label>}
+          </fieldset>
+          <Notice error={error || (kind === 'agents' ? models.error || prompts.error || servers.error : kind === 'skills' ? servers.error : '')} />
+          {canEdit && <div className="flex gap-2"><Button type="submit" disabled={busy}>{kind !== 'skills' && editing ? 'Guardar como nueva versión' : 'Guardar'}</Button>
+            <Button type="button" variant="outline" disabled={busy || !form.name.trim() || (kind === 'prompts' && !form.slug.trim())} onClick={() => void save(true)}>Guardar como borrador</Button></div>}
+        </form>
+      </DialogContent>
+    </Dialog>
+    {history && kind !== 'skills' && <ResourceVersionHistory agent={history} kind={kind} onClose={() => setHistory(undefined)} onSelect={(version) => {
+      setHistory(undefined); edit(version);
+    }} />}
+    <Dialog open={trash !== null} onOpenChange={(value) => { if (!value) setTrash(null); }}>
+      <DialogContent><DialogHeader><DialogTitle>Papelera</DialogTitle>
+        <DialogDescription>Los elementos se conservan 15 días. La limpieza automática se ejecuta cada hora.</DialogDescription></DialogHeader>
+        <Notice error={error} />
+        {trash?.filter((item) => item.kind === kind).map((item) => <div key={item.id} className="flex items-center justify-between gap-3">
+          <div>{item.name}<p className="text-xs">Caduca: {new Date(item.expires_at).toLocaleString()}</p></div>
+          <Button disabled={busy} onClick={() => void recover(item)}>Restaurar</Button>
+        </div>)}
+        {trash?.filter((item) => item.kind === kind).length === 0 && <p>La papelera está vacía.</p>}
+      </DialogContent>
+    </Dialog>
+  </div>;
+}

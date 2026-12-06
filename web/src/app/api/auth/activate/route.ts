@@ -28,16 +28,15 @@ export async function POST(request: NextRequest) {
     !/^[A-Za-z0-9_-]{1,128}$/.test(body.token) ||
     !('password' in body) || typeof body.password !== 'string' ||
     !body.password || body.password.length > 1024 ||
-    ('email' in body && (typeof body.email !== 'string' || !body.email.trim() || body.email.length > 255))
-  ) return failure('Introduce un código y una contraseña válidos.', 400);
+    !('email' in body) || typeof body.email !== 'string' || !body.email.trim() || body.email.length > 255
+  ) return failure('Introduce correo, código y contraseña válidos.', 400);
 
   try {
     const response = await backendRequest('/api/v1/auth/activate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        token: body.token, password: body.password,
-        ...('email' in body && typeof body.email === 'string' ? { email: body.email.trim() } : {}),
+        token: body.token, password: body.password, email: body.email.trim(),
       }),
     });
     if (response.status === 400) return failure('La invitación no es válida o ha caducado.', 400);

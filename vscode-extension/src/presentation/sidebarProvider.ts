@@ -1,12 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import { ExtensionLogger } from '../infrastructure/logger';
-import { EditorActions } from '../actions/editorActions';
-import { collectWorkspaceContext } from '../context/workspaceCollector';
 import { execute } from '../application/execution';
-import { activateAccount, AgentProfile, backendOrigin, BackendProvider, changePassword, identify, initialAdministrator, login, ModelProfile, tokenKey } from '../providers/backendProvider';
-import { LocalGenkitProvider } from '../providers/localGenkitProvider';
-import { FilePatch, parsePatches, record, WorkflowEvent, WorkspaceContext } from '../domain/types';
+import type { SidebarDependencies } from '../application/sidebar-dependencies';
+import { parsePatches, record, type AgentProfile, type BackendClient, type FilePatch, type ModelProfile, type WorkflowEvent, type WorkspaceContext } from '../domain/types';
 
 export class SidebarProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
@@ -17,10 +13,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private root?: string;
   private agents: AgentProfile[] = [];
   private models: ModelProfile[] = [];
-  private readonly logger = ExtensionLogger.getInstance();
   private contextTimer?: NodeJS.Timeout;
 
-  constructor(private readonly context: vscode.ExtensionContext, private readonly editor: EditorActions) {}
+  constructor(private readonly context: vscode.ExtensionContext, private readonly dependencies: SidebarDependencies) {}
+
+  private get editor() { return this.dependencies.editor; }
+  private get logger() { return this.dependencies.logger; }
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
@@ -85,21 +83,18 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   private get origin(): string {
-    return backendOrigin(vscode.workspace.getConfiguration('tfmAgents').get<string>('backendUrl', 'http://127.0.0.1:8000'));
+    return this.dependencies.origin();
   }
 
-  private async backend(): Promise<BackendProvider> {
-    const origin = this.origin;
-    const token = await this.context.secrets.get(tokenKey(origin));
-    if (!token) throw new Error('Inicia sesión en el backend antes de continuar.');
-    return new BackendProvider(origin, token);
+  private backend(): Promise<BackendClient> {
+    return this.dependencies.accounts.backend(this.origin);
   }
 
   async signIn(): Promise<void> {
     const email = await vscode.window.showInputBox({ prompt: `Email para ${this.origin}`, ignoreFocusOut: true });
     if (!email) return;
     const origin = this.origin;
-    const next = await identify(origin, email);
+    const next = await this.dependencies.accounts.identify(origin, email);
     if (next === 'activation' || next === 'initial_administrator') {
       let invitation: string | undefined;
       if (next === 'activation') {
@@ -112,33 +107,30 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       if (!newPassword) return;
       if (next === 'activation') {
         if (!invitation) return;
-        await activateAccount(origin, invitation, newPassword, email);
+        await this.dependencies.accounts.activate(origin, invitation, newPassword, email);
       } else {
-        await initialAdministrator(origin, email, newPassword);
+        await this.dependencies.accounts.initialAdministrator(origin, email, newPassword);
       }
-      const result = await login(origin, email, newPassword);
+      const result = await this.dependencies.accounts.login(origin, email, newPassword);
       if (result.kind !== 'access') throw new Error('El backend no aceptó la nueva contraseña.');
-      await this.context.secrets.store(tokenKey(origin), result.token);
       await this.send({ type: 'status', text: 'Sesión iniciada.' });
       await this.refreshProfiles();
       return;
     }
     const password = await vscode.window.showInputBox({ prompt: 'Contraseña', password: true, ignoreFocusOut: true });
     if (!password) return;
-    let result = await login(origin, email, password);
+    let result = await this.dependencies.accounts.login(origin, email, password);
     if (result.kind === 'password_change') {
-      await this.context.secrets.delete(tokenKey(origin));
       this.agents = []; this.models = [];
       await this.send({ type: 'profiles', agents: [], models: [] });
       await this.send({ type: 'status', text: 'Es necesario actualizar la contraseña antes de iniciar sesión.' });
       const newPassword = await this.promptNewPassword();
       if (!newPassword) return;
-      await changePassword(origin, result.token, password, newPassword);
+      await this.dependencies.accounts.changeExpiredPassword(origin, result.token, password, newPassword);
       await this.send({ type: 'status', text: 'Contraseña actualizada; iniciando sesión.' });
-      result = await login(origin, email, newPassword);
+      result = await this.dependencies.accounts.login(origin, email, newPassword);
       if (result.kind !== 'access') throw new Error('El backend no aceptó la nueva contraseña.');
     }
-    await this.context.secrets.store(tokenKey(origin), result.token);
     await this.send({ type: 'status', text: 'Sesión iniciada.' });
     await this.refreshProfiles();
   }
@@ -162,33 +154,34 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   async activateAccount(): Promise<void> {
     const origin = this.origin;
+    const email = await vscode.window.showInputBox({ prompt: 'Correo de la cuenta', ignoreFocusOut: true });
+    if (!email) return;
     const invitation = await vscode.window.showInputBox({
       prompt: 'Código de invitación de un solo uso', password: true, ignoreFocusOut: true,
     });
     if (!invitation) return;
     const password = await this.promptNewPassword();
     if (!password) return;
-    await activateAccount(origin, invitation, password);
+    await this.dependencies.accounts.activate(origin, invitation, password, email);
     void vscode.window.showInformationMessage('Cuenta activada. Inicia sesión.');
   }
 
   async changePassword(): Promise<void> {
     const origin = this.origin;
-    const token = await this.context.secrets.get(tokenKey(origin));
-    if (!token) throw new Error('Inicia sesión antes de cambiar la contraseña.');
+    await this.dependencies.accounts.requireToken(origin);
     const currentPassword = await vscode.window.showInputBox({
       prompt: 'Contraseña actual', password: true, ignoreFocusOut: true,
     });
     if (!currentPassword) return;
     const newPassword = await this.promptNewPassword();
     if (!newPassword) return;
-    await changePassword(origin, token, currentPassword, newPassword);
+    await this.dependencies.accounts.changePassword(origin, currentPassword, newPassword);
     await this.signOut(origin, true);
     void vscode.window.showInformationMessage('Contraseña actualizada. Inicia sesión de nuevo.');
   }
 
   async signOut(origin = this.origin, revoked = false): Promise<void> {
-    await this.context.secrets.delete(tokenKey(origin));
+    await this.dependencies.accounts.logout(origin);
     this.agents = []; this.models = [];
     await this.send({ type: 'profiles', agents: [], models: [] });
     await this.send({ type: 'status', text: revoked
@@ -197,7 +190,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   private async refreshContext(): Promise<void> {
-    const data = await collectWorkspaceContext();
+    const data = await this.dependencies.collectContext();
     const details = [
       `Archivo: ${data.active_file ?? 'ninguno'}`, `Selección: ${data.selection.length} caracteres`,
       `Diagnósticos: ${data.diagnostics.length}`, `Diff: ${data.git_diff.length} caracteres`, ...data.warnings,
@@ -228,19 +221,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (event.event === 'workflow_completed') await this.send({ type: 'status', text: 'Ejecución finalizada.' });
   }
 
-  private localProvider(): LocalGenkitProvider {
-    const config = vscode.workspace.getConfiguration('tfmAgents');
-    return new LocalGenkitProvider(config.get<string>('localOllamaModel', 'qwen2.5-coder:7b'),
-      config.get<string>('ollamaUrl', 'http://127.0.0.1:11434'));
-  }
-
   private async run(ticket: string): Promise<void> {
     if (!vscode.workspace.isTrusted) throw new Error('Confía en el workspace antes de ejecutar agentes.');
     if (!ticket.trim() || ticket.length > 50000) throw new Error('Introduce un ticket de hasta 50000 caracteres.');
     const editor = vscode.window.activeTextEditor;
     const folder = editor ? vscode.workspace.getWorkspaceFolder(editor.document.uri) : vscode.workspace.workspaceFolders?.[0];
     if (!folder || folder.uri.scheme !== 'file') throw new Error('Abre un workspace local.');
-    const context: WorkspaceContext = await collectWorkspaceContext();
+    const context: WorkspaceContext = await this.dependencies.collectContext();
     const offline = vscode.workspace.getConfiguration('tfmAgents').get<boolean>('offline', false);
     const destination = offline ? 'Ollama local' : this.origin;
     const confirm = await vscode.window.showWarningMessage(
@@ -251,14 +238,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     this.editor.clear();
     await this.send({ type: 'reset' });
     await execute({
-      backendHealth: async () => {
-        const origin = this.origin;
-        try {
-          return (await fetch(`${origin}/api/v1/health`, { signal: AbortSignal.timeout(3000), redirect: 'error' })).status;
-        } catch {
-          return undefined;
-        }
-      },
+      backendHealth: () => this.dependencies.backendHealth(),
       confirmLocalFallback: async () => {
         const choice = await vscode.window.showWarningMessage(
           'El backend no responde. ¿Enviar este contexto a Ollama local mediante Genkit?',
@@ -266,7 +246,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         return choice === 'Usar Ollama';
       },
       backend: () => this.backend(),
-      local: () => this.localProvider(),
+      local: () => this.dependencies.local(),
     }, offline, ticket, context, (event) => this.event(event));
   }
 
@@ -277,7 +257,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       case 'ready':
         await this.send({ type: 'offline', value: vscode.workspace.getConfiguration('tfmAgents').get<boolean>('offline', false) });
         await this.refreshContext();
-        if (await this.context.secrets.get(tokenKey(this.origin))) await this.refreshProfiles();
+        if (await this.dependencies.accounts.hasSession(this.origin)) await this.refreshProfiles();
         return;
       case 'refresh': await this.refreshContext(); return;
       case 'login': await this.signIn(); return;

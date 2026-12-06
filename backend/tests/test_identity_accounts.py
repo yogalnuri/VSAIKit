@@ -25,6 +25,7 @@ from app.identity.accounts import (
 from app.identity.models import Activation, GroupMembership, IdentityBase, IdentityGroup, IdentityUser
 from app.identity import bootstrap as bootstrap_module
 from app.identity.api import router as identity_router, token_user
+from app.identity.invitation_delivery import InvitationDeliveryError
 from app.identity.grants import (
     ResourceAccessError, ResourceType, authorize_resource, grant_resource,
 )
@@ -33,6 +34,22 @@ from app.identity.tokens import create_token
 pytestmark = pytest.mark.skipif(
     not os.environ.get("IDENTITY_TEST_DATABASE_URL"), reason="Isolated identity database required"
 )
+
+
+class RecordingDelivery:
+    def __init__(self):
+        self.messages = []
+        self.fail = False
+        self.configured = True
+
+    def validate_configuration(self):
+        if not self.configured:
+            raise InvitationDeliveryError("Not configured")
+
+    async def send(self, email, token):
+        if self.fail:
+            raise InvitationDeliveryError("Unavailable")
+        self.messages.append((email, token))
 
 
 @pytest_asyncio.fixture
@@ -133,6 +150,7 @@ async def test_first_login_and_code_activation(identity_session):
     session = identity_session
     app = FastAPI()
     app.state.identity_sessions = async_sessionmaker(session.bind, expire_on_commit=False)
+    app.state.invitation_delivery = RecordingDelivery()
     app.include_router(identity_router, prefix="/api/v1")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         identity = {"email": "first@example.test"}
@@ -165,7 +183,8 @@ async def test_first_login_and_code_activation(identity_session):
             "email": "invited@example.test", "role": "developer",
         })
         assert created.status_code == 201
-        token = created.json()["activation_token"]
+        assert "activation_token" not in created.json()
+        token = app.state.invitation_delivery.messages[-1][1]
         assert (await client.post("/api/v1/auth/identify", json={
             "email": "invited@example.test",
         })).json() == {"next": "activation"}
@@ -346,6 +365,7 @@ async def test_identity_api_activation_permissions_and_password_rotation(identit
     await session.commit()
     app = FastAPI()
     app.state.identity_sessions = async_sessionmaker(session.bind, expire_on_commit=False)
+    app.state.invitation_delivery = RecordingDelivery()
     app.include_router(identity_router, prefix="/api/v1")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         login = await client.post("/api/v1/auth/login", json={
@@ -368,13 +388,14 @@ async def test_identity_api_activation_permissions_and_password_rotation(identit
         assert created.headers["cache-control"] == "no-store"
         body = created.json()
         assert "password_hash" not in body["user"]
-        invitation = body["activation_token"]
+        assert "activation_token" not in body
+        invitation = app.state.invitation_delivery.messages[-1][1]
         activation = await client.post("/api/v1/auth/activate", json={
-            "token": invitation, "password": "Developer-pass1!",
+            "email": "developer@example.test", "token": invitation, "password": "Developer-pass1!",
         })
         assert activation.status_code == 204
         assert (await client.post("/api/v1/auth/activate", json={
-            "token": invitation, "password": "Another-pass2!",
+            "email": "developer@example.test", "token": invitation, "password": "Another-pass2!",
         })).status_code == 400
         login = await client.post("/api/v1/auth/login", json={
             "email": "developer@example.test", "password": "Developer-pass1!",
@@ -423,6 +444,7 @@ async def test_group_manager_scope_and_last_administrator(identity_session):
     admin, manager, developer = accounts
     app = FastAPI()
     app.state.identity_sessions = async_sessionmaker(session.bind, expire_on_commit=False)
+    app.state.invitation_delivery = RecordingDelivery()
     resource_id = uuid.uuid4()
 
     async def resource_exists(kind, item_id):
@@ -582,6 +604,7 @@ async def test_email_change_revokes_old_invitation_and_active_session(identity_s
     await session.commit()
     app = FastAPI()
     app.state.identity_sessions = async_sessionmaker(session.bind, expire_on_commit=False)
+    app.state.invitation_delivery = RecordingDelivery()
     app.include_router(identity_router, prefix="/api/v1")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         login = await client.post("/api/v1/auth/login", json={
@@ -592,17 +615,18 @@ async def test_email_change_revokes_old_invitation_and_active_session(identity_s
             "email": "old@example.test", "role": "developer",
         })
         user_id = created.json()["user"]["id"]
-        old_invitation = created.json()["activation_token"]
+        old_invitation = app.state.invitation_delivery.messages[-1][1]
         assert (await client.patch(f"/api/v1/users/{user_id}", headers=admin_headers, json={
             "email": "new@example.test",
         })).status_code == 200
         assert (await client.post("/api/v1/auth/activate", json={
-            "token": old_invitation, "password": "Developer-pass1!",
+            "email": "old@example.test", "token": old_invitation, "password": "Developer-pass1!",
         })).status_code == 400
         replacement = await client.post(f"/api/v1/users/{user_id}/activation", headers=admin_headers)
         assert replacement.status_code == 200
         assert (await client.post("/api/v1/auth/activate", json={
-            "token": replacement.json()["activation_token"], "password": "Developer-pass1!",
+            "email": "new@example.test", "token": app.state.invitation_delivery.messages[-1][1],
+            "password": "Developer-pass1!",
         })).status_code == 204
         login = await client.post("/api/v1/auth/login", json={
             "email": "new@example.test", "password": "Developer-pass1!",
@@ -612,3 +636,44 @@ async def test_email_change_revokes_old_invitation_and_active_session(identity_s
             "email": "third@example.test",
         })).status_code == 200
         assert (await client.get("/api/v1/auth/me", headers=user_headers)).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_invitation_delivery_failure_and_revocation(identity_session):
+    session = identity_session
+    _, token = await create_account(session, "admin@example.test", None, UserRole.ADMINISTRATOR)
+    await activate(session, token, "Admin-pass1!")
+    await session.commit()
+    app = FastAPI()
+    app.state.identity_sessions = async_sessionmaker(session.bind, expire_on_commit=False)
+    delivery = RecordingDelivery()
+    app.state.invitation_delivery = delivery
+    app.include_router(identity_router, prefix="/api/v1")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        login = await client.post("/api/v1/auth/login", json={
+            "email": "admin@example.test", "password": "Admin-pass1!",
+        })
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        delivery.configured = False
+        not_configured = await client.post("/api/v1/users", headers=headers, json={
+            "email": "not-created@example.test", "role": "developer",
+        })
+        assert not_configured.status_code == 503
+        users = (await client.get("/api/v1/users", headers=headers)).json()
+        assert all(user["email"] != "not-created@example.test" for user in users)
+        delivery.configured = True
+        delivery.fail = True
+        failed = await client.post("/api/v1/users", headers=headers, json={
+            "email": "pending@example.test", "role": "developer",
+        })
+        assert failed.status_code == 503
+        users = (await client.get("/api/v1/users", headers=headers)).json()
+        user_id = next(user["id"] for user in users if user["email"] == "pending@example.test")
+        delivery.fail = False
+        sent = await client.post(f"/api/v1/users/{user_id}/activation", headers=headers)
+        assert sent.json() == {"sent": True}
+        invitation = delivery.messages[-1][1]
+        assert (await client.delete(f"/api/v1/users/{user_id}/activation", headers=headers)).status_code == 204
+        assert (await client.post("/api/v1/auth/activate", json={
+            "email": "pending@example.test", "token": invitation, "password": "Test-pass1!",
+        })).status_code == 400

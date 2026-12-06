@@ -29,6 +29,17 @@ export interface ExecutionProvider {
   start(ticket: string, context: WorkspaceContext, onEvent: (event: WorkflowEvent) => Promise<void>): Promise<void>;
 }
 
+export interface AgentProfile { id: string; name: string; role: string; llm_model_id: string }
+export interface ModelProfile { id: string; name: string; is_available?: boolean }
+export type LoginStep = 'password' | 'activation' | 'initial_administrator';
+export type LoginResult = { kind: 'access'; token: string } | { kind: 'password_change'; token: string };
+
+export interface BackendClient extends ExecutionProvider {
+  profiles(): Promise<{ agents: AgentProfile[]; models: ModelProfile[] }>;
+  assignModel(agentId: string, modelId: string): Promise<void>;
+  approve(id: string, approved: boolean, feedback: string, onEvent: (event: WorkflowEvent) => Promise<void>): Promise<void>;
+}
+
 export function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown> : null;

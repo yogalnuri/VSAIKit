@@ -6,13 +6,15 @@
  */
 
 import * as vscode from 'vscode';
-import { ExtensionLogger } from '@shared/utils/logger';
+import type { ILogger } from '@shared/types';
 
 export class SidebarProvider implements vscode.WebviewViewProvider {
-  private logger = ExtensionLogger.getInstance();
   private view?: vscode.WebviewView;
 
-  constructor(private readonly extensionUri: vscode.Uri) {}
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly logger: ILogger
+  ) {}
 
   public resolveWebviewView(
     webviewView: vscode.WebviewView,

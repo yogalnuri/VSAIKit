@@ -1,42 +1,30 @@
 import argparse
 import asyncio
 
-from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.domain.authorization import UserRole
+from app.application.bootstrap import IDENTITY_AUTH_LOCK, bootstrap_administrator, bootstrap_email
+from app.composition import account_service
 from app.db.seed import DEMO_EMAIL
-from app.identity.accounts import create_account, issue_activation, normalize_email
-from app.identity.api import IDENTITY_AUTH_LOCK
-from app.identity.models import IdentityUser
+from app.identity.accounts import normalize_email
+from app.infrastructure.bootstrap_repository import SqlAlchemyBootstrapRepository
 from app.identity.session import create_identity_engine
+from app.core.config import settings
+from app.services.smtp_invitations import SmtpInvitationDelivery
 
 BOOTSTRAP_LOCK = IDENTITY_AUTH_LOCK
 
 
 async def bootstrap(email: str, full_name: str | None, reissue: bool) -> str:
-    email = normalize_email(email)
-    if email == DEMO_EMAIL:
-        raise ValueError("The demo account cannot be the initial administrator")
+    email = bootstrap_email(email, DEMO_EMAIL)
     engine = create_identity_engine()
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with sessions.begin() as session:
-            await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": BOOTSTRAP_LOCK})
-            administrator = await session.scalar(
-                select(IdentityUser).where(
-                    IdentityUser.role == UserRole.ADMINISTRATOR.value,
-                    func.lower(IdentityUser.email) != DEMO_EMAIL,
-                )
+            accounts, _ = account_service(session)
+            token = await bootstrap_administrator(
+                SqlAlchemyBootstrapRepository(session), accounts, email, full_name, reissue, DEMO_EMAIL,
             )
-            if administrator is not None:
-                if not reissue or administrator.email != email:
-                    raise RuntimeError("An administrator already exists")
-                token = await issue_activation(session, administrator)
-            elif reissue:
-                raise RuntimeError("No administrator exists to reissue")
-            else:
-                _, token = await create_account(session, email, full_name, UserRole.ADMINISTRATOR)
         return token
     finally:
         await engine.dispose()
@@ -48,9 +36,14 @@ def main() -> None:
     parser.add_argument("--name")
     parser.add_argument("--reissue", action="store_true")
     args = parser.parse_args()
-    token = asyncio.run(bootstrap(args.email, args.name, args.reissue))
-    print("Single-use administrator activation token (expires in 24 hours):")
-    print(token)
+    async def send_invitation() -> None:
+        delivery = SmtpInvitationDelivery(settings)
+        delivery.validate_configuration()
+        token = await bootstrap(args.email, args.name, args.reissue)
+        await delivery.send(normalize_email(args.email), token)
+
+    asyncio.run(send_invitation())
+    print("Administrator invitation accepted by the mail server.")
 
 
 if __name__ == "__main__":

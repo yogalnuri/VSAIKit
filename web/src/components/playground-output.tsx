@@ -1,7 +1,7 @@
 'use client';
 
 import { PlaygroundDiagram } from '@/components/playground-diagram';
-import { record, text } from '@/lib/playground-api';
+import { record, text } from '@/application/playground';
 
 function Code({ value }: { value: unknown }) {
   return <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-3 text-sm text-slate-100">{text(value)}</pre>;

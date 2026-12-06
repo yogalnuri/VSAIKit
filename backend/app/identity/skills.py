@@ -1,20 +1,20 @@
 from typing import Annotated
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import ValidationError
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db
-from app.api.v1.common import commit, get_or_404
-from app.domain.authorization import UserRole
+from app.api.v1.common import commit
+from app.application.skill_management import SkillConflict, SkillForbidden, SkillNotFound
+from app.application.skills import InvalidStoredSkill
+from app.composition import skill_management_service
 from app.identity.api import CurrentUser, IdentityRoute, Session, require_admin
-from app.identity.grants import ResourceType, authorize_resource, remove_resource_grants
-from app.models import AgentConfig
-from app.models.skill import AgentSkill, SkillPackage
+from app.identity.grants import ResourceType, authorize_resource
+from app.models.skill import SkillPackage
 from app.schemas.configuration import SkillCreate, SkillRead, SkillUpdate
-from app.services.skill_packages import create_skill, update_skill
+from app.domain.errors import MCPBindingError
 
 router = APIRouter(prefix="/skills", tags=["skills"], route_class=IdentityRoute)
 DB = Annotated[AsyncSession, Depends(get_db)]
@@ -24,39 +24,54 @@ class SkillAccessRead(SkillRead):
     can_modify: bool
 
 
+def _service(session: AsyncSession, identity: AsyncSession, actor: CurrentUser):
+    async def authorize(kind: ResourceType, item_id: UUID, modify: bool) -> bool:
+        return await authorize_resource(identity, actor, kind, item_id, modify=modify)
+    return skill_management_service(session, authorize)
+
+
+def _error(exc: Exception) -> HTTPException:
+    if isinstance(exc, SkillNotFound):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, SkillConflict):
+        return HTTPException(status_code=409, detail=str(exc))
+    if isinstance(exc, SkillForbidden):
+        return HTTPException(status_code=403, detail=str(exc))
+    if isinstance(exc, InvalidStoredSkill):
+        return HTTPException(status_code=422, detail="Invalid skill package")
+    return HTTPException(status_code=422, detail=str(exc))
+
+
 async def permitted_skill(
     app_session: AsyncSession, identity_session: AsyncSession, actor: CurrentUser,
     item_id: UUID, *, modify: bool = False,
 ) -> SkillPackage:
-    skill = await get_or_404(app_session, SkillPackage, item_id)
-    if not await authorize_resource(identity_session, actor, ResourceType.SKILL, item_id, modify=modify):
-        raise HTTPException(status_code=404, detail="Resource not found")
-    return skill
+    service, repository = _service(app_session, identity_session, actor)
+    try:
+        await service.get(item_id, modify=modify)
+    except SkillNotFound as exc:
+        raise _error(exc) from exc
+    return repository.loaded(item_id)
 
 
 @router.get("", response_model=list[SkillAccessRead])
 async def list_skills(session: DB, identity: Session, actor: CurrentUser):
-    skills = (await session.scalars(select(SkillPackage).order_by(SkillPackage.name))).all()
-    result = []
-    for skill in skills:
-        if actor.role == UserRole.ADMINISTRATOR:
-            can_modify = True
-        else:
-            if not await authorize_resource(identity, actor, ResourceType.SKILL, skill.id):
-                continue
-            can_modify = await authorize_resource(
-                identity, actor, ResourceType.SKILL, skill.id, modify=True
-            )
-        result.append(SkillAccessRead(**SkillRead.model_validate(skill).model_dump(), can_modify=can_modify))
-    return result
+    service, repository = _service(session, identity, actor)
+    items = await service.list(actor.role)
+    return [SkillAccessRead(**SkillRead.model_validate(repository.loaded(skill.id)).model_dump(),
+                            can_modify=can_modify) for skill, can_modify in items]
 
 
 @router.post("", response_model=SkillRead, status_code=status.HTTP_201_CREATED)
-async def create_package(payload: SkillCreate, session: DB, actor: CurrentUser):
+async def create_package(payload: SkillCreate, session: DB, identity: Session, actor: CurrentUser):
     require_admin(actor)
-    skill = create_skill(payload)
-    session.add(skill)
+    service, repository = _service(session, identity, actor)
+    try:
+        item_id = await service.create(payload.model_dump(mode="json"), actor.role)
+    except (SkillNotFound, SkillForbidden, MCPBindingError) as exc:
+        raise _error(exc) from exc
     await commit(session)
+    skill = repository.loaded(item_id)
     await session.refresh(skill)
     return skill
 
@@ -70,24 +85,33 @@ async def read_package(item_id: UUID, session: DB, identity: Session, actor: Cur
 async def update_package(
     item_id: UUID, payload: SkillUpdate, session: DB, identity: Session, actor: CurrentUser
 ):
-    skill = await permitted_skill(session, identity, actor, item_id, modify=True)
+    service, repository = _service(session, identity, actor)
     try:
-        update_skill(skill, payload)
-    except ValidationError as exc:
-        raise HTTPException(status_code=422, detail="Invalid skill package") from exc
+        await service.update(item_id, payload.model_dump(exclude_unset=True))
+    except (SkillNotFound, MCPBindingError, InvalidStoredSkill) as exc:
+        raise _error(exc) from exc
     await commit(session)
+    skill = repository.loaded(item_id)
     await session.refresh(skill)
     return skill
+
+
+async def validate_skill_mcp(
+    session: AsyncSession, identity: AsyncSession, actor: CurrentUser, ids: list[UUID] | list[str],
+    tools: dict[str, list[str]] | None, draft: bool, current: dict[str, list[str]] | None = None,
+) -> dict[str, list[str]]:
+    try:
+        return await _service(session, identity, actor)[0].validate_bindings(ids, tools, draft, current)
+    except (SkillNotFound, MCPBindingError) as exc:
+        raise _error(exc) from exc
 
 
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_package(item_id: UUID, session: DB, identity: Session, actor: CurrentUser):
     require_admin(actor)
-    skill = await session.get(SkillPackage, item_id)
-    if skill is not None:
-        await session.delete(skill)
+    service, _ = _service(session, identity, actor)
+    if await service.trash(item_id, datetime.now(timezone.utc), actor.role):
         await commit(session)
-    await remove_resource_grants(identity, ResourceType.SKILL, item_id)
     return Response(status_code=204)
 
 
@@ -95,17 +119,11 @@ async def delete_package(item_id: UUID, session: DB, identity: Session, actor: C
 async def assign_to_agent(
     item_id: UUID, agent_id: UUID, session: DB, identity: Session, actor: CurrentUser
 ):
-    skill = await permitted_skill(session, identity, actor, item_id)
-    if not await authorize_resource(identity, actor, ResourceType.AGENT, agent_id, modify=True):
-        raise HTTPException(status_code=404, detail="Resource not found")
-    await get_or_404(session, AgentConfig, agent_id)
-    if not skill.is_active:
-        raise HTTPException(status_code=409, detail="Skill package is inactive")
-    existing = await session.scalar(select(AgentSkill).where(
-        AgentSkill.agent_id == agent_id, AgentSkill.skill_id == item_id
-    ))
-    if existing is None:
-        session.add(AgentSkill(agent_id=agent_id, skill_id=item_id))
+    try:
+        changed = await _service(session, identity, actor)[0].assign(item_id, agent_id)
+    except (SkillNotFound, SkillConflict) as exc:
+        raise _error(exc) from exc
+    if changed:
         await commit(session)
     return Response(status_code=204)
 
@@ -114,14 +132,10 @@ async def assign_to_agent(
 async def remove_from_agent(
     item_id: UUID, agent_id: UUID, session: DB, identity: Session, actor: CurrentUser
 ):
-    await permitted_skill(session, identity, actor, item_id)
-    if not await authorize_resource(identity, actor, ResourceType.AGENT, agent_id, modify=True):
-        raise HTTPException(status_code=404, detail="Resource not found")
-    await get_or_404(session, AgentConfig, agent_id)
-    existing = await session.scalar(select(AgentSkill).where(
-        AgentSkill.agent_id == agent_id, AgentSkill.skill_id == item_id
-    ))
-    if existing is not None:
-        await session.delete(existing)
+    try:
+        changed = await _service(session, identity, actor)[0].unassign(item_id, agent_id)
+    except SkillNotFound as exc:
+        raise _error(exc) from exc
+    if changed:
         await commit(session)
     return Response(status_code=204)

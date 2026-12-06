@@ -1,10 +1,13 @@
 'use client';
 
+import { useServices } from '@/components/services-context';
+
 import { useEffect, useRef, useState } from 'react';
 import { PlaygroundOutput } from '@/components/playground-output';
-import { getAllExecutions, getExecution, historyMetrics, record, text, type Execution } from '@/lib/playground-api';
+import { historyMetrics, record, text, type Execution } from '@/application/playground';
 
 export function History() {
+  const { playground } = useServices();
   const [executions, setExecutions] = useState<Execution[]>([]);
   const [detail, setDetail] = useState<Execution | null>(null);
   const [error, setError] = useState('');
@@ -15,7 +18,7 @@ export function History() {
 
   useEffect(() => {
     const abort = new AbortController();
-    getAllExecutions(abort.signal).then((result) => {
+    playground.getAllExecutions(abort.signal).then((result) => {
       if (!abort.signal.aborted) { setExecutions(result); setLoaded(true); }
     }).catch((reason: unknown) => {
       if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : 'No se pudo cargar el historial.');
@@ -23,7 +26,7 @@ export function History() {
       if (!abort.signal.aborted) setLoading(false);
     });
     return () => { abort.abort(); detailRequest.current?.abort(); };
-  }, []);
+  }, [playground]);
 
   async function showDetail(id: string) {
     detailRequest.current?.abort();
@@ -31,7 +34,7 @@ export function History() {
     detailRequest.current = abort;
     setDetail(null); setDetailLoading(true); setError('');
     try {
-      const result = await getExecution(id, abort.signal);
+      const result = await playground.getExecution(id, abort.signal);
       if (!abort.signal.aborted) setDetail(result);
     } catch (reason) {
       if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : 'No se pudo cargar el detalle.');

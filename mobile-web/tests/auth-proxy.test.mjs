@@ -216,12 +216,12 @@ test("auth, restrictive proxy, health and unbuffered SSE", { timeout: 60000 }, a
   assert.equal((await changePassword(origin, identityCookie)).status, 200);
   const activation = (site) => fetch(`${origin}/api/auth/activate`, {
     method: "POST", headers: { origin: site, "content-type": "application/json" },
-    body: JSON.stringify({ token: "valid-invitation", password: "new-password-long" }),
+    body: JSON.stringify({ token: "valid-invitation", password: "new-password-long", email: "invited@example.invalid" }),
   });
   assert.equal((await activation("https://attacker.invalid")).status, 403);
   assert.equal((await fetch(`${origin}/api/auth/activate`, {
     method: "POST", headers: { origin, "content-type": "application/json" },
-    body: JSON.stringify({ token: "invalid-response", password: "new-password-long" }),
+    body: JSON.stringify({ token: "invalid-response", password: "new-password-long", email: "invited@example.invalid" }),
   })).status, 502);
   const activatedResponse = await activation(origin);
   assert.equal(activatedResponse.status, 200);

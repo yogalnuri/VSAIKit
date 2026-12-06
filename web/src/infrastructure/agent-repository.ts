@@ -1,13 +1,20 @@
-import { AgentConfiguration, type AgentChanges, type AgentRepository } from '@/application/agents';
-import { api } from '@/lib/configuration-api';
+import {
+  type AgentChanges, type AgentRepository, type AgentVersionContext, type AgentHistoryRepository,
+} from '@/application/agents';
+import { api } from './configuration-http';
 
-const repository: AgentRepository = {
-  async save(id: string | undefined, changes: AgentChanges): Promise<void> {
-    await api(id ? `/agents/${id}` : '/agents', { method: id ? 'PATCH' : 'POST', body: changes });
+export const agentRepository: AgentRepository = {
+  async save(id: string | undefined, changes: AgentChanges, version?: AgentVersionContext): Promise<void> {
+    await api(id ? `/agents/${id}` : '/agents', {
+      method: id ? 'PATCH' : 'POST', body: { ...changes, ...(id ? version : undefined) },
+    });
   },
   async remove(id: string): Promise<void> {
     await api(`/agents/${id}`, { method: 'DELETE' });
   },
 };
 
-export const agentConfiguration = new AgentConfiguration(repository);
+export const agentHistoryRepository: AgentHistoryRepository = {
+  list: (id) => api(`/agents/${id}/versions`),
+  read: (id, version) => api(`/agents/${id}/versions/${version}`),
+};

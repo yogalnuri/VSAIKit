@@ -6,20 +6,23 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
 from app.agents.graph import AgentWorkflow, WorkflowError
 from app.agents.state import AgentWorkflowState
 from app.api.deps import get_current_user, get_db, require_execution_access
+from app.application.executions import (
+    Execution, ExecutionAccess, ExecutionConflict, ExecutionInput, ExecutionInvalid, ExecutionNotFound,
+    prepare_worker_access, stream_events, validate_cursor,
+)
+from app.composition import execution_repository, execution_service
 from app.db.session import AsyncSessionLocal
-from app.domain.authorization import ResourceType, UserRole
 from app.identity.workflow_access import (
-    IdentityWorkflowAccess, StrictAccess, WorkflowAccessError, check_access,
+    IdentityWorkflowAccess, StrictAccess, WorkflowAccessError,
     reject_identity_mode,
 )
-from app.models import AgentConfig, ExecutionRun, LLMModelConfig, MCPServerConfig, User
+from app.models import User
 from app.schemas.execution import ApprovalRequest, ExecutionCreate, ExecutionRead
 from app.services.skill_packages import assigned_skill_instructions
 
@@ -43,34 +46,16 @@ def create_workflow(session: AsyncSession, on_event: EventSink) -> AgentWorkflow
 
 async def _owned_execution(
     session: AsyncSession, execution_id: UUID, user_id: UUID, *, lock: bool = False
-) -> ExecutionRun:
-    query = select(ExecutionRun).where(
-        ExecutionRun.id == execution_id, ExecutionRun.user_id == user_id
-    )
-    if lock:
-        query = query.with_for_update()
-    execution = await session.scalar(query.execution_options(populate_existing=True))
-    if execution is None:
+) -> Execution:
+    try:
+        return await execution_service(session).owned(execution_id, user_id, lock=lock)
+    except ExecutionNotFound as exc:
         # The calling endpoints document this shared 404 response.
-        raise HTTPException(status_code=404, detail="Execution not found")  # NOSONAR
-    return execution
+        raise HTTPException(status_code=404, detail=str(exc)) from exc  # NOSONAR
 
 
 async def _mark_failed(session: AsyncSession, execution_id: UUID, reason: str) -> None:
-    await session.rollback()
-    execution = await session.scalar(
-        select(ExecutionRun).where(ExecutionRun.id == execution_id).with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if execution is not None and execution.status == "running":
-        event = {"event": "workflow_failed", "reason": reason}
-        execution.status = "failed"
-        execution.trace_json = [*execution.trace_json, event]
-        if execution.final_output_json and "workflow_state" in execution.final_output_json:
-            snapshot = dict(execution.final_output_json["workflow_state"])
-            snapshot["events_log"] = execution.trace_json
-            execution.final_output_json = {"workflow_state": snapshot}
-        await session.commit()
+    await execution_repository(session).mark_failed(execution_id, reason)
 
 
 async def _ignore_event(event: dict[str, Any], state: AgentWorkflowState) -> None:
@@ -80,26 +65,22 @@ async def _ignore_event(event: dict[str, Any], state: AgentWorkflowState) -> Non
 
 async def _run_worker(
     execution_id: UUID, operation: Callable[[AgentWorkflow], Awaitable[None]],
-    access: IdentityWorkflowAccess | None = None,
+    access: ExecutionAccess | None = None,
 ) -> None:
     async with worker_sessions() as session:
         try:
             workflow = create_workflow(session, _ignore_event)
             if access is not None:
-                execution = await _owned_execution(session, execution_id, access.owner_id)
-                access = access.for_trace(execution.trace_json)
-                await access.require_trace(execution.trace_json)
-                await session.rollback()
-                workflow.access = access
+                async def read() -> Execution:
+                    return await _owned_execution(session, execution_id, access.owner_id)
 
-                async def authorized_skill(skill_id: UUID) -> bool:
-                    await access.require([(ResourceType.SKILL, skill_id)])
-                    return True
+                async def assigned_skills(
+                    agent_id: UUID, authorize: Callable[[UUID], Awaitable[bool]]
+                ) -> list[tuple[UUID, str]]:
+                    return await assigned_skill_instructions(session, agent_id, authorize)
 
-                async def skills(agent_id: UUID) -> list[tuple[UUID, str]]:
-                    await access.require([(ResourceType.AGENT, agent_id)])
-                    return await assigned_skill_instructions(session, agent_id, authorized_skill)
-
+                scoped, skills = await prepare_worker_access(access, read, session.rollback, assigned_skills)
+                workflow.access = scoped
                 workflow.skill_provider = skills
             await operation(workflow)
         except asyncio.CancelledError:
@@ -116,7 +97,7 @@ async def _run_worker(
 
 def _start_worker(
     execution_id: UUID, operation: Callable[[AgentWorkflow], Awaitable[None]],
-    access: IdentityWorkflowAccess | None = None,
+    access: ExecutionAccess | None = None,
 ) -> None:
     task = asyncio.create_task(_run_worker(execution_id, operation, access))
     workers.add(task)
@@ -138,59 +119,21 @@ async def shutdown_workers() -> None:
 
 async def _events(
     session: AsyncSession, execution_id: UUID, user_id: UUID, after: int, started: bool = False,
-    access: IdentityWorkflowAccess | None = None,
+    access: ExecutionAccess | None = None,
 ) -> AsyncIterator[dict[str, str]]:
-    if started:
-        if access is not None:
-            try:
-                execution = await _owned_execution(session, execution_id, user_id)
-                await access.require_trace(execution.trace_json)
-                await session.rollback()
-            except WorkflowAccessError:
-                return
-        yield {
-            "id": "0", "event": "execution_started",
-            "data": json.dumps({"event": "execution_started", "execution_id": str(execution_id), "cursor": 0}),
-        }
-    cursor = after
-    while True:
-        execution = await _owned_execution(session, execution_id, user_id)
-        trace = list(execution.trace_json)
-        status = execution.status
-        await session.rollback()
-        if access is not None:
-            try:
-                await access.require_trace(trace)
-            except WorkflowAccessError:
-                return
-        for index, event in enumerate(trace[cursor:], start=cursor + 1):
-            if access is not None:
-                try:
-                    await access.require_trace(trace)
-                except WorkflowAccessError:
-                    return
-            payload = {"execution_id": str(execution_id), **event, "cursor": index}
-            yield {"id": str(index), "event": event["event"], "data": json.dumps(payload, ensure_ascii=False)}
-            cursor = index
-        if status != "running":
-            if status == "failed":
-                if access is not None:
-                    try:
-                        await access.require_trace(trace)
-                    except WorkflowAccessError:
-                        return
-                payload = {
-                    "event": "error", "execution_id": str(execution_id),
-                    "cursor": cursor, "message": "Workflow execution failed",
-                }
-                yield {"event": "error", "data": json.dumps(payload)}
-            return
-        await asyncio.sleep(0.25)
+    async def read() -> Execution:
+        return await _owned_execution(session, execution_id, user_id)
+
+    async for event in stream_events(read, session.rollback, execution_id, after, started, access):
+        response = {"event": event.event, "data": json.dumps(event.data, ensure_ascii=False)}
+        if event.id is not None:
+            response["id"] = event.id
+        yield response
 
 
 def _response(
     session: AsyncSession, execution_id: UUID, user_id: UUID, after: int, started: bool = False,
-    access: IdentityWorkflowAccess | None = None,
+    access: ExecutionAccess | None = None,
 ) -> EventSourceResponse:
     return EventSourceResponse(
         _events(session, execution_id, user_id, after, started, access),
@@ -212,48 +155,23 @@ async def stream_execution(payload: ExecutionCreate, user: CurrentUser, session:
 
 async def _stream_execution(
     payload: ExecutionCreate, user_id: UUID, session: AsyncSession,
-    access: IdentityWorkflowAccess | None = None,
+    access: ExecutionAccess | None = None,
 ):
-    marker = None
-    if access is not None:
-        resources = []
-        if payload.model_id:
-            resources.append((ResourceType.MODEL, payload.model_id))
-        resources.extend((ResourceType.MCP, item) for item in payload.mcp_server_ids or [])
-        role = await check_access(access, resources)
-        marker = {"event": "identity_access_policy", "version": 1,
-                  "knowledge": "global" if role == UserRole.ADMINISTRATOR else "none"}
-    if payload.model_id is not None and await session.get(LLMModelConfig, payload.model_id) is None:
-        raise HTTPException(status_code=422, detail="LLM model does not exist")
-    if payload.mcp_server_ids:
-        agents = (await session.scalars(
-            select(AgentConfig).where(AgentConfig.role == "knowledge")
-        )).all()
-        if len(agents) != 1:
-            raise HTTPException(status_code=422, detail="Knowledge agent configuration is invalid")
-        if access is not None:
-            await check_access(access, [(ResourceType.AGENT, agents[0].id)])
-        for server_id in set(payload.mcp_server_ids):
-            server = await session.get(MCPServerConfig, server_id)
-            if str(server_id) not in agents[0].allowed_mcp_ids or server is None or not server.is_active:
-                raise HTTPException(status_code=422, detail="MCP server is not active and authorized")
-    execution = ExecutionRun(
-        user_id=user_id, input_ticket=payload.ticket_text, workflow_type=payload.workflow_type
+    data = ExecutionInput(
+        payload.ticket_text, payload.workflow_type, payload.workspace_context,
+        payload.model_id, payload.mcp_server_ids,
     )
-    if marker is not None:
-        execution.trace_json = [marker]
-        access = access.for_trace(execution.trace_json)
-    session.add(execution)
-    await session.commit()
-    execution_id = execution.id
+    try:
+        prepared = await execution_service(session).start(data, user_id, access)
+    except WorkflowAccessError as exc:
+        raise HTTPException(status_code=403, detail="Operation not authorized") from exc
+    except ExecutionInvalid as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    execution_id = prepared.execution_id
+    access = prepared.access
+
     async def run(workflow: AgentWorkflow) -> None:
-        await workflow.start(execution_id, payload.workspace_context, {
-            "model_id": str(payload.model_id) if payload.model_id else None,
-            "mcp_server_ids": (
-                list(dict.fromkeys(str(item) for item in payload.mcp_server_ids))
-                if payload.mcp_server_ids is not None else None
-            ),
-        })
+        await workflow.start(execution_id, data.workspace_context, prepared.options)
 
     _start_worker(execution_id, run, access)
     return _response(session, execution_id, user_id, 0, started=True, access=access)
@@ -276,38 +194,26 @@ async def approve_execution(
 
 async def _approve_execution(
     execution_id: UUID, payload: ApprovalRequest, user_id: UUID, session: AsyncSession,
-    access: IdentityWorkflowAccess | None = None,
+    access: ExecutionAccess | None = None,
 ):
-    execution = await _owned_execution(session, execution_id, user_id, lock=True)
-    if access is not None:
-        try:
-            access = access.for_trace(execution.trace_json)
-            await access.require_trace(execution.trace_json)
-        except WorkflowAccessError as exc:
-            await session.rollback()
-            raise HTTPException(status_code=403, detail="Operation not authorized") from exc
-    if execution.status != "waiting_approval":
-        raise HTTPException(status_code=409, detail="Execution is not awaiting approval")
-    before = len(execution.trace_json)
     try:
-        workflow = create_workflow(session, _ignore_event)
-        workflow.access = access
-        state, should_run = await workflow.prepare_resume(
-            execution_id, payload.approved, payload.feedback
+        prepared = await execution_service(session).approve(
+            execution_id, user_id, payload.approved, payload.feedback,
+            lambda: create_workflow(session, _ignore_event), access,
         )
+    except ExecutionNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except WorkflowAccessError as exc:
-        await session.rollback()
         raise HTTPException(status_code=403, detail="Operation not authorized") from exc
-    except WorkflowError as exc:
-        await session.rollback()
+    except (WorkflowError, ExecutionConflict) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     async def run(workflow: AgentWorkflow) -> None:
-        await workflow.run_prepared(state)
+        await workflow.run_prepared(prepared.state)
 
-    if should_run:
-        _start_worker(execution_id, run, access)
-    return _response(session, execution_id, user_id, before, access=access)
+    if prepared.should_run:
+        _start_worker(execution_id, run, prepared.access)
+    return _response(session, execution_id, user_id, prepared.cursor, access=prepared.access)
 
 
 @router.get(
@@ -324,8 +230,10 @@ async def observe_execution(
     after: Annotated[int, Query(ge=0)] = 0,
 ):
     execution = await _owned_execution(session, execution_id, user.id)
-    if after > len(execution.trace_json):
-        raise HTTPException(status_code=422, detail="Event cursor is out of range")
+    try:
+        validate_cursor(execution, after)
+    except ExecutionInvalid as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _response(session, execution_id, user.id, after)
 
 
@@ -335,11 +243,7 @@ async def list_executions(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ):
-    return (await session.scalars(
-        select(ExecutionRun).where(ExecutionRun.user_id == user.id)
-        .order_by(ExecutionRun.created_at.desc(), ExecutionRun.id.desc())
-        .limit(limit).offset(offset)
-    )).all()
+    return await execution_service(session).list(user.id, limit, offset)
 
 
 @router.get(
@@ -369,8 +273,10 @@ async def identity_observe_execution(
 ):
     execution = await _owned_execution(session, execution_id, access.owner_id)
     access = await _trace_access(access, execution)
-    if after > len(execution.trace_json):
-        raise HTTPException(status_code=422, detail="Event cursor is out of range")
+    try:
+        validate_cursor(execution, after)
+    except ExecutionInvalid as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _response(session, execution_id, access.owner_id, after, access=access)
 
 
@@ -380,36 +286,10 @@ async def identity_list_executions(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ):
-    visible: list[ExecutionRun] = []
-    scanned = 0
-    while len(visible) < offset + limit:
-        batch = (await session.scalars(
-            select(ExecutionRun).where(ExecutionRun.user_id == access.owner_id)
-            .order_by(ExecutionRun.created_at.desc(), ExecutionRun.id.desc())
-            .limit(100).offset(scanned)
-        )).all()
-        if not batch:
-            break
-        scanned += len(batch)
-        for execution in batch:
-            try:
-                scoped = access.for_trace(execution.trace_json)
-                await scoped.require_trace(execution.trace_json)
-            except WorkflowAccessError:
-                continue
-            visible.append(execution)
-            if len(visible) == offset + limit:
-                break
-    await check_access(access)
-    result = []
-    for execution in visible[offset:offset + limit]:
-        try:
-            await access.for_trace(execution.trace_json).require_trace(execution.trace_json)
-        except WorkflowAccessError:
-            continue
-        result.append(execution)
-    await check_access(access)
-    return result
+    try:
+        return await execution_service(session).visible(access, limit, offset)
+    except WorkflowAccessError as exc:
+        raise HTTPException(status_code=403, detail="Operation not authorized") from exc
 
 
 @identity_router.get("/{execution_id}", response_model=ExecutionRead)
@@ -420,7 +300,7 @@ async def identity_read_execution(execution_id: UUID, access: StrictAccess, sess
 
 
 async def _trace_access(
-    access: IdentityWorkflowAccess, execution: ExecutionRun,
+    access: IdentityWorkflowAccess, execution: Execution,
 ) -> IdentityWorkflowAccess:
     try:
         scoped = access.for_trace(execution.trace_json)

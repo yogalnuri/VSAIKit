@@ -3,6 +3,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_password_hash
 from app.models import AgentConfig, LLMModelConfig, MCPServerConfig, PromptTemplate, User
+from app.services.agent_templates import synchronize_template
+from app.services.agent_versions import snapshot_version
+from app.services.prompt_templates import snapshot_prompt, synchronize_prompt
 
 SEED_LOCK_ID = 7821301004
 DEMO_EMAIL = "demo@tfm-ai.dev"
@@ -65,7 +68,8 @@ async def run_seed(session: AsyncSession) -> None:
     prompts: dict[str, PromptTemplate] = {}
     for slug, system_prompt, user_template in prompt_specs:
         result = await session.execute(
-            select(PromptTemplate).where(PromptTemplate.slug == slug, PromptTemplate.version == 1)
+            select(PromptTemplate).where(PromptTemplate.slug == slug)
+            .order_by(PromptTemplate.version.desc()).limit(1)
         )
         prompt = result.scalar_one_or_none()
         if prompt is None:
@@ -75,8 +79,12 @@ async def run_seed(session: AsyncSession) -> None:
                 system_prompt=system_prompt,
                 user_prompt_template=user_template,
                 is_active=True,
+                is_draft=False,
             )
+            await synchronize_prompt(session, prompt, legacy=True, infer_variables=True)
             session.add(prompt)
+            await session.flush()
+            snapshot_prompt(session, prompt)
         prompts[slug] = prompt
 
     mcp_name = "Filesystem Workspace MCP"
@@ -102,13 +110,15 @@ async def run_seed(session: AsyncSession) -> None:
     for name, role, prompt_slug, requires_approval in agent_specs:
         agent = await session.scalar(select(AgentConfig).where(AgentConfig.name == name))
         if agent is None:
-            session.add(
-                AgentConfig(
-                    name=name,
-                    role=role,
-                    llm_model_id=models["groq"].id,
-                    prompt_id=prompts[prompt_slug].id,
-                    requires_approval=requires_approval,
-                )
+            agent = AgentConfig(
+                name=name,
+                role=role,
+                llm_model_id=models["groq"].id,
+                prompt_id=prompts[prompt_slug].id,
+                requires_approval=requires_approval,
             )
+            await synchronize_template(session, agent)
+            session.add(agent)
+            await session.flush()
+            snapshot_version(session, agent)
     await session.flush()

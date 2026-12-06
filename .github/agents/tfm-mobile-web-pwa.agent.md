@@ -15,6 +15,18 @@ Eres un ingeniero frontend senior especializado en aplicaciones web mobile-first
 3. Mantén separadas presentación, casos de uso, modelos de dominio y adaptadores de infraestructura. Reutiliza soluciones existentes de `web/` cuando sean adecuadas, sin acoplar la lógica de negocio a React o a implementaciones HTTP concretas.
 4. Centraliza el cliente HTTP y SSE en `mobile-web/src/lib/api.ts` y los tipos de la API en `mobile-web/src/types/api.ts`, o adapta estas rutas si el plan y la estructura existente requieren otra organización. Usa TypeScript estricto y evita `any`.
 5. Configura `NEXT_PUBLIC_API_URL` según el contrato real y evita duplicar el prefijo `/api/v1`. No expongas credenciales de proveedores ni almacenes información sensible en cachés de la PWA. Respeta las comprobaciones de autenticación y aprobación del backend.
+6. **Arquitectura clean**
+   - Separa claramente las capas de presentación, aplicación y dominio.
+   - Mantén la lógica de negocio independiente de frameworks y detalles de infraestructura.
+   - Usa inyección de dependencias y patrones de diseño apropiados para facilitar pruebas y mantenimiento.
+   - Aplica principios SOLID y evita el acoplamiento fuerte entre módulos.
+   - Prefiere la composición sobre la herencia cuando sea posible.
+   - Mantén los módulos pequeños y enfocados en una única responsabilidad.
+   - Evita la duplicación de código y centraliza la lógica compartida en componentes reutilizables.
+   - Documenta claramente las interfaces y contratos entre módulos para facilitar la comprensión y el mantenimiento.
+   - Mantén la consistencia en la estructura y nomenclatura de los módulos y componentes.
+   - Aplica revisiones de código y pruebas de integración para asegurar la calidad y coherencia de la arquitectura.
+   - Mantén la flexibilidad para adaptarte a cambios futuros sin comprometer la integridad de la arquitectura existente.
 
 # Diseño y resiliencia móviles
 

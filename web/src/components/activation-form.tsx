@@ -1,5 +1,7 @@
 'use client';
 
+import { useServices } from '@/components/services-context';
+
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 
@@ -8,7 +10,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 
 export function ActivationForm() {
+  const { authentication } = useServices();
   const token = useRef<HTMLInputElement>(null);
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState('');
@@ -32,11 +36,8 @@ export function ActivationForm() {
     }
     setBusy(true);
     try {
-      const response = await fetch('/api/auth/activate', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: token.current?.value ?? '', password }),
-      });
-      const result: unknown = await response.json();
+      const response = await authentication.submit('activate', { token: token.current?.value ?? '', password, email });
+      const result = response.body;
       if (!response.ok) {
         setError(typeof result === 'object' && result !== null && 'error' in result && typeof result.error === 'string'
           ? result.error : 'No se pudo activar la cuenta.');
@@ -62,6 +63,9 @@ export function ActivationForm() {
       <CardContent>
         {activated ? <p role="status">Cuenta activada. <Link href="/login">Inicia sesión</Link>.</p> :
           <form onSubmit={submit} className="space-y-4">
+            <label htmlFor="activation-email" className="text-sm font-medium">Confirma tu correo</label>
+            <Input id="activation-email" type="email" autoComplete="username" required maxLength={255}
+              value={email} onChange={(event) => setEmail(event.target.value)} />
             <label htmlFor="activation-token" className="text-sm font-medium">Código de invitación</label>
             <Input id="activation-token" ref={token} type="password" autoComplete="off" required maxLength={128} />
             <label htmlFor="activation-password" className="text-sm font-medium">Contraseña nueva</label>

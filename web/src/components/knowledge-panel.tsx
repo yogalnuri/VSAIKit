@@ -1,14 +1,18 @@
 'use client';
 
+import { useServices } from '@/components/services-context';
+
 import { useState, type FormEvent } from 'react';
 
 import { Field, Notice } from '@/components/configuration-common';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { api, message, type KnowledgeResult } from '@/lib/configuration-api';
+import { message } from '@/application/configuration';
+import type { KnowledgeResult } from '@/domain/configuration';
 
 export function KnowledgePanel() {
+  const { knowledge } = useServices();
   const [file, setFile] = useState<File | null>(null);
   const [fileKey, setFileKey] = useState(0);
   const [query, setQuery] = useState('');
@@ -22,11 +26,7 @@ export function KnowledgePanel() {
     if (!file) return;
     setBusy(true); setError(''); setSuccess('');
     try {
-      if (!/\.(md|txt)$/i.test(file.name)) throw new Error('Solo se admiten archivos Markdown o TXT.');
-      if (file.size > 2 * 1024 * 1024) throw new Error('El archivo no puede superar 2 MiB.');
-      const body = new FormData();
-      body.append('file', file);
-      const result = await api<{ source_name: string; chunks_created: number }>('/knowledge/ingest', { method: 'POST', body });
+      const result = await knowledge.ingest(file);
       setSuccess(`Documento ${result.source_name} añadido: ${result.chunks_created} fragmentos.`);
       setFile(null); setFileKey((key) => key + 1);
     } catch (error) { setError(message(error)); }
@@ -37,8 +37,7 @@ export function KnowledgePanel() {
     event.preventDefault();
     setBusy(true); setError(''); setSuccess('');
     try {
-      const params = new URLSearchParams({ q: query.trim(), top_k: '5' });
-      setResults(await api<KnowledgeResult[]>(`/knowledge/search?${params}`));
+      setResults(await knowledge.search(query));
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }
   }
@@ -47,7 +46,7 @@ export function KnowledgePanel() {
     if (!window.confirm(`¿Eliminar todos los fragmentos de "${source}"?`)) return;
     setBusy(true); setError(''); setSuccess('');
     try {
-      await api<void>(`/knowledge/${source.split('/').map(encodeURIComponent).join('/')}`, { method: 'DELETE' });
+      await knowledge.remove(source);
       setResults((previous) => previous?.filter((item) => item.source_name !== source) ?? null);
       setSuccess('Documento eliminado.');
     } catch (error) { setError(message(error)); }

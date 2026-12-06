@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
-import { Providers } from '@/presentation/providers';
+import { AppProviders } from '@/composition/providers';
 
 export const metadata: Metadata = {
   title: 'AI Delivery Mobile',
@@ -21,7 +21,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
     <html lang="es">
-      <body><Providers>{children}</Providers></body>
+      <body><AppProviders>{children}</AppProviders></body>
     </html>
   );
 }

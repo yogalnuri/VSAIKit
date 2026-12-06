@@ -6,14 +6,16 @@
  */
 
 import * as vscode from 'vscode';
-import { ExtensionLogger } from '@shared/utils/logger';
+import type { ILogger } from '@shared/types';
 import { IWebViewMessage, IWebViewResponse } from '@shared/types';
 
 export class WebViewProvider {
-  private logger = ExtensionLogger.getInstance();
   private panel?: vscode.WebviewPanel;
 
-  constructor(private readonly extensionUri: vscode.Uri) {}
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly logger: ILogger
+  ) {}
 
   public showPanel(title: string = 'AI Extension'): void {
     if (this.panel) {

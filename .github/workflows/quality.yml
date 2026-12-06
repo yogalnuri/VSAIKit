@@ -25,6 +25,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Check architecture boundaries
+        run: |
+          python scripts/check_architecture.py --self-test
+          node scripts/check-architecture.mjs --self-test
+
       - name: Run ESLint
         run: npm run lint
         continue-on-error: true

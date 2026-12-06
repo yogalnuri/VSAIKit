@@ -1,8 +1,10 @@
 'use client';
 
+import { useServices } from '@/components/services-context';
+
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { PlaygroundOutput } from '@/components/playground-output';
-import { getExecution, postStream, record, text, type WorkflowEvent } from '@/lib/playground-api';
+import { record, text, type WorkflowEvent } from '@/application/playground';
 
 type View = {
   id: string; status: string; events: WorkflowEvent[]; role: string;
@@ -39,6 +41,7 @@ function applyEvent(view: View, event: WorkflowEvent): View {
 }
 
 export function Playground() {
+  const { playground } = useServices();
   const [ticket, setTicket] = useState('');
   const [feedback, setFeedback] = useState('');
   const [view, setView] = useState<View>(empty);
@@ -54,7 +57,7 @@ export function Playground() {
   }, []);
 
   async function restore(executionId: string, signal?: AbortSignal) {
-    const execution = await getExecution(executionId, signal);
+    const execution = await playground.getExecution(executionId, signal);
     if (!mounted.current || signal?.aborted) return;
     const state = record(execution.final_output_json?.workflow_state);
     const events = (Array.isArray(execution.trace_json) ? execution.trace_json : [])
@@ -69,7 +72,7 @@ export function Playground() {
     });
   }
 
-  async function run(path: string, body: unknown, fresh: boolean) {
+  async function run(executionId: string | null, body: unknown, fresh: boolean) {
     if (controller.current) return;
     const abort = new AbortController();
     controller.current = abort;
@@ -78,12 +81,14 @@ export function Playground() {
     if (fresh) { id.current = ''; setLookup(''); setView({ ...empty, status: 'running' }); }
     else setView((previous) => ({ ...previous, status: 'running' }));
     try {
-      await postStream(path, body, abort.signal, (event) => {
+      const onEvent = (event: WorkflowEvent) => {
         if (!mounted.current) return;
         if (event.execution_id) { id.current = event.execution_id; setLookup(event.execution_id); }
         setView((previous) => applyEvent(previous, event));
         if (event.event === 'error') setError(event.message || 'El flujo ha fallado.');
-      });
+      };
+      if (executionId === null) await playground.start(body, abort.signal, onEvent);
+      else await playground.approve(executionId, body, abort.signal, onEvent);
     } catch (reason) {
       if (!mounted.current) return;
       setError(abort.signal.aborted
@@ -119,7 +124,7 @@ export function Playground() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!ticket.trim()) return;
-    void run('/stream', { ticket_text: ticket, workflow_type: 'auto', workspace_context: {} }, true);
+    void run(null, { ticket_text: ticket, workflow_type: 'auto', workspace_context: {} }, true);
   }
 
   return <div className="space-y-6">
@@ -150,7 +155,7 @@ export function Playground() {
       <div className="flex gap-2">
         {[true, false].map((approved) => <button key={String(approved)} type="button" disabled={busy || !view.id}
           className="rounded border px-4 py-2 disabled:opacity-50"
-          onClick={() => void run(`/${encodeURIComponent(view.id)}/approve`, { approved, feedback: feedback || null }, false)}>
+          onClick={() => void run(view.id, { approved, feedback: feedback || null }, false)}>
           {approved ? 'Aprobar' : 'Rechazar'}
         </button>)}
       </div>

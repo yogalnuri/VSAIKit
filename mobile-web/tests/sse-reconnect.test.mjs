@@ -4,7 +4,7 @@ import test from 'node:test';
 import { build } from 'esbuild';
 
 const bundled = await build({
-  entryPoints: [fileURLToPath(new URL('../src/infrastructure/control-plane-api.ts', import.meta.url))],
+  entryPoints: [fileURLToPath(new URL('../src/composition/control-plane.ts', import.meta.url))],
   bundle: true, platform: 'node', format: 'esm', write: false,
   tsconfig: fileURLToPath(new URL('../tsconfig.json', import.meta.url)),
 });

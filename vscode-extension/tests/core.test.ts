@@ -143,12 +143,10 @@ test('identity activation and expired-password renewal use the identity contract
   await changePassword(origin, result.token, 'old-password', 'new-password');
   assert.equal(authorization, 'Bearer synthetic-change-token');
   assert.deepEqual(captured, { current_password: 'old-password', new_password: 'new-password' });
-  await activateAccount(origin, 'synthetic-invitation', 'new-password');
-  assert.equal(authorization, undefined);
-  assert.deepEqual(captured, { token: 'synthetic-invitation', password: 'new-password' });
   await activateAccount(origin, 'synthetic-invitation', 'new-password', 'invited@example.test');
+  assert.equal(authorization, undefined);
   assert.deepEqual(captured, { token: 'synthetic-invitation', password: 'new-password', email: 'invited@example.test' });
-  await assert.rejects(activateAccount(origin, 'invalid', 'new-password'), /HTTP 200/);
+  await assert.rejects(activateAccount(origin, 'invalid', 'new-password', 'invited@example.test'), /HTTP 200/);
 });
 
 test('Genkit invokes Ollama locally and yields a validated proposal', async () => {

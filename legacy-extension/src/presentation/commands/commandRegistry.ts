@@ -6,18 +6,17 @@
  */
 
 import * as vscode from 'vscode';
-import { ExtensionLogger } from '@shared/utils/logger';
+import type { ILogger } from '@shared/types';
 import { COMMANDS } from '@shared/constants';
 import { SidebarProvider } from '../sidebar/sidebarProvider';
 import { WebViewProvider } from '../webview/webviewProvider';
 
 export class CommandRegistry {
-  private logger = ExtensionLogger.getInstance();
-
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly sidebarProvider: SidebarProvider,
-    private readonly webviewProvider: WebViewProvider
+    private readonly webviewProvider: WebViewProvider,
+    private readonly logger: ILogger
   ) {}
 
   public registerCommands(): void {

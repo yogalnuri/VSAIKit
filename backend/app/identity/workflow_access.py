@@ -7,14 +7,15 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.application.workflow_authorization import (
+    WorkflowAuthorization, WorkflowPrincipal, require_knowledge, require_trace,
+)
 from app.domain.authorization import ResourceType, UserRole
+from app.domain.execution_policy import WorkflowAccessError, execution_trace_policy
 from app.identity.api import current_user, require_execution_access
 from app.identity.grants import authorize_resource
+from app.identity.models import IdentityUser
 from app.identity.tokens import decode_token
-
-
-class WorkflowAccessError(Exception):
-    pass
 
 
 class IdentityWorkflowAccess:
@@ -41,60 +42,29 @@ class IdentityWorkflowAccess:
 
     async def require(self, resources: Iterable[tuple[ResourceType, UUID]]) -> UserRole:
         async with self._sessions() as session:
-            try:
-                user = await current_user(session, self._token)
-                await require_execution_access(self._token, user)
-            except HTTPException as exc:
-                raise WorkflowAccessError("Execution credentials are no longer valid") from exc
-            if user.id != self._owner_id:
-                raise WorkflowAccessError("Execution credentials do not match the owner")
-            for kind, resource_id in set(resources):
-                if not await authorize_resource(session, user, kind, resource_id):
-                    raise WorkflowAccessError("Execution resource is not authorized")
-            return UserRole(user.role)
+            user: IdentityUser | None = None
+
+            async def credentials() -> WorkflowPrincipal:
+                nonlocal user
+                try:
+                    user = await current_user(session, self._token)
+                    await require_execution_access(self._token, user)
+                except HTTPException as exc:
+                    raise WorkflowAccessError("Execution credentials are no longer valid") from exc
+                return WorkflowPrincipal(user.id, UserRole(user.role))
+
+            async def authorize(principal: WorkflowPrincipal, kind: ResourceType, item_id: UUID) -> bool:
+                if user is None or principal.id != user.id:
+                    raise WorkflowAccessError("Execution credentials do not match the owner")
+                return await authorize_resource(session, user, kind, item_id)
+
+            return await WorkflowAuthorization(self._owner_id, credentials, authorize).require(resources)
 
     async def require_knowledge(self) -> None:
-        # El corpus no tiene aislamiento por usuario o grupo: denegar por defecto.
-        if await self.require([]) != UserRole.ADMINISTRATOR:
-            raise WorkflowAccessError("Global knowledge access is not authorized")
+        await require_knowledge(self.require)
 
     async def require_trace(self, trace: list[dict[str, Any]]) -> None:
-        scope, resources = execution_trace_policy(trace)
-        if self._knowledge_scope is not None and scope != self._knowledge_scope:
-            raise WorkflowAccessError("Execution knowledge policy changed")
-        role = await self.require(resources)
-        if scope == "global" and role != UserRole.ADMINISTRATOR:
-            raise WorkflowAccessError("Global knowledge access is not authorized")
-
-
-def execution_trace_policy(
-    trace: list[dict[str, Any]],
-) -> tuple[Literal["none", "global"], set[tuple[ResourceType, UUID]]]:
-    # Los historiales anteriores al etiquetado pueden contener datos del corpus global.
-    scope: Literal["none", "global"] = "global"
-    resources: set[tuple[ResourceType, UUID]] = set()
-    if not isinstance(trace, list):
-        raise WorkflowAccessError("Invalid execution trace")
-    if trace and isinstance(trace[0], dict) and trace[0].get("event") == "identity_access_policy":
-        marker = trace[0]
-        if type(marker.get("version")) is not int or marker["version"] != 1 or marker.get(
-            "knowledge"
-        ) not in ("none", "global"):
-            raise WorkflowAccessError("Invalid execution policy")
-        scope = marker["knowledge"]
-    for event in trace:
-        if not isinstance(event, dict):
-            raise WorkflowAccessError("Invalid execution trace")
-        if event.get("event") == "identity_resource_access":
-            try:
-                entries = event["resources"]
-                if not isinstance(entries, list):
-                    raise ValueError("Invalid resources")
-                for entry in entries:
-                    resources.add((ResourceType(entry["type"]), UUID(entry["id"])))
-            except (KeyError, TypeError, ValueError, AttributeError) as exc:
-                raise WorkflowAccessError("Invalid execution resource record") from exc
-    return scope, resources
+        await require_trace(trace, self._knowledge_scope, self.require)
 
 
 identity_bearer = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")

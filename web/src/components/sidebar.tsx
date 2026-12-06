@@ -1,17 +1,20 @@
 'use client';
 
+import { useServices } from '@/components/services-context';
+
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { BookOpen, KeyRound, LogOut, Users, UsersRound } from 'lucide-react';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { sections } from '@/lib/navigation';
+import { sections } from '@/components/navigation';
 
 export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdministrator, canManageGroups }: {
   name: string | null; email: string; canChangePassword: boolean; canViewSkills: boolean;
   isAdministrator: boolean; canManageGroups: boolean;
 }) {
+  const { authentication } = useServices();
   const pathname = usePathname();
   const [error, setError] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
@@ -20,8 +23,7 @@ export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdmin
     setLoggingOut(true);
     setError('');
     try {
-      const response = await fetch('/api/auth/logout', { method: 'POST' });
-      if (!response.ok) throw new Error('Logout failed');
+      await authentication.logout();
       window.location.replace('/login');
     } catch {
       setError('No se pudo cerrar la sesión. Inténtalo de nuevo.');
@@ -42,7 +44,7 @@ export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdmin
         Navegación
       </p>
       <nav aria-label="Navegación principal" className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:overflow-visible">
-        {sections.map(({ path, label, icon: Icon }) => (
+        {sections.filter((item) => item.path !== '/projects' || isAdministrator || canManageGroups).map(({ path, label, icon: Icon }) => (
           <Link
             key={path} href={path} aria-current={pathname === path ? 'page' : undefined}
             className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${

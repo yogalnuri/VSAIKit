@@ -2,32 +2,17 @@
 
 import argparse
 import asyncio
-import uuid
-
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.identity.migration import UserMigrationConflict, copy_legacy_users
+from app.application.cutover import cutover as _cutover
+from app.application.cutover import require_matching_cutover as _require_matching_cutover
+from app.composition import cutover_repository
+from app.identity.migration import UserMigrationConflict as UserMigrationConflict
+from app.identity.migration import copy_legacy_users as copy_legacy_users
 
 
 async def require_matching_cutover(source: AsyncSession, identity: AsyncSession) -> None:
-    if not await source.scalar(text("SELECT to_regclass('identity_cutover_state')")):
-        raise UserMigrationConflict("The application database has not been migrated")
-    if not await identity.scalar(text("SELECT to_regclass('identity_cutover_state')")):
-        raise UserMigrationConflict("The identity database has not been migrated")
-    app_state = (await source.execute(text(
-        "SELECT migration_id, identity_database FROM identity_cutover_state"
-    ))).one_or_none()
-    identity_state = (await identity.execute(text(
-        "SELECT migration_id, source_database FROM identity_cutover_state"
-    ))).one_or_none()
-    if (
-        app_state is None or identity_state is None
-        or app_state.migration_id != identity_state.migration_id
-        or app_state.identity_database != identity.get_bind().engine.url.database
-        or identity_state.source_database != source.get_bind().engine.url.database
-    ):
-        raise UserMigrationConflict("Application and identity migration markers do not match")
+    await _require_matching_cutover(cutover_repository(source, identity))
 
 
 async def cutover(
@@ -38,67 +23,7 @@ async def cutover(
     The identity commit precedes the source commit. If the latter fails, a
     retry verifies the staged users against the still-intact source data.
     """
-    source_db = source.get_bind().engine.url.database
-    identity_db = identity.get_bind().engine.url.database
-    if not source_db or not identity_db or source_db == identity_db:
-        raise UserMigrationConflict("Source and identity databases must be distinct")
-
-    await source.execute(text("LOCK TABLE users, execution_runs IN ACCESS EXCLUSIVE MODE"))
-    if await source.scalar(text("SELECT to_regclass('identity_cutover_state')")):
-        raise UserMigrationConflict("The application database has already been migrated")
-
-    foreign_keys = (await source.execute(text("""
-        SELECT conname, conrelid::regclass::text AS relation,
-               pg_get_constraintdef(oid) AS definition
-        FROM pg_constraint
-        WHERE contype = 'f' AND confrelid = 'users'::regclass
-    """))).all()
-    if len(foreign_keys) != 1 or (
-        foreign_keys[0].relation != "execution_runs"
-        or foreign_keys[0].definition != "FOREIGN KEY (user_id) REFERENCES users(id)"
-    ):
-        raise UserMigrationConflict("Unexpected foreign keys reference legacy users")
-
-    count = await copy_legacy_users(source, identity, administrator_email)
-    await identity.execute(text("""
-        CREATE TABLE IF NOT EXISTS identity_cutover_state (
-            singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-            migration_id uuid NOT NULL,
-            source_database text NOT NULL
-        )
-    """))
-    existing = (await identity.execute(text(
-        "SELECT migration_id, source_database FROM identity_cutover_state"
-    ))).one_or_none()
-    if existing is None:
-        migration_id = uuid.uuid4()
-        await identity.execute(text("""
-            INSERT INTO identity_cutover_state (migration_id, source_database)
-            VALUES (:migration_id, :source_database)
-        """), {"migration_id": migration_id, "source_database": source_db})
-    else:
-        if existing.source_database != source_db:
-            raise UserMigrationConflict("The identity database belongs to another migration")
-        migration_id = existing.migration_id
-    await identity.commit()
-
-    constraint = source.get_bind().dialect.identifier_preparer.quote(foreign_keys[0].conname)
-    await source.execute(text(f"ALTER TABLE execution_runs DROP CONSTRAINT {constraint}"))
-    await source.execute(text("ALTER TABLE users ALTER COLUMN hashed_password DROP NOT NULL"))
-    await source.execute(text("UPDATE users SET hashed_password = NULL, is_active = false"))
-    await source.execute(text("""
-        CREATE TABLE identity_cutover_state (
-            singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-            migration_id uuid NOT NULL,
-            identity_database text NOT NULL
-        )
-    """))
-    await source.execute(text("""
-        INSERT INTO identity_cutover_state (migration_id, identity_database)
-        VALUES (:migration_id, :identity_database)
-    """), {"migration_id": migration_id, "identity_database": identity_db})
-    await source.commit()
-    return count
+    return await _cutover(cutover_repository(source, identity), administrator_email)
 
 
 async def run(administrator_email: str) -> int:

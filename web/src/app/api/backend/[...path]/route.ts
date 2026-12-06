@@ -11,11 +11,23 @@ const limit = 3 * 1024 * 1024;
 
 function allowed(method: string, parts: string[]): boolean {
   const [resource, id, action] = parts;
+  if (resource === 'projects') {
+    if (parts.length === 1) return ['GET', 'POST'].includes(method);
+    if (!uuid.test(id)) return false;
+    if (parts.length === 2) return ['GET', 'PUT', 'DELETE'].includes(method);
+    return parts.length === 5 && action === 'agents' && uuid.test(parts[3]) &&
+      parts[4] === 'effective' && method === 'GET';
+  }
+  if (resource === 'trash') {
+    return (parts.length === 1 && method === 'GET') ||
+      (parts.length === 4 && ['agents', 'prompts', 'skills'].includes(id) &&
+        uuid.test(action) && parts[3] === 'restore' && method === 'POST');
+  }
   if (resource === 'users') {
     if (parts.length === 1) return ['GET', 'POST'].includes(method);
     if (!uuid.test(id)) return false;
     return (parts.length === 2 && ['PATCH', 'DELETE'].includes(method)) ||
-      (parts.length === 3 && action === 'activation' && method === 'POST');
+      (parts.length === 3 && action === 'activation' && ['POST', 'DELETE'].includes(method));
   }
   if (resource === 'groups') {
     if (parts.length === 1) return ['GET', 'POST'].includes(method);
@@ -36,8 +48,19 @@ function allowed(method: string, parts: string[]): boolean {
   }
   if (['models', 'prompts', 'mcp-servers', 'agents'].includes(resource)) {
     if (parts.length === 1) return ['GET', 'POST'].includes(method);
+    if (resource === 'mcp-servers' && id === 'catalog' && parts.length === 3) {
+      return (['page', 'status'].includes(action) && method === 'GET') ||
+        (action === 'refresh' && method === 'POST');
+    }
+    if (resource === 'models' && parts.length === 2) {
+      if (id === 'sync') return method === 'POST';
+      if (id === 'catalogs' || id === 'page') return method === 'GET';
+    }
     if (!uuid.test(id)) return false;
     if (parts.length === 2) return ['GET', 'PATCH', 'DELETE'].includes(method);
+    if (['agents', 'prompts'].includes(resource) && action === 'versions' && method === 'GET') {
+      return parts.length === 3 || (parts.length === 4 && /^[1-9]\d*$/.test(parts[3]));
+    }
     return parts.length === 3 && method === 'POST' && (
       (resource === 'prompts' && action === 'clone') ||
       (resource === 'mcp-servers' && action === 'discover')

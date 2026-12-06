@@ -1,0 +1,16 @@
+services:
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    ports:
+      - "127.0.0.1:${MAILPIT_WEB_PORT:-8025}:8025"
+
+  backend:
+    environment:
+      INVITATION_DELIVERY_MODE: local
+      INVITATION_WEB_URL: "http://127.0.0.1:${WEB_PORT:-3000}"
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM: no-reply@local.invalid
+    depends_on:
+      mailpit:
+        condition: service_started

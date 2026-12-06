@@ -1,0 +1,226 @@
+"""Project assignment use cases, independent of persistence and HTTP."""
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol
+from uuid import UUID
+
+from app.application.mcp_bindings import MCPBindingRepository, normalize_bindings
+from app.domain.authorization import AccessContext, ResourceType, UserRole
+from app.domain.projects import (
+    ProjectAssignmentError, can_access_project, can_manage_projects, merge_mcp_tools, require_project_tools,
+)
+
+Authorize = Callable[[ResourceType, UUID], Awaitable[None]]
+
+
+@dataclass(frozen=True)
+class Resource:
+    id: UUID
+    deleted_at: datetime | None
+    is_draft: bool
+    is_active: bool
+
+
+@dataclass(frozen=True)
+class AgentResource:
+    resource: Resource
+    prompt_id: UUID | None
+    allowed_mcp_ids: list[str]
+    mcp_tools: dict[str, list[str]]
+
+
+@dataclass(frozen=True)
+class SkillResource:
+    resource: Resource
+    mcp_tools: dict[str, list[str]]
+
+
+@dataclass(frozen=True)
+class AgentAssignment:
+    agent_id: UUID
+    prompt_id: UUID | None
+    skill_ids: list[UUID]
+    mcp_tools: dict[str, list[str]]
+    mcp_ids: list[UUID]
+
+
+@dataclass(frozen=True)
+class ProjectAssignments:
+    prompt_ids: list[UUID]
+    skill_ids: list[UUID]
+    mcp_ids: list[UUID]
+    mcp_tools: dict[str, list[str]]
+    agents: list[AgentAssignment]
+
+
+@dataclass(frozen=True)
+class EffectiveAgent:
+    project_id: UUID
+    agent_id: UUID
+    prompt_id: UUID | None
+    skill_ids: list[UUID]
+    mcp_tools: dict[str, list[str]]
+
+
+@dataclass(frozen=True)
+class ProjectWrite:
+    name: str
+    description: str
+    assignments: ProjectAssignments
+
+
+@dataclass(frozen=True)
+class Project:
+    id: UUID
+    owner_id: UUID
+    name: str
+    description: str
+    created_at: datetime
+    updated_at: datetime
+    assignments: ProjectAssignments
+
+
+class ProjectForbidden(Exception):
+    pass
+
+
+class ProjectNotFound(Exception):
+    pass
+
+
+class ProjectAgentNotFound(ProjectNotFound):
+    pass
+
+
+class ProjectConflict(Exception):
+    pass
+
+
+class ProjectRepository(Protocol):
+    async def list_projects(self, owner_id: UUID | None) -> list[Project]: ...
+
+    async def get_project(self, project_id: UUID, *, lock: bool = False) -> Project | None: ...
+
+    async def create_project(self, owner_id: UUID, name: str, description: str) -> UUID: ...
+
+    async def replace_assignments(self, project_id: UUID, data: ProjectWrite) -> None: ...
+
+    async def delete_project(self, project_id: UUID) -> None: ...
+
+    async def commit(self) -> None: ...
+
+
+ProjectResource = Resource | AgentResource | SkillResource
+
+
+class ProjectAssignmentRepository(Protocol):
+    async def resource(self, kind: ResourceType, item_id: UUID) -> ProjectResource | None: ...
+
+    async def standard_skills(self, agent_id: UUID) -> list[Resource]: ...
+
+class ProjectAssignmentService:
+    def __init__(self, repository: ProjectAssignmentRepository, authorize: Authorize, bindings: MCPBindingRepository):
+        self._repository = repository
+        self._authorize = authorize
+        self._bindings = bindings
+
+    async def require_published(self, kind: ResourceType, item_id: UUID) -> ProjectResource:
+        await self._authorize(kind, item_id)
+        item = await self._repository.resource(kind, item_id)
+        details = item.resource if isinstance(item, (AgentResource, SkillResource)) else item
+        if details is None or details.deleted_at is not None or details.is_draft or not details.is_active:
+            raise ProjectAssignmentError("El recurso debe existir, estar publicado y activo para asignarlo al proyecto.")
+        return item
+
+    async def effective_agent(
+        self, project_id: UUID, assignment: AgentAssignment, project_tools: dict[str, list[str]]
+    ) -> EffectiveAgent:
+        agent = await self.require_published(ResourceType.AGENT, assignment.agent_id)
+        if not isinstance(agent, AgentResource):
+            raise ProjectAssignmentError("La asignación no corresponde a un agente.")
+        require_project_tools(assignment.mcp_tools, project_tools)
+        standard_tools = {key: agent.mcp_tools.get(key, []) for key in agent.allowed_mcp_ids}
+        merged_tools = merge_mcp_tools(standard_tools, assignment.mcp_tools)
+        prompt_id = assignment.prompt_id or agent.prompt_id
+        if prompt_id is not None:
+            await self.require_published(ResourceType.PROMPT, prompt_id)
+        standard_skills = [
+            item.id for item in await self._repository.standard_skills(agent.resource.id)
+            if item.deleted_at is None and not item.is_draft
+        ]
+        skill_ids = list(dict.fromkeys([*standard_skills, *assignment.skill_ids]))
+        for skill_id in skill_ids:
+            skill = await self.require_published(ResourceType.SKILL, skill_id)
+            if not isinstance(skill, SkillResource):
+                raise ProjectAssignmentError("La asignación no corresponde a una skill.")
+            for server_id, tools in skill.mcp_tools.items():
+                if server_id not in merged_tools or not set(tools).issubset(merged_tools[server_id]):
+                    raise ProjectAssignmentError("Asigna al agente de este proyecto los MCP y tools requeridos por sus skills.")
+        for server_id in merged_tools:
+            await self._authorize(ResourceType.MCP, UUID(server_id))
+        await normalize_bindings(self._bindings, list(merged_tools), merged_tools)
+        return EffectiveAgent(project_id, agent.resource.id, prompt_id, skill_ids, merged_tools)
+
+    async def validate(self, project_id: UUID, assignments: ProjectAssignments) -> None:
+        for item in assignments.prompt_ids:
+            await self.require_published(ResourceType.PROMPT, item)
+        for item in assignments.skill_ids:
+            await self.require_published(ResourceType.SKILL, item)
+        for item in assignments.mcp_ids:
+            await self._authorize(ResourceType.MCP, item)
+        await normalize_bindings(self._bindings, assignments.mcp_ids, assignments.mcp_tools)
+        for assignment in assignments.agents:
+            await self.effective_agent(project_id, assignment, assignments.mcp_tools)
+
+
+class ProjectService:
+    """Project management and assignment orchestration over a caller-owned transaction."""
+
+    def __init__(self, repository: ProjectRepository, assignments: ProjectAssignmentService):
+        self._repository = repository
+        self._assignments = assignments
+
+    @staticmethod
+    def _require_manager(actor: AccessContext) -> None:
+        if not can_manage_projects(actor.role):
+            raise ProjectForbidden("Solo administradores y gestores pueden gestionar proyectos.")
+
+    async def list(self, actor: AccessContext) -> list[Project]:
+        self._require_manager(actor)
+        return await self._repository.list_projects(None if actor.role == UserRole.ADMINISTRATOR else actor.user_id)
+
+    async def get(self, actor: AccessContext, project_id: UUID, *, lock: bool = False) -> Project:
+        self._require_manager(actor)
+        project = await self._repository.get_project(project_id, lock=lock)
+        if project is None or not can_access_project(actor.role, actor.user_id, project.owner_id):
+            raise ProjectNotFound("Proyecto no encontrado.")
+        return project
+
+    async def create(self, actor: AccessContext, data: ProjectWrite) -> Project:
+        self._require_manager(actor)
+        project_id = await self._repository.create_project(actor.user_id, data.name, data.description)
+        await self._assignments.validate(project_id, data.assignments)
+        await self._repository.replace_assignments(project_id, data)
+        await self._repository.commit()
+        return await self.get(actor, project_id)
+
+    async def update(self, actor: AccessContext, project_id: UUID, data: ProjectWrite) -> Project:
+        await self.get(actor, project_id, lock=True)
+        await self._assignments.validate(project_id, data.assignments)
+        await self._repository.replace_assignments(project_id, data)
+        await self._repository.commit()
+        return await self.get(actor, project_id)
+
+    async def delete(self, actor: AccessContext, project_id: UUID) -> None:
+        await self.get(actor, project_id, lock=True)
+        await self._repository.delete_project(project_id)
+        await self._repository.commit()
+
+    async def effective_agent(self, actor: AccessContext, project_id: UUID, agent_id: UUID) -> EffectiveAgent:
+        project = await self.get(actor, project_id)
+        assignment = next((item for item in project.assignments.agents if item.agent_id == agent_id), None)
+        if assignment is None:
+            raise ProjectAgentNotFound("Agente no asignado a este proyecto.")
+        return await self._assignments.effective_agent(project_id, assignment, project.assignments.mcp_tools)

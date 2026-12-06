@@ -1,4 +1,4 @@
-import { MobileControlPlane, type ControlPlane } from '@/application/control-plane';
+import type { ControlPlane } from '@/application/control-plane';
 import { record, type Agent, type Execution, type KnowledgeResult, type MCPServer, type Model, type WorkflowEvent } from '@/domain/types';
 import { SSEParser } from './sse-parser';
 
@@ -34,7 +34,8 @@ function isMCPServer(value: unknown): value is MCPServer {
 }
 function isModel(value: unknown): value is Model {
   const item = record(value);
-  return !!item && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.provider === 'string';
+  return !!item && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.provider === 'string' &&
+    (item.is_available === undefined || typeof item.is_available === 'boolean');
 }
 function isExecution(value: unknown): value is Execution {
   const item = record(value);
@@ -139,7 +140,7 @@ async function openStream(
 
 async function ensureStillRunning(posting: boolean, executionId: string | null): Promise<void> {
   if (!posting && executionId) {
-    const current = await api.execution(executionId);
+    const current = await httpControlPlane.execution(executionId);
     if (current.status !== 'running') {
       throw new InvalidStreamError('El seguimiento terminó sin confirmación. Consulta el estado de la ejecución.');
     }
@@ -178,7 +179,7 @@ async function stream(
   }
 }
 
-const api: ControlPlane = {
+export const httpControlPlane: ControlPlane = {
   async identify(email) {
     const response = await fetch('/api/auth/identify', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }),
@@ -223,7 +224,7 @@ const api: ControlPlane = {
   async activate(token, password, email) {
     const response = await fetch('/api/auth/activate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token, password, ...(email ? { email } : {}) }),
+      body: JSON.stringify({ token, password, email }),
     });
     const body = record(await response.json());
     if (!response.ok) {
@@ -268,7 +269,7 @@ const api: ControlPlane = {
     return data;
   },
   async listAgents() { return readList(await request('/agents'), isAgent); },
-  async listModels() { return readList(await request('/models'), isModel); },
+  async listModels() { return (await readList(await request('/models'), isModel)).filter((model) => model.is_available !== false); },
   async listMCPServers() {
     const response = await fetch('/api/mcp-options', { cache: 'no-store' });
     if (!response.ok) throw new Error(`No se pudo cargar MCP (HTTP ${response.status}).`);
@@ -290,11 +291,10 @@ const api: ControlPlane = {
     } }, null, 0, onEvent);
   },
   async approve(id, approved, feedback, onEvent) {
-    const current = await api.execution(id);
+    const current = await httpControlPlane.execution(id);
     await stream({ path: `/executions/${encodeURIComponent(id)}/approve`, body: { approved, feedback } },
       id, current.trace_json.length, onEvent);
   },
   async observe(id, after, onEvent) { await stream(null, id, after, onEvent); },
 };
 
-export const mobileControlPlane = new MobileControlPlane(api);

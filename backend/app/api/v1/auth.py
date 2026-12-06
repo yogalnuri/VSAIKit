@@ -5,16 +5,14 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_current_user, get_db
-from app.core.security import create_access_token, verify_password
+from app.application.legacy_auth import InvalidCredentials
+from app.composition import legacy_auth_service
 from app.models import User
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-_DUMMY_HASH = "$2b$12$ASHk1ya3q1jRcbmqjPo0Ge2GN16Oz2KhEFPn5/lrFHUZ7fmAmyvm2"
 
 
 class LoginCredentials(BaseModel):
@@ -44,8 +42,8 @@ class UserResponse(BaseModel):
 
 @router.post("/identify")
 async def identify(payload: IdentifyCredentials, session: Annotated[AsyncSession, Depends(get_db)]):
-    await session.scalar(select(User.id).where(User.email == payload.email.strip()))
-    return JSONResponse({"next": "password"}, headers={"Cache-Control": "no-store"})
+    result = await legacy_auth_service(session).identify(payload.email)
+    return JSONResponse({"next": result}, headers={"Cache-Control": "no-store"})
 
 
 @router.post(
@@ -102,19 +100,16 @@ async def login(
             status_code=422, detail="Invalid login data"
         ) from exc
 
-    user = await session.scalar(select(User).where(User.email == credentials.email))
-    password_valid = await run_in_threadpool(
-        verify_password, credentials.password,
-        user.hashed_password if user and user.hashed_password else _DUMMY_HASH,
-    )
-    if user is None or not user.is_active or not password_valid:
+    try:
+        token = await legacy_auth_service(session).login(credentials.email, credentials.password, credentials.scope)
+    except InvalidCredentials as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from exc
     return TokenResponse(
-        access_token=create_access_token(str(user.id), credentials.scope), scope=credentials.scope
+        access_token=token, scope=credentials.scope
     )
 
 

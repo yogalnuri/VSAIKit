@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/reac
 import { SerwistProvider } from '@serwist/turbopack/react';
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import type { ExecutionOptions, WorkflowEvent } from '@/domain/types';
-import { mobileControlPlane } from '@/infrastructure/control-plane-api';
 import type { MobileControlPlane } from '@/application/control-plane';
 
 type StreamState = {
@@ -18,11 +17,11 @@ type StreamState = {
 };
 
 const StreamContext = createContext<StreamState | null>(null);
-const ControlPlaneContext = createContext<MobileControlPlane>(mobileControlPlane);
+const ControlPlaneContext = createContext<MobileControlPlane | null>(null);
 
 function StreamProvider({ children }: Readonly<{ children: React.ReactNode }>) {
   const query = useQueryClient();
-  const controlPlane = useContext(ControlPlaneContext);
+  const controlPlane = useControlPlane();
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const [executionId, setExecutionId] = useState<string | null>(null);
@@ -94,18 +93,22 @@ function StreamProvider({ children }: Readonly<{ children: React.ReactNode }>) {
   return <StreamContext.Provider value={value}>{children}</StreamContext.Provider>;
 }
 
-export function Providers({ children }: Readonly<{ children: React.ReactNode }>) {
+export function Providers({ children, controlPlane }: Readonly<{ children: React.ReactNode; controlPlane: MobileControlPlane }>) {
   const [client] = useState(() => new QueryClient({
     defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true }, mutations: { retry: false } },
   }));
   return <SerwistProvider swUrl="/serwist/sw.js" options={{ scope: '/' }} cacheOnNavigation={false} reloadOnOnline={false}>
-    <ControlPlaneContext.Provider value={mobileControlPlane}>
+    <ControlPlaneContext.Provider value={controlPlane}>
       <QueryClientProvider client={client}><StreamProvider>{children}</StreamProvider></QueryClientProvider>
     </ControlPlaneContext.Provider>
   </SerwistProvider>;
 }
 
-export function useControlPlane() { return useContext(ControlPlaneContext); }
+export function useControlPlane() {
+  const value = useContext(ControlPlaneContext);
+  if (!value) throw new Error('ControlPlaneProvider no disponible.');
+  return value;
+}
 
 export function useStream() {
   const value = useContext(StreamContext);

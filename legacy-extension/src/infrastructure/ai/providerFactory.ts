@@ -8,7 +8,7 @@
 import { IAIProvider, IExtensionConfig } from '@shared/types';
 import { AI_PROVIDERS } from '@shared/constants';
 import { MockAIProvider } from './baseProvider';
-import { ExtensionLogger } from '@shared/utils/logger';
+import { ExtensionLogger } from '@infrastructure/logger';
 
 export class AIProviderFactory {
   private static instance: AIProviderFactory;

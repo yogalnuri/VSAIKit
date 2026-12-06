@@ -65,9 +65,20 @@ no son adecuados para producción.
 Para comprobar la aplicación:
 
 ```powershell
+npm run check:boundaries
 npm run lint
 npm run build
 npm test
 ```
 
 Las pruebas usan un backend simulado local y requieren una compilación previa.
+
+## Arquitectura
+
+`src/domain` define los modelos y `src/application` los contratos y casos de uso,
+sin dependencias de transporte. Los adaptadores HTTP están en `src/infrastructure`.
+`src/composition/application-provider.tsx` construye los servicios y los proporciona
+mediante el contexto tipado de `src/components/services-context.tsx`; el layout raíz
+instala el proveedor. Las rutas Next.js de `src/app/api` son adaptadores de transporte
+en el servidor. `npm run check:boundaries` comprueba las dependencias entre capas y
+que los componentes no accedan directamente a la red.

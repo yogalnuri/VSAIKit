@@ -20,6 +20,7 @@ def resource_lookup(
 ) -> Callable[[ResourceType, UUID], Awaitable[bool]]:
     async def exists(kind: ResourceType, resource_id: UUID) -> bool:
         async with sessions() as session:
-            return await session.get(RESOURCE_MODELS[kind], resource_id) is not None
+            resource = await session.get(RESOURCE_MODELS[kind], resource_id)
+            return resource is not None and getattr(resource, "deleted_at", None) is None
 
     return exists

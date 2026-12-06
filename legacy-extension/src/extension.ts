@@ -7,7 +7,7 @@
  */
 
 import * as vscode from 'vscode';
-import { ExtensionLogger } from '@shared/utils/logger';
+import { ExtensionLogger } from '@infrastructure/logger';
 import { SidebarProvider } from '@presentation/sidebar/sidebarProvider';
 import { WebViewProvider } from '@presentation/webview/webviewProvider';
 import { CommandRegistry } from '@presentation/commands/commandRegistry';
@@ -22,16 +22,16 @@ export function activate(context: vscode.ExtensionContext): void {
 
   try {
     // Register sidebar provider
-    const sidebarProvider = new SidebarProvider(context.extensionUri);
+    const sidebarProvider = new SidebarProvider(context.extensionUri, logger);
     context.subscriptions.push(
       vscode.window.registerWebviewViewProvider('ai-assistant-view', sidebarProvider)
     );
 
     // Register webview panel provider
-    const webviewProvider = new WebViewProvider(context.extensionUri);
+    const webviewProvider = new WebViewProvider(context.extensionUri, logger);
 
     // Register commands
-    const commandRegistry = new CommandRegistry(context, sidebarProvider, webviewProvider);
+    const commandRegistry = new CommandRegistry(context, sidebarProvider, webviewProvider, logger);
     commandRegistry.registerCommands();
 
     logger.info('AI Extension activated successfully');

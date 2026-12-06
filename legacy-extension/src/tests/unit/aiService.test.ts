@@ -9,7 +9,7 @@ import { AIService } from '@application/services/aiService';
 import { AIProviderFactory } from '@infrastructure/ai/providerFactory';
 import { IAIProvider, IExtensionConfig } from '@shared/types';
 import { AI_PROVIDERS } from '@shared/constants';
-import { ExtensionLogger } from '@shared/utils/logger';
+import { ExtensionLogger } from '@infrastructure/logger';
 
 suite('AI Service Tests', () => {
   let aiService: AIService;

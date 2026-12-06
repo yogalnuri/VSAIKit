@@ -1,5 +1,7 @@
 'use client';
 
+import { useServices } from '@/components/services-context';
+
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 
@@ -7,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export function PasswordForm() {
+  const { authentication } = useServices();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -23,11 +26,8 @@ export function PasswordForm() {
     }
     setBusy(true);
     try {
-      const response = await fetch('/api/auth/password', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ current_password: current, new_password: next }),
-      });
-      const body: unknown = await response.json();
+      const response = await authentication.submit('password', { current_password: current, new_password: next });
+      const body = response.body;
       if (!response.ok) {
         setError(typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string'
           ? body.error : 'No se pudo cambiar la contraseña.');

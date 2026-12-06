@@ -26,10 +26,25 @@ from app.identity.cutover import require_matching_cutover
 from app.identity.resource_lookup import resource_lookup
 from app.identity.session import create_identity_engine
 from app.identity.skills import router as identity_skills_router
+from app.identity.projects import router as identity_projects_router
 from app.services.langfuse_observability import initialize_langfuse, shutdown_langfuse
+from app.services.smtp_invitations import SmtpInvitationDelivery
+from app.identity.trash import router as trash_router
+from app.services.resource_lifecycle import purge_expired
+import asyncio
 
 MIGRATION_LOCK_ID = 7821301003
 logger = logging.getLogger(__name__)
+
+
+async def clean_trash() -> None:
+    while True:
+        try:
+            async with AsyncSessionLocal.begin() as session:
+                await purge_expired(session)
+        except SQLAlchemyError:
+            logger.exception("Trash cleanup failed")
+        await asyncio.sleep(3600)
 
 
 def upgrade_schema(connection: Connection) -> None:
@@ -62,6 +77,7 @@ async def identity_health(
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     identity_engine = None
+    cleanup = None
     try:
         initialize_langfuse()
         if settings.IDENTITY_ENABLED:
@@ -72,6 +88,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.identity_sessions = identity_sessions
             app.state.resource_exists = resource_lookup(AsyncSessionLocal)
             app.state.allow_initial_administrator = settings.IDENTITY_ALLOW_INITIAL_ADMINISTRATOR
+            app.state.invitation_delivery = SmtpInvitationDelivery(settings)
         async with engine.begin() as connection:
             if not settings.IDENTITY_ENABLED:
                 await require_legacy_database(connection)
@@ -83,8 +100,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await enable_pgvector(session)
             if not settings.IDENTITY_ENABLED:
                 await run_seed(session)
+        cleanup = asyncio.create_task(clean_trash())
         yield
     finally:
+        if cleanup is not None:
+            cleanup.cancel()
+            await asyncio.gather(cleanup, return_exceptions=True)
         await shutdown_workers()
         await to_thread(shutdown_langfuse)
         if identity_engine is not None:
@@ -102,9 +123,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 if settings.IDENTITY_ENABLED:
+    app.include_router(trash_router, prefix=settings.API_V1_STR)
     app.include_router(identity_router, prefix=settings.API_V1_STR)
     app.include_router(identity_configuration_router, prefix=settings.API_V1_STR)
     app.include_router(identity_skills_router, prefix=settings.API_V1_STR)
+    app.include_router(identity_projects_router, prefix=settings.API_V1_STR)
     app.include_router(executions.identity_router, prefix=settings.API_V1_STR)
     app.include_router(knowledge.identity_router, prefix=settings.API_V1_STR)
     app.add_api_route(f"{settings.API_V1_STR}/health", identity_health, methods=["GET"], tags=["health"])

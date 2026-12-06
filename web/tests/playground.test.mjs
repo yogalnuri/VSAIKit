@@ -11,8 +11,8 @@ async function loadModule(path) {
   return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 }
 
-const { SSEParser, postStream, getAllExecutions, getExecution, historyMetrics } = await loadModule('../src/lib/playground-api.ts');
-const { isSafeMermaid } = await loadModule('../src/lib/playground-mermaid.ts');
+const { SSEParser, postStream, getAllExecutions, getExecution, historyMetrics } = await loadModule('../src/infrastructure/playground-api.ts');
+const { isSafeMermaid } = await loadModule('../src/components/playground-mermaid.ts');
 
 test('SSE handles split CRLF, UTF-8, comments, multiple data lines and incomplete frames', async () => {
   const received = [];
