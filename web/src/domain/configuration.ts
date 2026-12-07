@@ -63,4 +63,10 @@ export type PromptVersion = Prompt & {
 
 export type KnowledgeResult = {
   id: string; source_name: string; content: string; metadata_json: Record<string, unknown>; score: number;
+  project_id?: string | null; agent_id?: string | null;
+};
+
+export type KnowledgeScope = { project_id?: string; agent_id?: string };
+export type KnowledgeSource = {
+  source_name: string; project_id: string | null; agent_id: string | null; chunks: number; pending: number;
 };

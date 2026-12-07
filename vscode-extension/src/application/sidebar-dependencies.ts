@@ -1,4 +1,5 @@
 import type { AccountSession } from './accounts';
+import type { SsoLogin } from './sso';
 import type { ExecutionProvider, FilePatch, WorkspaceContext } from '../domain/types';
 
 export interface EditorPort {
@@ -10,6 +11,7 @@ export interface EditorPort {
 
 export interface SidebarDependencies {
   accounts: AccountSession;
+  sso: SsoLogin;
   editor: EditorPort;
   logger: { error(message: string): void };
   origin(): string;

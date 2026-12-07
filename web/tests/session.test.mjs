@@ -290,7 +290,7 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
   assert.equal((await fetch(`${origin}/skills`, { headers: { cookie: cookieHeader } })).status, 404);
   const developerSkills = await fetch(`${origin}/skills`, { headers: { cookie: identityCookie } });
   assert.equal(developerSkills.status, 200);
-  assert.doesNotMatch(await developerSkills.text(), /Crear skill/);
+  assert.doesNotMatch(await developerSkills.text(), /Crear nuevo (?:<!-- -->)?skill/);
   const adminLogin = await login(origin, { email: 'admin@example.invalid', password: 'test-password' });
   const adminCookie = adminLogin.headers.getSetCookie().find((item) => item.startsWith('tfm_session=')).split(';')[0];
   const usersPage = await fetch(`${origin}/users`, { headers: { cookie: adminCookie } });
@@ -301,7 +301,7 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
   assert.match(await groupsPage.text(), /Crear grupo/);
   const skillsPage = await fetch(`${origin}/skills`, { headers: { cookie: adminCookie } });
   assert.equal(skillsPage.status, 200);
-  assert.match(await skillsPage.text(), /Crear skill/);
+  assert.match(await skillsPage.text(), /Crear nuevo (?:<!-- -->)?skill/);
   const skill = { name: 'Example', format: 'agent_skill', entrypoint: 'SKILL.md',
     files: { 'SKILL.md': '# Instructions', 'scripts/example.py': 'not executed' }, is_active: true };
   const skillRequest = (cookie, site, method, path, body) => fetch(`${origin}/api/backend${path}`, {
@@ -357,12 +357,16 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
   assert.match(activatedResponse.headers.get('cache-control'), /no-store/);
   assert.equal((await activation(origin)).status, 400);
 
-  const routes = ['agents', 'prompts', 'models', 'mcp', 'knowledge'];
+  const routes = ['agents', 'prompts', 'models', 'mcp'];
   for (const route of routes) {
     const response = await fetch(`${origin}/${route}`, { headers: { cookie: cookieHeader }, redirect: 'manual' });
     assert.equal(response.status, 200, route);
     assert.doesNotMatch(await response.text(), /Disponible en una próxima tarea/);
   }
+  assert.equal((await fetch(`${origin}/knowledge`, { headers: { cookie: identityCookie } })).status, 404);
+  const knowledge = await fetch(`${origin}/knowledge`, { headers: { cookie: adminCookie } });
+  assert.equal(knowledge.status, 200);
+  assert.doesNotMatch(await knowledge.text(), /Disponible en una próxima tarea/);
   const proxied = await fetch(`${origin}/api/backend/models`, {
     headers: { cookie: cookieHeader, authorization: 'Bearer attacker-token' },
   });

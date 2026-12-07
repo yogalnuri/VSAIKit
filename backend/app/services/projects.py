@@ -12,7 +12,7 @@ from app.application.projects import (
 from app.composition import project_assignment_service
 from app.domain.authorization import ResourceType
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
-from app.models import AgentConfig, PromptTemplate, SkillPackage
+from app.models import AgentConfig, LLMModelConfig, PromptTemplate, SkillPackage
 from app.models.project import Project
 from app.schemas.project import ProjectAgentAssignment, ProjectAgentEffective, ProjectRead, ProjectWrite
 
@@ -30,6 +30,7 @@ def project_write_data(value: ProjectWrite) -> ProjectWriteData:
         ProjectAssignments(
             list(value.prompt_ids), list(value.skill_ids), list(value.allowed_mcp_ids),
             dict(value.mcp_tools_json), [assignment_data(item) for item in value.agents],
+            model_ids=list(value.model_ids),
         ),
     )
 
@@ -40,6 +41,7 @@ def project_read_schema(data: ProjectData) -> ProjectRead:
         id=data.id, owner_id=data.owner_id, name=data.name, description=data.description,
         created_at=data.created_at, updated_at=data.updated_at,
         prompt_ids=assignments.prompt_ids, skill_ids=assignments.skill_ids,
+        model_ids=assignments.model_ids,
         allowed_mcp_ids=assignments.mcp_ids, mcp_tools_json=assignments.mcp_tools,
         agents=[
             ProjectAgentAssignment(
@@ -75,9 +77,12 @@ async def save_project_assignments(session: AsyncSession, project: Project, payl
 
 async def require_published(
     session: AsyncSession, kind: ResourceType, item_id: UUID, authorize: Authorize,
-) -> AgentConfig | PromptTemplate | SkillPackage:
+) -> AgentConfig | PromptTemplate | SkillPackage | LLMModelConfig:
     await project_assignment_service(session, authorize).require_published(kind, item_id)
-    model = {ResourceType.AGENT: AgentConfig, ResourceType.PROMPT: PromptTemplate, ResourceType.SKILL: SkillPackage}[kind]
+    model = {
+        ResourceType.AGENT: AgentConfig, ResourceType.PROMPT: PromptTemplate,
+        ResourceType.SKILL: SkillPackage, ResourceType.MODEL: LLMModelConfig,
+    }[kind]
     item = await session.get(model, item_id, populate_existing=True)
     if item is None:
         raise RuntimeError("Published resource disappeared during lookup")

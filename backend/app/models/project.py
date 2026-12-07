@@ -31,6 +31,14 @@ class ProjectSkill(Base):
     skill_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("skill_packages.id", ondelete="RESTRICT"))
 
 
+class ProjectModel(Base):
+    __tablename__ = "project_models"
+    __table_args__ = (UniqueConstraint("project_id", "model_id", name="uq_project_model"),)
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("llm_model_configs.id", ondelete="RESTRICT"))
+
+
 class ProjectMCP(Base):
     __tablename__ = "project_mcps"
     __table_args__ = (UniqueConstraint("project_id", "server_id", name="uq_project_mcp"),)

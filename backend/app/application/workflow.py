@@ -465,7 +465,21 @@ class AgentWorkflow:
         if self.access and getattr(self.access, "require_trace", None) is not None:
             if getattr(self.access, "knowledge_scope", None) is None:
                 raise WorkflowError("Execution knowledge policy is missing")
-        chunks = await self.rag.search_similar(state["ticket_text"]) if use_global else []
+        project_id = getattr(self.access, "project_id", None)
+        if getattr(self.access, "knowledge_scope", None) == "project" and project_id is None:
+            raise WorkflowError("Execution project knowledge scope is missing")
+        if project_id is not None:
+            from app.domain.knowledge import KnowledgeScope
+            project_access = getattr(self.access, "require_project", None)
+            if not callable(project_access):
+                raise WorkflowError("Project knowledge authorization is unavailable")
+            async def authorize_knowledge():
+                await project_access(project_id, agent.id)
+            chunks = await self.rag.search_similar(
+                state["ticket_text"], scope=KnowledgeScope(project_id, agent.id), authorize=authorize_knowledge,
+            )
+        else:
+            chunks = await self.rag.search_similar(state["ticket_text"]) if use_global else []
         state["knowledge_summary"] = json.dumps(chunks, ensure_ascii=False, default=str)
         available, tools = await self._knowledge_tools(agent, state)
         messages = None

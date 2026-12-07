@@ -159,7 +159,7 @@ async def _stream_execution(
 ):
     data = ExecutionInput(
         payload.ticket_text, payload.workflow_type, payload.workspace_context,
-        payload.model_id, payload.mcp_server_ids,
+        payload.model_id, payload.mcp_server_ids, payload.project_id,
     )
     try:
         prepared = await execution_service(session).start(data, user_id, access)

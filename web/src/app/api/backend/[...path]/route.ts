@@ -69,7 +69,8 @@ function allowed(method: string, parts: string[]): boolean {
   if (resource === 'knowledge') {
     if (method === 'DELETE' && parts.length >= 2) return true;
     return parts.length === 2 && (
-      (id === 'ingest' && method === 'POST') || (id === 'search' && method === 'GET')
+      (['ingest', 'reindex', 'assign'].includes(id) && method === 'POST') ||
+      (['search', 'sources'].includes(id) && method === 'GET')
     );
   }
   return false;

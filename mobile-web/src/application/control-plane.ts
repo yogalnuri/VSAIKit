@@ -1,4 +1,4 @@
-import type { Agent, Execution, ExecutionOptions, KnowledgeResult, MCPServer, Model, WorkflowEvent } from '@/domain/types';
+import type { Agent, Execution, ExecutionOptions, KnowledgeResult, MCPServer, Model, SsoProvider, WorkflowEvent } from '@/domain/types';
 
 export type LoginStep = 'password' | 'activation' | 'initial_administrator';
 
@@ -8,6 +8,7 @@ export interface ControlPlane {
   login(email: string, password: string): Promise<'authenticated' | 'password_change_required'>;
   changePassword(currentPassword: string, newPassword: string): Promise<void>;
   activate(token: string, password: string, email: string): Promise<void>;
+  ssoProviders(): Promise<SsoProvider[]>;
   canChangePassword(): Promise<boolean>;
   logout(): Promise<void>;
   session(): Promise<boolean>;
@@ -47,6 +48,7 @@ export class MobileControlPlane {
     if (!token || !password || !email.trim()) throw new Error('Introduce correo, código y contraseña.');
     return this.api.activate(token, password, email.trim());
   }
+  ssoProviders() { return this.api.ssoProviders(); }
   canChangePassword() { return this.api.canChangePassword(); }
   logout() { return this.api.logout(); }
   session() { return this.api.session(); }

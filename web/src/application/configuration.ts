@@ -1,4 +1,4 @@
-import type { Agent, KnowledgeResult, MCPRegistryServer, MCPServer, MCPTool, Model, Prompt } from '@/domain/configuration';
+import type { Agent, KnowledgeResult, KnowledgeScope, KnowledgeSource, MCPRegistryServer, MCPServer, MCPTool, Model, Prompt } from '@/domain/configuration';
 import type { Resource } from '@/domain/resources';
 import type { Project } from '@/domain/projects';
 
@@ -10,7 +10,8 @@ export type Query =
   | { kind: 'model-page'; page: number; pageSize: number; source: Source | 'manual'; query: string }
   | { kind: 'model-catalogs' }
   | { kind: 'mcp-page'; page: number; pageSize: number; group: 'local' | 'remote' | 'unconfigured'; query: string }
-  | { kind: 'mcp-status' };
+  | { kind: 'mcp-status' }
+  | { kind: 'knowledge-sources'; scope: KnowledgeScope };
 export type Skill = Resource & { name: string; title: string; is_active: boolean };
 export type ModelPage = { items: Model[]; total: number; page: number; page_size: number; source: Source | 'manual'; query: string };
 export type ModelCatalog = { source: Source; synced_at: string | null; last_error: string | null };
@@ -20,14 +21,18 @@ type Lists = { agents: (Agent & Resource)[]; prompts: (Prompt & Resource)[]; ski
   models: Model[]; 'mcp-servers': MCPServer[]; projects: Project[]; groups: Group[]; users: Account[] };
 export type QueryResult<Q extends Query> = Q extends { kind: 'list'; resource: infer R extends keyof Lists } ? Lists[R] :
   Q extends { kind: 'model-page' } ? ModelPage : Q extends { kind: 'model-catalogs' } ? ModelCatalog[] :
-  Q extends { kind: 'mcp-page' } ? MCPPage : Q extends { kind: 'mcp-status' } ? MCPStatus : never;
+  Q extends { kind: 'mcp-page' } ? MCPPage : Q extends { kind: 'mcp-status' } ? MCPStatus :
+  Q extends { kind: 'knowledge-sources' } ? KnowledgeSource[] : never;
 export type Trash = { id: string; kind: ResourceKind; name: string; expires_at: string };
 export type ModelChanges = Pick<Model, 'name' | 'provider' | 'model_identifier' | 'temperature' | 'max_tokens' | 'is_default'>;
 export type MCPChanges = Pick<MCPServer, 'name' | 'transport_type' | 'command_or_url' | 'args_json' | 'env_vars_json' | 'enabled_tools_json' | 'is_active'> & {
   description: string; deployment_type: 'local' | 'remote'; registry_id: string | null; headers_json: Record<string, string>;
 };
 export type Role = 'administrator' | 'manager' | 'developer';
-export type Account = { id: string; email: string; full_name: string | null; role: Role; is_active: boolean };
+export type Account = {
+  id: string; email: string; full_name: string | null; role: Role; is_active: boolean; session_minutes: number | null;
+  external_providers: { id: string; name: string }[];
+};
 export type Group = { id: string; name: string; description: string | null; can_manage: boolean };
 export type GroupUser = { id: string; email: string; role: Role; is_active: boolean };
 export type Member = GroupUser & { is_manager: boolean };
@@ -52,13 +57,22 @@ export interface ConfigurationPort {
   saveMCP(id: string | undefined, changes: MCPChanges): Promise<void>;
   discoverMCP(id: string): Promise<MCPTool[]>;
   removeMCP(id: string): Promise<void>;
-  ingest(file: File): Promise<{ source_name: string; chunks_created: number }>;
-  searchKnowledge(query: string): Promise<KnowledgeResult[]>;
-  removeKnowledge(source: string): Promise<void>;
+  ingest(file: File, scope?: KnowledgeScope): Promise<{ source_name: string; chunks_created: number }>;
+  searchKnowledge(query: string, scope?: KnowledgeScope): Promise<KnowledgeResult[]>;
+  removeKnowledge(source: string, scope?: KnowledgeScope): Promise<void>;
+  reindexKnowledge(source: string, scope: KnowledgeScope): Promise<{ source_name: string; chunks_created: number }>;
+  assignKnowledge(source: string, scope: KnowledgeScope): Promise<{ source_name: string; chunks_created: number }>;
   removeResource(kind: ResourceKind, id: string): Promise<void>;
   trash(): Promise<Trash[]>;
   restore(kind: ResourceKind, id: string): Promise<void>;
 }
 export function message(error: unknown): string {
   return error instanceof Error ? error.message : 'La operación ha fallado.';
+}
+
+export function filterResourcesByName<T extends Pick<Resource, 'name' | 'slug'>>(
+  resources: readonly T[], query: string,
+): T[] {
+  const name = query.trim().toLowerCase();
+  return resources.filter((item) => (item.name ?? item.slug ?? '').toLowerCase().includes(name));
 }

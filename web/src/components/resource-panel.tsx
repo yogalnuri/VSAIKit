@@ -9,7 +9,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { message, type Trash } from '@/application/configuration';
+import { filterResourcesByName, message, type Trash } from '@/application/configuration';
 import { AgentTemplateFields } from '@/components/agent-template-fields';
 import { emptyAgentSections, type AgentSections } from '@/domain/agent-template';
 import { ResourceVersionHistory } from '@/components/resource-version-history';
@@ -69,6 +69,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
   const models = useResource(kind === 'agents' ? { kind: 'list', resource: 'models' } : null);
   const prompts = useResource(kind === 'agents' ? { kind: 'list', resource: 'prompts' } : null);
   const servers = useResource(kind !== 'prompts' ? { kind: 'list', resource: 'mcp-servers' } : null);
+  const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<Resource>();
   const [form, setForm] = useState<Form>(() => formFor(kind));
   const [open, setOpen] = useState(false);
@@ -76,6 +77,9 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
   const [error, setError] = useState('');
   const [trash, setTrash] = useState<Trash[] | null>(null);
   const [history, setHistory] = useState<Resource>();
+  const canSearch = kind !== 'skills';
+  const visibleResources = resources.data && (canSearch
+    ? filterResourcesByName<Resource>(resources.data, query) : resources.data);
   const canEdit = role === 'administrator' ||
     (role === 'manager' && Boolean(editing) && editing?.can_modify !== false);
   function edit(item?: Resource) {
@@ -157,9 +161,13 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
         <Button disabled={busy} onClick={() => edit()}>Crear nuevo {labels[kind]}</Button>
       </>}
     </div>
+    {canSearch && <Field label={`Buscar ${kind === 'agents' ? 'agentes' : 'prompts'} por nombre`}>
+      <Input type="search" maxLength={200} value={query}
+        onChange={(event) => setQuery(event.target.value)} />
+    </Field>}
     <Notice error={resources.error || (!open ? error : '')} />
-    {!resources.data ? <p>Cargando...</p> : <div className="grid gap-4 xl:grid-cols-2">
-      {resources.data.map((item) => <Card key={item.id}><CardContent className="space-y-3">
+    {!visibleResources ? <p>Cargando...</p> : <div className="grid gap-4 xl:grid-cols-2">
+      {visibleResources.map((item) => <Card key={item.id}><CardContent className="space-y-3">
         <h2 className="text-lg font-semibold">{(kind === 'skills' ? item.title || item.name : item.name) ?? item.slug}{item.version ? ` · v${item.version}` : ''}</h2>
         {kind === 'skills' && item.title && <p className="text-xs text-slate-500">{item.name}</p>}
         <p className="text-sm text-slate-500">{item.description || item.role || item.format}</p>
@@ -172,7 +180,9 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
           {kind !== 'skills' && <Button variant="outline" disabled={busy} onClick={() => { setError(''); setHistory(item); }}>Versiones</Button>}
         </div>
       </CardContent></Card>)}
-      {resources.data.length === 0 && <p>No hay recursos.</p>}
+      {visibleResources.length === 0 && <p role="status">{canSearch && query.trim()
+        ? `No hay ${kind === 'agents' ? 'agentes' : 'prompts'} que coincidan con la búsqueda.`
+        : 'No hay recursos.'}</p>}
     </div>}
     <Dialog open={open} onOpenChange={(value) => { if (!busy) setOpen(value); }}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">

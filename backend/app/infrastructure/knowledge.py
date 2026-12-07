@@ -5,13 +5,15 @@ import logging
 import math
 from collections.abc import Callable
 from threading import Lock
+from uuid import UUID
 
 from fastembed import TextEmbedding
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.application.knowledge import KnowledgeMatch
+from app.application.knowledge import KnowledgeMatch, KnowledgeSource
 from app.domain.errors import EmbeddingError
+from app.domain.knowledge import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, KnowledgeScope
 from app.models import KnowledgeChunk
 
 logger = logging.getLogger(__name__)
@@ -24,11 +26,11 @@ def embed_texts(texts: list[str], *, query: bool = False) -> list[list[float]]:
     try:
         with _embedding_lock:
             if _embedding_model is None:
-                _embedding_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
+                _embedding_model = TextEmbedding(model_name=EMBEDDING_MODEL)
             vectors = _embedding_model.query_embed(texts) if query else _embedding_model.embed(texts)
             result = [vector.tolist() for vector in vectors]
         if len(result) != len(texts) or any(
-            len(vector) != 384
+            len(vector) != EMBEDDING_DIMENSIONS
             or not all(math.isfinite(value) for value in vector)
             or not any(vector)
             for vector in result
@@ -52,8 +54,18 @@ class SqlAlchemyKnowledgeRepository:
     def __init__(self, session: AsyncSession):
         self._session = session
 
+    @staticmethod
+    def _scope(scope: KnowledgeScope, *, shared: bool = False):
+        project = KnowledgeChunk.project_id.is_(None) if scope.project_id is None else KnowledgeChunk.project_id == scope.project_id
+        agent = KnowledgeChunk.agent_id.is_(None) if scope.agent_id is None else KnowledgeChunk.agent_id == scope.agent_id
+        if shared:
+            if scope.agent_id is None:
+                return (project,)
+            agent = or_(agent, KnowledgeChunk.agent_id.is_(None))
+        return project, agent
+
     async def add_chunks(
-        self, source_name: str, chunks: list[str], vectors: list[list[float]]
+        self, source_name: str, chunks: list[str], vectors: list[list[float]], scope: KnowledgeScope
     ) -> None:
         self._session.add_all([
             KnowledgeChunk(
@@ -61,15 +73,17 @@ class SqlAlchemyKnowledgeRepository:
                 content=chunk,
                 metadata_json={"chunk_index": index},
                 embedding=vector,
+                project_id=scope.project_id, agent_id=scope.agent_id, embedding_model=EMBEDDING_MODEL,
             )
             for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))
         ])
 
-    async def search(self, vector: list[float], limit: int) -> list[KnowledgeMatch]:
+    async def search(self, vector: list[float], limit: int, scope: KnowledgeScope) -> list[KnowledgeMatch]:
         distance = KnowledgeChunk.embedding.cosine_distance(vector)
         result = await self._session.execute(
             select(KnowledgeChunk, distance.label("distance"))
-            .where(KnowledgeChunk.embedding.is_not(None))
+            .where(*self._scope(scope, shared=True), KnowledgeChunk.embedding.is_not(None),
+                   KnowledgeChunk.embedding_model == EMBEDDING_MODEL)
             .order_by(distance, KnowledgeChunk.id)
             .limit(limit)
         )
@@ -80,17 +94,51 @@ class SqlAlchemyKnowledgeRepository:
                 "content": chunk.content,
                 "metadata_json": chunk.metadata_json,
                 "score": 1.0 - float(distance_value),
+                "project_id": chunk.project_id, "agent_id": chunk.agent_id,
             }
             for chunk, distance_value in result
         ]
 
-    async def delete_source(self, source_name: str) -> int:
+    async def delete_source(self, source_name: str, scope: KnowledgeScope) -> int:
         result = await self._session.execute(
             delete(KnowledgeChunk)
-            .where(KnowledgeChunk.source_name == source_name)
+            .where(KnowledgeChunk.source_name == source_name, *self._scope(scope))
             .returning(KnowledgeChunk.id)
         )
         return len(result.all())
+
+    async def sources(self, scope: KnowledgeScope) -> list[KnowledgeSource]:
+        rows = (await self._session.execute(
+            select(KnowledgeChunk.source_name, KnowledgeChunk.project_id, KnowledgeChunk.agent_id,
+                   func.count().label("chunks"), func.count().filter(
+                       or_(KnowledgeChunk.embedding_model != EMBEDDING_MODEL, KnowledgeChunk.embedding.is_(None))
+                   ).label("pending"))
+            .where(*self._scope(scope, shared=True))
+            .group_by(KnowledgeChunk.source_name, KnowledgeChunk.project_id, KnowledgeChunk.agent_id)
+            .order_by(KnowledgeChunk.source_name, KnowledgeChunk.agent_id)
+        )).all()
+        return [{"source_name": row.source_name, "project_id": row.project_id, "agent_id": row.agent_id,
+                 "chunks": row.chunks, "pending": row.pending} for row in rows]
+
+    async def pending_chunks(self, source_name: str, scope: KnowledgeScope) -> list[tuple[UUID, str]]:
+        rows = (await self._session.execute(
+            select(KnowledgeChunk.id, KnowledgeChunk.content)
+            .where(KnowledgeChunk.source_name == source_name, *self._scope(scope),
+                   or_(KnowledgeChunk.embedding_model != EMBEDDING_MODEL, KnowledgeChunk.embedding.is_(None)))
+            .order_by(KnowledgeChunk.id).with_for_update()
+        )).all()
+        return [(row.id, row.content) for row in rows]
+
+    async def replace_vectors(self, ids: list[UUID], vectors: list[list[float]]) -> None:
+        for item_id, vector in zip(ids, vectors, strict=True):
+            await self._session.execute(update(KnowledgeChunk).where(KnowledgeChunk.id == item_id)
+                                        .values(embedding=vector, embedding_model=EMBEDDING_MODEL))
+
+    async def assign_source(self, source_name: str, scope: KnowledgeScope) -> int:
+        rows = await self._session.execute(update(KnowledgeChunk)
+            .where(KnowledgeChunk.source_name == source_name, *self._scope(KnowledgeScope()))
+            .values(project_id=scope.project_id, agent_id=scope.agent_id).returning(KnowledgeChunk.id))
+        return len(rows.all())
 
     async def commit(self) -> None:
         await self._session.commit()

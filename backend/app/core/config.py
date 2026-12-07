@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=1440, gt=0)
     IDENTITY_ENABLED: bool = False
     IDENTITY_ALLOW_INITIAL_ADMINISTRATOR: bool = False
+    SSO_PROVIDERS_JSON: SecretStr = SecretStr("[]")
+    SSO_REDIRECT_URI: str = ""
     INVITATION_DELIVERY_MODE: Literal["smtp", "local"] = "smtp"
     INVITATION_WEB_URL: str = ""
     SMTP_HOST: str = ""

@@ -95,7 +95,7 @@ export function LoginForm({ showDemo }: { showDemo: boolean }) {
   }
 
   return (
-    <Card className="border-slate-200 shadow-xl">
+    <Card className="border-slate-200 bg-white text-slate-900 shadow-xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
       <CardHeader>
         <CardTitle className="text-xl">{step === 'password_change' ? 'Actualizar contraseña' :
           step === 'activation' || step === 'initial_administrator' ? 'Establecer contraseña' : 'Iniciar sesión'}</CardTitle>

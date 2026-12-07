@@ -9,6 +9,7 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { sections } from '@/components/navigation';
+import { ThemeSelector } from '@/components/theme-selector';
 
 export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdministrator, canManageGroups }: {
   name: string | null; email: string; canChangePassword: boolean; canViewSkills: boolean;
@@ -32,7 +33,7 @@ export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdmin
   }
 
   return (
-    <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:min-h-screen lg:w-64 lg:border-r lg:border-b-0">
+    <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:min-h-screen lg:w-64 lg:border-r lg:border-b-0 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center gap-3 px-5 py-5">
         <div className="flex size-10 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white">AI</div>
         <div>
@@ -44,7 +45,7 @@ export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdmin
         Navegación
       </p>
       <nav aria-label="Navegación principal" className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:overflow-visible">
-        {sections.filter((item) => item.path !== '/projects' || isAdministrator || canManageGroups).map(({ path, label, icon: Icon }) => (
+        {sections.filter((item) => !['/projects', '/knowledge'].includes(item.path) || isAdministrator || canManageGroups).map(({ path, label, icon: Icon }) => (
           <Link
             key={path} href={path} aria-current={pathname === path ? 'page' : undefined}
             className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
@@ -77,12 +78,13 @@ export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdmin
         <p className="truncate text-sm font-medium text-slate-900">{name || email}</p>
         {name && <p className="truncate text-xs text-slate-500">{email}</p>}
         {canChangePassword && <Link href="/account" className="mt-2 flex items-center gap-2 text-sm text-slate-600">
-          <KeyRound className="size-4" aria-hidden="true" /> Cambiar contraseña
+          <KeyRound className="size-4" aria-hidden="true" /> Mi cuenta
         </Link>}
         <Button type="button" variant="ghost" className="mt-2 -ml-2 text-slate-600" onClick={logout} disabled={loggingOut}>
           <LogOut /> {loggingOut ? 'Cerrando...' : 'Cerrar sesión'}
         </Button>
         {error && <p role="alert" className="mt-1 text-xs text-red-700">{error}</p>}
+        <div className="mt-3"><ThemeSelector /></div>
       </div>
     </aside>
   );

@@ -113,6 +113,75 @@ recrear el backend. La identificación revela si una cuenta espera
 activación; se requieren controles de acceso y limitación de intentos antes de
 exponer el servicio. Este sistema no está preparado para producción.
 
+### Inicio de sesión único (OIDC)
+
+Con `IDENTITY_ENABLED=true`, el panel puede utilizar Google, Microsoft Entra ID
+y otros proveedores OpenID Connect. Se puede usar SSO en dos momentos:
+
+- **Activación:** en la pantalla de activación de una invitación, el botón del
+  proveedor activa la cuenta y crea el vínculo. El correo verificado del
+  proveedor debe coincidir con el de la invitación.
+- **Inicio de sesión:** si la identidad del proveedor aún no está vinculada, se
+  busca una cuenta activa con el mismo correo verificado y se vincula
+  automáticamente. Sin correo verificado, el acceso se rechaza.
+
+La vinculación se guarda por `issuer` y `sub`. No hay registro abierto: solo se
+accede a cuentas ya invitadas, y no se asignan roles automáticamente.
+Desvincular revoca las sesiones locales. Cerrar sesión en el panel no cierra la
+sesión del proveedor.
+
+Si un proveedor no envía la claim `email_verified`, el vínculo automático por
+correo solo funciona con `"trust_email_claim":true` en su configuración. Esta
+opción confía en que el proveedor verifica el correo; actívala solo si lo
+compruebas para ese proveedor.
+
+Registra una aplicación web confidencial en cada proveedor y configura
+exactamente la misma URI de retorno en el proveedor y en `SSO_REDIRECT_URI`.
+Ejemplo para desarrollo local: `http://localhost:3000/api/auth/sso/callback`.
+En despliegues remotos usa HTTPS. En `.env`, configura el JSON en una sola
+línea, sustituyendo los valores de ejemplo por los datos privados reales:
+
+```dotenv
+SSO_REDIRECT_URI="http://localhost:3000/api/auth/sso/callback"
+SSO_PROVIDERS_JSON='[{"id":"google","name":"Google","issuer":"https://accounts.google.com","client_id":"GOOGLE_CLIENT_ID","client_secret":"GOOGLE_CLIENT_SECRET"},{"id":"microsoft","name":"Microsoft","issuer":"https://login.microsoftonline.com/TENANT_ID/v2.0","client_id":"MICROSOFT_CLIENT_ID","client_secret":"MICROSOFT_CLIENT_SECRET","pkce_s256_supported":true}]'
+```
+
+En Microsoft sustituye `TENANT_ID` por el UUID del directorio. Para cuentas
+Microsoft personales utiliza el directorio de consumidores
+`9188040d-6c67-4c5b-b112-36a304b66dad`; para permitir tanto cuentas
+personales como de una organización, configura dos proveedores con ID y
+emisores distintos y un registro de aplicación que admita esos tipos de cuenta.
+No se admiten emisores multiinquilino genéricos `common` u `organizations`.
+Microsoft admite PKCE S256 aunque no lo anuncia en sus metadatos: la opción
+`pkce_s256_supported` confirma esa capacidad. Úsala con otro proveedor solo
+tras comprobar que exige y verifica PKCE S256. Por defecto se usa autenticación
+`client_secret_basic`; si el proveedor requiere `client_secret_post`, añade
+`"token_auth_method":"client_secret_post"` a su configuración.
+
+El inicio de sesión SSO también funciona en la PWA móvil y en la extensión de
+VS Code. Ambas usan PKCE S256 y el flujo nativo del backend. La PWA móvil
+necesita un origen de bucle local con puerto explícito (por ejemplo
+`http://localhost:3001`), y la extensión usa un listener temporal en
+`127.0.0.1`. Los orígenes móviles no locales no están admitidos todavía.
+
+La integración exige OIDC con ID tokens firmados RS256, discovery y PKCE S256;
+OAuth 2.0 por sí solo no autentica al usuario. Las sesiones SSO no caducan por
+la antigüedad de la contraseña local, pero la cuenta local debe estar activa y
+activada. No se guardan tokens del proveedor. Conserva los secretos fuera del
+repositorio y protege la configuración. Las aplicaciones y credenciales deben
+ser facilitadas por el administrador; no vienen incluidas.
+
+Para una instalación de identidad existente, realiza una copia de seguridad
+restaurable de su base y aplica la migración de identidad antes de usar SSO:
+
+```powershell
+docker compose exec backend alembic -c identity-alembic.ini upgrade head
+docker compose up -d --build --no-deps backend web
+```
+
+La migración de identidad no se ejecuta automáticamente al arrancar. La
+desinstalación de la migración se bloquea mientras existan vinculaciones.
+
 ### Invitaciones por correo
 
 Para desarrollo local puedes capturar las invitaciones en Mailpit sin enviarlas
@@ -299,6 +368,13 @@ genera el archivo principal del paquete desde sus campos estructurados. La plant
 del agente complementa las instrucciones de sistema del prompt seleccionado;
 el backend compone las instrucciones SYSTEM y USER del prompt desde sus campos
 estructurados.
+
+En **Agentes** y **Prompts**, el campo **Buscar por nombre** filtra las tarjetas
+con coincidencias parciales, sin distinguir mayúsculas y minúsculas. Al vaciarlo
+se recupera el listado completo; si no hay coincidencias se muestra un aviso.
+La regla de búsqueda está en la capa de aplicación y opera sobre los recursos
+ya cargados y autorizados, sin nuevas llamadas HTTP ni cambios en permisos,
+versiones o selectores de recursos asociados.
 
 En **Agentes**, los metadatos son nombre, descripción, modelo preferido y
 tools. La modal tiene cinco apartados con textos independientes:
@@ -527,8 +603,16 @@ gestionan sus propios proyectos; los administradores pueden gestionar todos.
 El propietario se establece desde la sesión autenticada, no desde el formulario.
 Los gestores solo pueden asignar recursos a los que ya tienen acceso.
 
-Cada proyecto tiene nombre, descripción, agentes, prompts, skills y servidores
-MCP con tools seleccionadas. Cada agente del proyecto puede tener un prompt
+Cada proyecto tiene nombre, descripción y listas independientes de agentes,
+prompts, skills, servidores MCP con tools seleccionadas y modelos IA.
+El registro de la API almacena y devuelve `agents`, `prompt_ids`, `skill_ids`,
+`allowed_mcp_ids` y `model_ids` como listas; todas permiten selección múltiple.
+En Proyectos se añaden recursos mediante combos y se muestran los seleccionados
+con un botón **Quitar**. Las herramientas MCP mantienen su selección explícita.
+Los modelos se eligen del catálogo almacenado, deben estar disponibles y
+autorizados para el usuario. La lista del proyecto no cambia el modelo preferido
+de los agentes ni ejecuta o refresca proveedores.
+Cada agente del proyecto puede tener un prompt
 específico y skills y MCP/tools adicionales aunque el agente estándar no los tenga.
 Un prompt específico debe pertenecer al proyecto; sin override se hereda el
 prompt estándar. Las skills y MCP adicionales también deben pertenecer al
@@ -559,7 +643,11 @@ y restricciones de pertenencia. La identidad sigue en su base de datos independi
 `owner_id` es el UUID de identidad, sin una FK a los usuarios legacy. Los recursos
 en papelera se conservan durante los 15 días existentes; al purgarlos se retiran
 sus referencias en proyectos. Un MCP referenciado por un proyecto no puede
-eliminarse definitivamente hasta retirar sus asignaciones.
+eliminarse definitivamente hasta retirar sus asignaciones. La migración
+`r52_project_models` añade las relaciones de modelos IA con claves foráneas y
+sin duplicados. Los proyectos existentes empiezan con una lista vacía de modelos;
+sus demás asignaciones se conservan. Un modelo referenciado por un proyecto no
+puede eliminarse definitivamente hasta retirarlo de su lista.
 
 Esta sección gestiona configuración: los clientes de ejecución existentes
 siguen usando su workflow estándar; no seleccionan automáticamente un proyecto.
@@ -643,16 +731,40 @@ The authenticated `POST /api/v1/knowledge/ingest` accepts JSON
 data with a UTF-8 `file` ending in `.md` or `.txt` (maximum 2 MiB).
 Text is split into 800-character chunks with 100-character overlap. Repeated
 uploads append chunks; `DELETE /api/v1/knowledge/{source_name}` removes all
-chunks for that source. Search with `GET /api/v1/knowledge/search?q=...&top_k=5`;
+chunks for that source **within the specified scope**. Search with `GET /api/v1/knowledge/search?q=...&top_k=5`;
 results include the cosine similarity `score` (higher is more similar).
-All knowledge is shared between authenticated users.
+In identity mode, add `project_id=<UUID>` to ingest, search, source listing,
+reindex and deletion requests. Administrators can access all projects; managers
+can access only their own. Developers cannot manage or query project knowledge.
+Without a project, only administrators can access the retained global corpus.
+An optional `agent_id=<UUID>` must identify a published, authorized agent assigned
+to that project. Uploads bind the document to that agent; agent searches include
+its documents and project-wide documents, never other agents' private documents,
+other projects or the global corpus. Deletion/reindex use the exact document
+scope, so identical filenames in another project or agent are not affected.
 
-FastEmbed loads `BAAI/bge-small-en-v1.5` on the first ingestion or search.
+FastEmbed loads `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`
+(384 dimensions, including Spanish) on the first ingestion or search.
 The first request requires network access to download the model and can take
 longer; embeddings subsequently run locally on CPU without an embedding API key.
 If the model cannot be loaded, the API reports an error instead of storing
 incomplete chunks. Mount a persistent FastEmbed cache if model downloads should
 survive container recreation.
+
+Migration `s63_project_knowledge` preserves existing content and vectors as
+global legacy documents, labelled with their original embedding model. Searches
+exclude incompatible vectors. `GET /api/v1/knowledge/sources` lists document
+scopes, chunk counts and pending reindex counts; `POST /api/v1/knowledge/reindex`
+with `source_name` and scope query parameters regenerates pending vectors in
+batches, committing only when all batches succeed. Administrators can move a
+global document with `POST /api/v1/knowledge/assign` and JSON
+`{"source_name":"old.md","project_id":"<UUID>","agent_id":null}`.
+Existing project assignments are not modified. The Knowledge web panel provides
+project/agent selectors, source management, legacy-document assignment and
+explicit multilingual reindexing.
+Downgrade refuses to discard project scopes while scoped documents remain.
+For global documents it preserves original-model vectors and clears only
+incompatible vectors before returning to the legacy schema.
 
 ### Multi-agent workflow
 
@@ -665,6 +777,13 @@ one model for the entire execution, and `mcp_server_ids` restricts Knowledge
 to an active subset of its currently authorized MCP servers. An empty list
 disables MCP; an omitted or null list uses the agent configuration. These
 overrides persist through approval pauses without changing shared settings.
+In identity mode, optional `project_id` selects the RAG corpus for the execution.
+The configured Knowledge agent must belong to that project and remain authorized.
+The scope is recorded in the execution policy and revalidated during retrieval,
+event replay and approval/resume; no global-corpus fallback is permitted for a
+project execution. This does not change standard agents' models, prompts or
+project MCP/skill overrides. Clients omitting `project_id` retain their existing
+execution behavior.
 The first
 `execution_started` event contains the execution ID; subsequent events include
 `node_started`, `tool_called`, `node_completed`, `approval_required`,

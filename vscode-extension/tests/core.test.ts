@@ -8,6 +8,7 @@ import { applyPatchText, resolvePatchPath } from '../src/actions/patch';
 import { activateAccount, backendOrigin, BackendProvider, changePassword, identify, initialAdministrator, login, tokenKey } from '../src/providers/backendProvider';
 import { LocalGenkitProvider } from '../src/providers/localGenkitProvider';
 import { SSEParser } from '../src/providers/sse';
+import { SsoLogin } from '../src/application/sso';
 import { WorkspaceContext } from '../src/domain/types';
 
 const context: WorkspaceContext = {
@@ -147,6 +148,39 @@ test('identity activation and expired-password renewal use the identity contract
   assert.equal(authorization, undefined);
   assert.deepEqual(captured, { token: 'synthetic-invitation', password: 'new-password', email: 'invited@example.test' });
   await assert.rejects(activateAccount(origin, 'invalid', 'new-password', 'invited@example.test'), /HTTP 200/);
+});
+
+test('SSO login sends an S256 PKCE challenge and exchanges the loopback code with its verifier', async () => {
+  const { createHash } = await import('node:crypto');
+  const calls: Record<string, unknown>[] = [];
+  const sso = new SsoLogin(
+    {
+      providers: async () => [{ id: 'google', name: 'Google' }],
+      start: async (_origin, request) => {
+        calls.push({ start: request });
+        return 'https://accounts.example/auth';
+      },
+      exchange: async (_origin, code, verifier) => {
+        calls.push({ code, verifier });
+        return 'access-token';
+      },
+    },
+    {
+      listen: async () => ({
+        redirectUri: 'http://127.0.0.1:9999/callback',
+        wait: async () => new URLSearchParams({ code: 'one-time-code' }),
+        close: () => calls.push({ closed: true }),
+      }),
+      openExternal: async (url) => { calls.push({ opened: url }); },
+    },
+  );
+  assert.equal(await sso.signIn('http://127.0.0.1:8000', 'google'), 'access-token');
+  const start = calls[0].start as { codeChallenge: string; returnUri: string };
+  const exchange = calls[2] as { code: string; verifier: string };
+  assert.equal(start.codeChallenge, createHash('sha256').update(exchange.verifier).digest('base64url'));
+  assert.equal(start.returnUri, 'http://127.0.0.1:9999/callback');
+  assert.equal(exchange.code, 'one-time-code');
+  assert.deepEqual(calls[3], { closed: true });
 });
 
 test('Genkit invokes Ollama locally and yields a validated proposal', async () => {

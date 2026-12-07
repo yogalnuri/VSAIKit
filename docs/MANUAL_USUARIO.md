@@ -90,6 +90,13 @@ El contenedor web escucha en localhost; el puerto se configura mediante
 cerrar sesión elimina la cookie, pero el token sigue siendo válido en el backend
 hasta que caduque.
 
+Si el administrador ha configurado Google, Microsoft u otro proveedor OIDC,
+primero accede con tu cuenta local activada y entra en **Mi cuenta**.
+Pulsa **Vincular** junto al proveedor y completa el acceso en su página.
+Después podrás usar **Continuar con** ese proveedor en el login. En la misma
+sección puedes desvincularlo; esto cierra las sesiones locales y tendrás que
+iniciar sesión de nuevo. La configuración de proveedores está en el README.
+
 ### 2.2. Configurar modelos
 
 En **Modelos IA** puedes consultar, añadir, editar y eliminar configuraciones.
@@ -153,16 +160,32 @@ eliminas un agente, los flujos que necesiten su rol pueden fallar.
 
 En **Knowledge (RAG)**:
 
-1. En **Subir documentación**, elige un archivo `.md` o `.txt` UTF-8 de hasta
+1. Selecciona **Proyecto del conocimiento**. Los gestores solo pueden usar sus
+   proyectos; los administradores también pueden gestionar el corpus global.
+2. Opcionalmente elige un **Agente del conocimiento** asignado al proyecto.
+   Los documentos sin agente se comparten dentro del proyecto; la búsqueda de
+   un agente recupera esos documentos y los suyos, no los de otros agentes.
+3. En **Subir documentación**, elige un archivo `.md` o `.txt` UTF-8 de hasta
    2 MiB y pulsa **Ingerir documento**.
-2. En **Búsqueda semántica**, escribe una consulta y pulsa **Buscar**.
-3. Revisa los fragmentos y su similitud. **Eliminar documento** elimina todos
-   los fragmentos con ese nombre de origen.
+4. En **Búsqueda semántica**, escribe una consulta y pulsa **Buscar**.
+5. Revisa los fragmentos y su similitud. **Eliminar documento** elimina todos
+   los fragmentos con ese nombre en el ámbito concreto del documento, sin
+   afectar al mismo nombre en otros proyectos o agentes.
 
 Volver a subir un archivo añade fragmentos: no sustituye los anteriores. La
-base de conocimiento se comparte entre usuarios autenticados. La primera
-ingestión o búsqueda descarga el modelo de embeddings FastEmbed y puede tardar
-más; necesita acceso a la red durante esa descarga.
+primera ingestión o búsqueda descarga el modelo multilingüe de FastEmbed
+(incluye español) y puede tardar más; necesita acceso a la red durante esa
+descarga. Después los embeddings se generan localmente.
+
+Los documentos anteriores se conservan en el corpus global, accesible solo a
+administradores. Sus vectores incompatibles no se usan hasta pulsar
+**Reindexar en multilingüe**. Para asociarlos a un proyecto, selecciona el
+**Proyecto de destino para documentos globales** y pulsa **Mover al proyecto**;
+después cambia a ese proyecto y reindexa sus fragmentos pendientes.
+
+La API de ejecución admite `project_id` para usar el RAG de ese proyecto. Su
+agente Knowledge debe estar asignado y autorizado. Omitirlo conserva el flujo
+estándar de los clientes existentes; no selecciona un proyecto automáticamente.
 
 ### 2.7. Ejecuciones
 

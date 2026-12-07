@@ -292,3 +292,82 @@ test("auth, restrictive proxy, health and unbuffered SSE", { timeout: 60000 }, a
   assert.equal((await fetch(`${origin}/api/health`)).status, 503);
   assert.equal((await fetch(`${origin}/api/auth/me`, { headers: { cookie } })).status, 503);
 });
+
+test("SSO start and return use the native exchange without exposing secrets", { timeout: 60000 }, async (t) => {
+  const sessionToken = "native.payload.signature";
+  const seen = {};
+  const backend = http.createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    if (request.url === "/api/v1/health") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ status: "ok", database: "ok" }));
+    } else if (request.url === "/api/v1/auth/sso/providers") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify([{ id: "google", name: "Google", secret: "must-not-leak" }, { id: "", name: "bad" }]));
+    } else if (request.url === "/api/v1/auth/sso/start") {
+      seen.start = JSON.parse(body);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ authorization_url: "https://accounts.google.com/o/oauth2/v2/auth?state=x", transaction: "t" }));
+    } else if (request.url === "/api/v1/auth/sso/native/exchange") {
+      seen.exchange = JSON.parse(body);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ token_type: "bearer", scope: "configuration", access_token: sessionToken }));
+    } else {
+      response.writeHead(404).end();
+    }
+  });
+  const backendPort = await listen(backend);
+  t.after(() => { backend.closeAllConnections(); backend.close(); });
+  const reservation = http.createServer();
+  const port = await listen(reservation);
+  await new Promise((resolve) => reservation.close(resolve));
+  const origin = `http://127.0.0.1:${port}`;
+  const app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)], {
+    env: { ...process.env, NEXT_PUBLIC_API_URL: `http://127.0.0.1:${backendPort}/api/v1`, NEXT_TELEMETRY_DISABLED: "1" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(() => app.kill());
+  let ready = false;
+  for (let attempt = 0; attempt < 100 && app.exitCode === null; attempt++) {
+    try {
+      if ((await fetch(`${origin}/api/health`)).ok) { ready = true; break; }
+    } catch { /* Starting. */ }
+    await sleep(100);
+  }
+  assert.ok(ready, "Next did not start");
+
+  const providers = await fetch(`${origin}/api/auth/sso/providers`);
+  assert.equal(providers.status, 200);
+  assert.deepEqual(await providers.json(), [{ id: "google", name: "Google" }]);
+
+  const start = await fetch(`${origin}/api/auth/sso/start?provider=google`, { redirect: "manual" });
+  assert.equal(start.status, 303);
+  assert.equal(start.headers.get("location"), "https://accounts.google.com/o/oauth2/v2/auth?state=x");
+  assert.equal(seen.start.client, "native");
+  assert.equal(seen.start.mode, "login");
+  const returnUri = new URL(seen.start.return_uri);
+  assert.ok(["localhost", "127.0.0.1"].includes(returnUri.hostname));
+  assert.equal(returnUri.port, String(port));
+  assert.equal(returnUri.pathname, "/api/auth/sso/return");
+  const verifierCookie = start.headers.get("set-cookie").split(";")[0];
+  assert.match(verifierCookie, /^tfm_mobile_sso_verifier=/);
+
+  const callback = await fetch(`${origin}/api/auth/sso/return?code=header.payload.signature`, {
+    redirect: "manual",
+    headers: { cookie: verifierCookie },
+  });
+  assert.equal(callback.status, 303);
+  const landing = new URL(callback.headers.get("location"));
+  assert.equal(landing.port, String(port));
+  assert.equal(landing.pathname, "/new");
+  assert.equal(seen.exchange.code, "header.payload.signature");
+  assert.equal(seen.exchange.code_verifier, decodeURIComponent(verifierCookie.split("=")[1]));
+  assert.match(callback.headers.get("set-cookie"), /tfm_mobile_session=native\.payload\.signature/);
+
+  const rejected = await fetch(`${origin}/api/auth/sso/return?code=header.payload.signature`, { redirect: "manual" });
+  const failed = new URL(rejected.headers.get("location"));
+  assert.equal(failed.port, String(port));
+  assert.equal(failed.pathname + failed.search, "/login?sso=error");
+});
+

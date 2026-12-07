@@ -1,3 +1,29 @@
+from dataclasses import dataclass
+from uuid import UUID
+
+EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+EMBEDDING_DIMENSIONS = 384
+LEGACY_EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
+
+
+@dataclass(frozen=True)
+class KnowledgeScope:
+    project_id: UUID | None = None
+    agent_id: UUID | None = None
+
+    def __post_init__(self) -> None:
+        if self.agent_id is not None and self.project_id is None:
+            raise ValueError("An agent knowledge scope requires a project")
+
+
+class KnowledgeForbidden(Exception):
+    pass
+
+
+class KnowledgeNotFound(Exception):
+    pass
+
+
 def split_document(
     source_name: str, content: str, chunk_size: int, overlap: int
 ) -> list[str]:

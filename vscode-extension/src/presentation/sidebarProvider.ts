@@ -31,7 +31,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       <meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${css}">
       <title>AI Delivery</title></head><body>
       <h2>AI Delivery</h2><p id="status" role="status">Preparado.</p>
-      <button id="login">Iniciar sesión</button><button id="logout">Cerrar sesión</button><button id="settings">Configuración</button>
+      <button id="login">Iniciar sesión</button><button id="sso">Iniciar sesión SSO</button><button id="logout">Cerrar sesión</button><button id="settings">Configuración</button>
       <label><input id="offline" type="checkbox"> Modo Offline (Genkit Local)</label>
       <label for="agent">Agente (configuración compartida)</label><select id="agent"></select>
       <label for="model">Modelo del agente</label><select id="model"></select><button id="assign">Guardar modelo del agente</button>
@@ -131,6 +131,21 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       result = await this.dependencies.accounts.login(origin, email, newPassword);
       if (result.kind !== 'access') throw new Error('El backend no aceptó la nueva contraseña.');
     }
+    await this.send({ type: 'status', text: 'Sesión iniciada.' });
+    await this.refreshProfiles();
+  }
+
+  async signInSso(): Promise<void> {
+    const origin = this.origin;
+    const providers = await this.dependencies.sso.providers(origin);
+    if (providers.length === 0) throw new Error('El backend no tiene proveedores SSO configurados.');
+    const picked = providers.length === 1 ? providers[0] : await vscode.window.showQuickPick(
+      providers.map((provider) => ({ label: provider.name, provider })), { placeHolder: 'Elige el proveedor de inicio de sesión' },
+    ).then((item) => item?.provider);
+    if (!picked) return;
+    await this.send({ type: 'status', text: `Esperando el inicio de sesión con ${picked.name} en el navegador…` });
+    const token = await this.dependencies.sso.signIn(origin, picked.id);
+    await this.dependencies.accounts.saveAccessToken(origin, token);
     await this.send({ type: 'status', text: 'Sesión iniciada.' });
     await this.refreshProfiles();
   }
@@ -261,6 +276,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         return;
       case 'refresh': await this.refreshContext(); return;
       case 'login': await this.signIn(); return;
+      case 'sso': await this.signInSso(); return;
       case 'logout': await this.signOut(); return;
       case 'settings': await vscode.commands.executeCommand('tfmAgents.openSettings'); return;
       case 'offline':

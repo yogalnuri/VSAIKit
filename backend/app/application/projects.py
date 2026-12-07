@@ -1,7 +1,7 @@
 """Project assignment use cases, independent of persistence and HTTP."""
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
@@ -53,6 +53,7 @@ class ProjectAssignments:
     mcp_ids: list[UUID]
     mcp_tools: dict[str, list[str]]
     agents: list[AgentAssignment]
+    model_ids: list[UUID] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -164,6 +165,8 @@ class ProjectAssignmentService:
         return EffectiveAgent(project_id, agent.resource.id, prompt_id, skill_ids, merged_tools)
 
     async def validate(self, project_id: UUID, assignments: ProjectAssignments) -> None:
+        for item in assignments.model_ids:
+            await self.require_published(ResourceType.MODEL, item)
         for item in assignments.prompt_ids:
             await self.require_published(ResourceType.PROMPT, item)
         for item in assignments.skill_ids:

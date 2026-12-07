@@ -1,5 +1,6 @@
 import { ApplicationProvider } from '@/composition/application-provider';
 import type { Metadata } from "next";
+import { themeInitScript } from "@/components/theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -9,8 +10,9 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="es" className="h-full antialiased">
-      <body className="min-h-full"><ApplicationProvider>{children}</ApplicationProvider></body>
+    <html lang="es" className="h-full antialiased" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: themeInitScript }} /></head>
+      <body className="min-h-full bg-background text-foreground"><ApplicationProvider>{children}</ApplicationProvider></body>
     </html>
   );
 }

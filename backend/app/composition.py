@@ -4,17 +4,33 @@ from collections.abc import Callable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.application.knowledge import KnowledgeService
+from app.application.knowledge import KnowledgePolicy, KnowledgeService
 from app.application.projects import Authorize, ProjectAssignmentService, ProjectService
 from app.infrastructure.knowledge import FastEmbedAdapter, SqlAlchemyKnowledgeRepository, embed_texts
 from app.infrastructure.project_assignments import SqlAlchemyProjectAssignmentRepository
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
 
 
+def sso_repository(session: AsyncSession):
+    from app.infrastructure.sso_repository import SqlSsoRepository
+
+    return SqlSsoRepository(session)
+
+
+def sso_gateway():
+    from app.infrastructure.oidc import OidcGateway
+
+    return OidcGateway()
+
+
 def knowledge_service(
     session: AsyncSession, embedder: Callable[..., list[list[float]]] = embed_texts
 ) -> KnowledgeService:
     return KnowledgeService(SqlAlchemyKnowledgeRepository(session), FastEmbedAdapter(embedder))
+
+
+def knowledge_policy(session: AsyncSession) -> KnowledgePolicy:
+    return KnowledgePolicy(SqlAlchemyProjectRepository(session), SqlAlchemyProjectAssignmentRepository(session))
 
 
 def project_assignment_service(session: AsyncSession, authorize: Authorize) -> ProjectAssignmentService:

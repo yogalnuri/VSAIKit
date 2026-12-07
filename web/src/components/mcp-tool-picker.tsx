@@ -1,10 +1,12 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import { ResourceCombo } from '@/components/resource-combo';
 import type { MCPServer } from '@/domain/configuration';
 
-export function MCPToolPicker({ servers, ids, tools, onChange }: {
+export function MCPToolPicker({ servers, ids, tools, onChange, selection = 'checkbox', label = 'Servidores MCP' }: {
   servers: MCPServer[] | null; ids: string[]; tools: Record<string, string[]>;
+  selection?: 'checkbox' | 'combo'; label?: string;
   onChange: (ids: string[], tools: Record<string, string[]>) => void;
 }) {
   function remove(id: string) {
@@ -17,15 +19,19 @@ export function MCPToolPicker({ servers, ids, tools, onChange }: {
     <p className="text-xs text-slate-500">Elige un servidor configurado y después sus tools. Seleccionar un MCP no habilita todas sus herramientas.</p>
     {servers === null && <p role="status">Cargando servidores MCP...</p>}
     {servers?.length === 0 && <p className="text-sm">Configura servidores y descubre sus herramientas desde MCP servers.</p>}
-    {servers?.map((server) => {
+    {selection === 'combo' && servers && <ResourceCombo label={label}
+      items={servers.map((server) => ({ id: server.id, name: `${server.name}${server.is_active ? '' : ' (inactivo)'}` }))}
+      ids={ids} onChange={(nextIds) => onChange(nextIds,
+        Object.fromEntries(nextIds.map((id) => [id, tools[id] ?? []])))} />}
+    {servers?.filter((server) => selection === 'checkbox' || ids.includes(server.id)).map((server) => {
       const selected = ids.includes(server.id);
       const names = tools[server.id] ?? [];
       return <div key={server.id} className="space-y-2 rounded border p-3">
         <label className="flex items-center gap-2 font-medium">
-          <input type="checkbox" checked={selected} onChange={(event) => {
+          {selection === 'checkbox' && <input type="checkbox" checked={selected} onChange={(event) => {
             if (event.target.checked) onChange([...ids, server.id], { ...tools, [server.id]: [] });
             else remove(server.id);
-          }} />
+          }} />}
           {server.name} · {server.deployment_type ?? (server.transport_type === 'stdio' ? 'local' : 'remote')}
           {!server.is_active && ' (inactivo)'}
         </label>
@@ -47,7 +53,7 @@ export function MCPToolPicker({ servers, ids, tools, onChange }: {
         </div>}
       </div>;
     })}
-    {servers && ids.filter((id) => !servers.some((server) => server.id === id)).map((id) => <div key={id} className="flex items-center gap-2 text-sm text-amber-700">
+    {selection === 'checkbox' && servers && ids.filter((id) => !servers.some((server) => server.id === id)).map((id) => <div key={id} className="flex items-center gap-2 text-sm text-amber-700">
       MCP no disponible: {id}<Button type="button" variant="outline" onClick={() => remove(id)}>Quitar referencia</Button>
     </div>)}
   </fieldset>;

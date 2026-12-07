@@ -1,12 +1,26 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
 import type { LoginStep } from '@/application/control-plane';
+import type { SsoProvider } from '@/domain/types';
 import { useControlPlane } from '@/presentation/providers';
 
+function GoogleLogo() {
+  return <svg aria-hidden="true" viewBox="0 0 48 48" className="h-4 w-4">
+    <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7-10.1 7-17.6z" />
+    <path fill="#FBBC05" d="M10.5 28.7c-.5-1.5-.8-3-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.5 0 20.1 0 24s.9 7.5 2.6 10.8l7.9-6.1z" />
+    <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.8 2.3-8.3 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.5 42.6 14.6 48 24 48z" />
+  </svg>;
+}
+
 export default function LoginPage() {
+  return <Suspense fallback={null}><LoginForm /></Suspense>;
+}
+
+function LoginForm() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -16,9 +30,14 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [providers, setProviders] = useState<SsoProvider[]>([]);
+  const ssoFailed = useSearchParams().get('sso') === 'error';
   const router = useRouter();
   const query = useQueryClient();
   const controlPlane = useControlPlane();
+  useEffect(() => {
+    controlPlane.ssoProviders().then(setProviders).catch(() => setProviders([]));
+  }, [controlPlane]);
   async function submit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(''); setNotice('');
@@ -50,6 +69,7 @@ export default function LoginPage() {
     finally { setBusy(false); }
   }
   return <main className="mx-auto flex min-h-dvh max-w-md items-center p-4">
+    <div className="w-full space-y-4">
     <section className="card w-full">
       <p className="text-sm text-cyan-300">AI DELIVERY CONTROL PLANE</p>
       <h1 className="my-4 text-3xl font-bold">{step === 'password_change' ? 'Actualizar contraseña' :
@@ -74,5 +94,18 @@ export default function LoginPage() {
       </form>
       <p className="mt-4 text-xs text-slate-400">Cuenta demo solo para desarrollo. La sesión caduca según la configuración del backend.</p>
     </section>
+    {providers.length > 0 && <section aria-labelledby="sso-login-title" className="card w-full">
+      <h2 id="sso-login-title" className="text-lg font-semibold">Inicio de sesión único</h2>
+      <p className="mt-1 text-sm text-slate-400">Entra con la cuenta de tu proveedor si ya está vinculada a tu usuario.</p>
+      <div className="mt-4 space-y-3">
+        {providers.map((provider) => <a key={provider.id} className="button-secondary flex w-full items-center justify-center gap-2"
+          href={`/api/auth/sso/start?provider=${encodeURIComponent(provider.id)}`}>
+          {provider.id === 'google' && <GoogleLogo />}
+          Continuar con {provider.name}
+        </a>)}
+      </div>
+      {ssoFailed && <p role="alert" className="mt-3 text-red-300">No se pudo completar el inicio de sesión único. Inténtalo de nuevo.</p>}
+    </section>}
+    </div>
   </main>;
 }

@@ -21,6 +21,7 @@
   byId('agent').addEventListener('change', showModel);
   byId('refresh').onclick = () => send('refresh');
   byId('login').onclick = () => send('login');
+  byId('sso').onclick = () => send('sso');
   byId('logout').onclick = () => send('logout');
   byId('settings').onclick = () => send('settings');
   byId('assign').onclick = () => send('assign', { agent: byId('agent').value, model: byId('model').value });

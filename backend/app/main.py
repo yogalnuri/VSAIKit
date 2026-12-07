@@ -21,6 +21,7 @@ from app.db.init_db import enable_pgvector
 from app.db.seed import run_seed
 from app.db.session import AsyncSessionLocal, engine, get_db
 from app.identity.api import router as identity_router
+from app.identity.sso_api import router as identity_sso_router
 from app.identity.configuration import router as identity_configuration_router
 from app.identity.cutover import require_matching_cutover
 from app.identity.resource_lookup import resource_lookup
@@ -125,6 +126,7 @@ app.add_middleware(
 if settings.IDENTITY_ENABLED:
     app.include_router(trash_router, prefix=settings.API_V1_STR)
     app.include_router(identity_router, prefix=settings.API_V1_STR)
+    app.include_router(identity_sso_router, prefix=settings.API_V1_STR)
     app.include_router(identity_configuration_router, prefix=settings.API_V1_STR)
     app.include_router(identity_skills_router, prefix=settings.API_V1_STR)
     app.include_router(identity_projects_router, prefix=settings.API_V1_STR)

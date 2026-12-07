@@ -25,6 +25,11 @@ export interface WorkflowEvent {
   architect_proposal?: unknown;
 }
 
+export interface SsoProvider {
+  id: string;
+  name: string;
+}
+
 export interface ExecutionProvider {
   start(ticket: string, context: WorkspaceContext, onEvent: (event: WorkflowEvent) => Promise<void>): Promise<void>;
 }

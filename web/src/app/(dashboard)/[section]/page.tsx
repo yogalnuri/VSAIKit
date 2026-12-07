@@ -30,7 +30,7 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
     return <BackendUnavailable />;
   }
   if (!user) redirect('/login');
-  if (section === 'projects' && user.role !== 'administrator' && user.role !== 'manager') notFound();
+  if (['projects', 'knowledge'].includes(section) && user.role !== 'administrator' && user.role !== 'manager') notFound();
   const Icon = current.icon;
   return (
     <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
@@ -48,7 +48,8 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
       <div className="mt-10">{section === 'agents' ? <AgentsPanel role={user.role ?? 'developer'} /> :
         section === 'prompts' ? <PromptsPanel role={user.role ?? 'developer'} /> :
         section === 'models' ? <ModelsPanel role={user.role ?? 'developer'} /> :
-        section === 'mcp' ? <MCPPanel role={user.role ?? 'developer'} /> : <Panel />}</div>
+        section === 'mcp' ? <MCPPanel role={user.role ?? 'developer'} /> :
+        section === 'knowledge' ? <KnowledgePanel role={user.role ?? 'developer'} /> : <Panel />}</div>
     </div>
   );
 }

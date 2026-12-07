@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { SSEParser } from './sse';
-import { record, type AgentProfile, type BackendClient, type LoginResult, type ModelProfile, type WorkflowEvent, type WorkspaceContext } from '../domain/types';
+import { record, type AgentProfile, type BackendClient, type LoginResult, type ModelProfile, type SsoProvider, type WorkflowEvent, type WorkspaceContext } from '../domain/types';
 export type { AgentProfile, LoginResult, ModelProfile } from '../domain/types';
 
 export class BackendUnavailableError extends Error {}
@@ -192,4 +192,54 @@ export function initialAdministrator(origin: string, email: string, password: st
 
 export function changePassword(origin: string, token: string, currentPassword: string, newPassword: string): Promise<void> {
   return submitIdentityChange(origin, 'password', { current_password: currentPassword, new_password: newPassword }, token);
+}
+
+async function publicRequest(origin: string, path: string, body?: object): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(`${origin}/api/v1${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      redirect: 'error',
+    });
+  } catch {
+    throw new BackendUnavailableError('No se puede conectar con el backend.');
+  }
+  if (!response.ok) throw new Error(`El backend rechazó la solicitud (HTTP ${response.status}).`);
+  return response.json();
+}
+
+export async function ssoProviders(origin: string): Promise<SsoProvider[]> {
+  const data = await publicRequest(origin, '/auth/sso/providers');
+  if (!Array.isArray(data)) throw new Error('La configuración SSO recibida no es válida.');
+  return data.map((item) => {
+    const provider = record(item);
+    if (typeof provider?.id !== 'string' || typeof provider?.name !== 'string') {
+      throw new Error('La configuración SSO recibida no es válida.');
+    }
+    return { id: provider.id, name: provider.name };
+  });
+}
+
+export async function ssoStart(
+  origin: string,
+  request: { provider: string; codeChallenge: string; returnUri: string },
+): Promise<string> {
+  const data = record(await publicRequest(origin, '/auth/sso/start', {
+    provider: request.provider, mode: 'login', client: 'native',
+    code_challenge: request.codeChallenge, return_uri: request.returnUri,
+  }));
+  if (typeof data?.authorization_url !== 'string' || !data.authorization_url) {
+    throw new Error('El backend no devolvió una URL de inicio de sesión SSO válida.');
+  }
+  return data.authorization_url;
+}
+
+export async function ssoExchange(origin: string, code: string, codeVerifier: string): Promise<string> {
+  const data = record(await publicRequest(origin, '/auth/sso/native/exchange', { code, code_verifier: codeVerifier }));
+  if (data?.token_type !== 'bearer' || typeof data.access_token !== 'string' || !data.access_token) {
+    throw new Error('El backend devolvió un token inválido.');
+  }
+  return data.access_token;
 }

@@ -27,6 +27,21 @@ class IdentityUser(IdentityBase):
     token_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     failed_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    session_minutes: Mapped[int | None] = mapped_column(Integer)
+
+
+class ExternalIdentityBinding(IdentityBase):
+    __tablename__ = "external_identity_bindings"
+    __table_args__ = (
+        UniqueConstraint("issuer", "subject", name="uq_external_identity_issuer_subject"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    issuer: Mapped[str] = mapped_column(String(512), nullable=False)
+    subject: Mapped[str] = mapped_column(String(255), nullable=False)
 
 
 class Activation(IdentityBase):

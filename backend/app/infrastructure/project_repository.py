@@ -12,7 +12,7 @@ from app.application.projects import (
 )
 from app.models import AgentConfig, PromptTemplate, SkillPackage
 from app.models.project import (
-    Project, ProjectAgent, ProjectAgentMCP, ProjectAgentSkill, ProjectMCP, ProjectPrompt, ProjectSkill,
+    Project, ProjectAgent, ProjectAgentMCP, ProjectAgentSkill, ProjectMCP, ProjectModel, ProjectPrompt, ProjectSkill,
 )
 
 
@@ -22,6 +22,7 @@ class SqlAlchemyProjectRepository:
 
     async def _read(self, project: Project) -> ProjectData:
         prompts = (await self._session.scalars(select(ProjectPrompt).where(ProjectPrompt.project_id == project.id))).all()
+        models = (await self._session.scalars(select(ProjectModel).where(ProjectModel.project_id == project.id))).all()
         skills = (await self._session.scalars(select(ProjectSkill).where(ProjectSkill.project_id == project.id))).all()
         mcps = (await self._session.scalars(select(ProjectMCP).where(ProjectMCP.project_id == project.id))).all()
         agents = (await self._session.scalars(select(ProjectAgent).where(ProjectAgent.project_id == project.id))).all()
@@ -44,6 +45,7 @@ class SqlAlchemyProjectRepository:
                     [mcp.server_id for mcp in agent_mcps if mcp.agent_id == item.agent_id],
                 ) for item in agents
             ],
+            model_ids=[item.model_id for item in models],
         )
         return ProjectData(
             project.id, project.owner_id, project.name, project.description,
@@ -74,7 +76,7 @@ class SqlAlchemyProjectRepository:
         return project.id
 
     async def clear_assignments(self, project_id: UUID) -> None:
-        for model in (ProjectAgentMCP, ProjectAgentSkill, ProjectAgent, ProjectMCP, ProjectSkill, ProjectPrompt):
+        for model in (ProjectAgentMCP, ProjectAgentSkill, ProjectAgent, ProjectMCP, ProjectSkill, ProjectPrompt, ProjectModel):
             await self._session.execute(delete(model).where(model.project_id == project_id))
 
     async def replace_assignments(self, project_id: UUID, data: ProjectWrite) -> None:
@@ -91,6 +93,9 @@ class SqlAlchemyProjectRepository:
         ])
         self._session.add_all([
             ProjectSkill(project_id=project_id, skill_id=item) for item in assignments.skill_ids
+        ])
+        self._session.add_all([
+            ProjectModel(project_id=project_id, model_id=item) for item in assignments.model_ids
         ])
         self._session.add_all([
             ProjectMCP(project_id=project_id, server_id=item, tools_json=assignments.mcp_tools[str(item)])

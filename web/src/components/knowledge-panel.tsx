@@ -4,15 +4,84 @@ import { useServices } from '@/components/services-context';
 
 import { useState, type FormEvent } from 'react';
 
-import { Field, Notice } from '@/components/configuration-common';
+import { Field, Notice, selectClass, useResource } from '@/components/configuration-common';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { message } from '@/application/configuration';
-import type { KnowledgeResult } from '@/domain/configuration';
+import type { KnowledgeResult, KnowledgeScope, KnowledgeSource } from '@/domain/configuration';
+import type { Role } from '@/application/configuration';
+import type { Project } from '@/domain/projects';
 
-export function KnowledgePanel() {
+function sourceScope(source: Pick<KnowledgeSource, 'project_id' | 'agent_id'>): KnowledgeScope {
+  return { project_id: source.project_id ?? undefined, agent_id: source.agent_id ?? undefined };
+}
+
+function Sources({ scope, disabled, projects, onRemove }: {
+  scope: KnowledgeScope; disabled: boolean; projects: Project[]; onRemove: (source: KnowledgeSource) => Promise<void>;
+}) {
   const { knowledge } = useServices();
+  const sources = useResource({ kind: 'knowledge-sources', scope });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [targetProject, setTargetProject] = useState('');
+  async function assign(source: KnowledgeSource) {
+    setBusy(true); setError(''); setSuccess('');
+    try {
+      await knowledge.assign(source.source_name, { project_id: targetProject });
+      setSuccess('Documento movido al proyecto. Reindexa sus fragmentos pendientes desde ese proyecto.');
+      await sources.reload();
+    } catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
+  }
+  async function reindex(source: KnowledgeSource) {
+    setBusy(true); setError(''); setSuccess('');
+    try {
+      const result = await knowledge.reindex(source.source_name, sourceScope(source));
+      setSuccess(`${result.chunks_created} fragmentos reindexados con embeddings multilingües.`);
+      await sources.reload();
+    } catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
+  }
+  return <section className="space-y-3">
+    <h2 className="text-lg font-semibold">Documentos del ámbito seleccionado</h2>
+    <Notice error={error || sources.error}>{success}</Notice>
+    {!sources.data && !sources.error && <p role="status">Cargando documentos...</p>}
+    {sources.data?.length === 0 && <p>No hay documentos.</p>}
+    {!scope.project_id && <Field label="Proyecto de destino para documentos globales">
+      <select className={selectClass} value={targetProject} disabled={busy || disabled}
+        onChange={(event) => setTargetProject(event.target.value)}>
+        <option value="">Selecciona un proyecto</option>
+        {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+      </select>
+    </Field>}
+    {sources.data?.map((source) => <Card key={`${source.agent_id}:${source.source_name}`}><CardContent className="space-y-2">
+      <p className="font-medium">{source.source_name}</p>
+      <p className="text-sm">{source.chunks} fragmentos · {source.agent_id ? `Agente: ${source.agent_id}` : 'Compartido en este ámbito'}</p>
+      {source.pending > 0 && <p className="text-sm text-amber-700">{source.pending} fragmentos pendientes de reindexación; no se usan en las búsquedas.</p>}
+      <div className="flex gap-2">
+        {source.pending > 0 && <Button type="button" disabled={busy || disabled} onClick={() => void reindex(source)}>Reindexar en multilingüe</Button>}
+        {!source.project_id && <Button type="button" disabled={busy || disabled || !targetProject}
+          onClick={() => void assign(source)}>Mover al proyecto</Button>}
+        <Button type="button" variant="destructive" disabled={busy || disabled} onClick={() => void onRemove(source)}>Eliminar documento</Button>
+      </div>
+    </CardContent></Card>)}
+  </section>;
+}
+
+export function KnowledgePanel({ role = 'developer' }: { role?: Role }) {
+  const { knowledge } = useServices();
+  const projects = useResource({ kind: 'list', resource: 'projects' });
+  const agents = useResource({ kind: 'list', resource: 'agents' });
+  const [projectId, setProjectId] = useState('');
+  const [agentId, setAgentId] = useState('');
+  const [revision, setRevision] = useState(0);
+  const scope: KnowledgeScope = { project_id: projectId || undefined, agent_id: agentId || undefined };
+  const hasScope = Boolean(projectId) || role === 'administrator';
+  const selectedProject = projects.data?.find((project) => project.id === projectId);
+  const projectAgents = agents.data?.filter((agent) => !agent.is_draft &&
+    selectedProject?.agents.some((item) => item.agent_id === agent.id)) ?? [];
   const [file, setFile] = useState<File | null>(null);
   const [fileKey, setFileKey] = useState(0);
   const [query, setQuery] = useState('');
@@ -26,9 +95,10 @@ export function KnowledgePanel() {
     if (!file) return;
     setBusy(true); setError(''); setSuccess('');
     try {
-      const result = await knowledge.ingest(file);
+      const result = await knowledge.ingest(file, scope);
       setSuccess(`Documento ${result.source_name} añadido: ${result.chunks_created} fragmentos.`);
       setFile(null); setFileKey((key) => key + 1);
+      setRevision((value) => value + 1);
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }
   }
@@ -37,36 +107,52 @@ export function KnowledgePanel() {
     event.preventDefault();
     setBusy(true); setError(''); setSuccess('');
     try {
-      setResults(await knowledge.search(query));
+      setResults(await knowledge.search(query, scope));
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }
   }
 
-  async function remove(source: string) {
-    if (!window.confirm(`¿Eliminar todos los fragmentos de "${source}"?`)) return;
+  async function remove(source: KnowledgeSource) {
+    if (!window.confirm(`¿Eliminar todos los fragmentos de "${source.source_name}" en este ámbito?`)) return;
     setBusy(true); setError(''); setSuccess('');
     try {
-      await knowledge.remove(source);
-      setResults((previous) => previous?.filter((item) => item.source_name !== source) ?? null);
+      await knowledge.remove(source.source_name, sourceScope(source));
+      setResults((previous) => previous?.filter((item) =>
+        item.source_name !== source.source_name || (item.agent_id ?? null) !== source.agent_id) ?? null);
       setSuccess('Documento eliminado.');
+      setRevision((value) => value + 1);
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }
   }
 
   return (
     <div className="space-y-5">
-      <Notice error={error}>{success}</Notice>
+      <Notice error={error || projects.error || agents.error}>{success}</Notice>
+      <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+        <Field label="Proyecto del conocimiento"><select className={selectClass} value={projectId} onChange={(event) => {
+          setProjectId(event.target.value); setAgentId(''); setResults(null); setError(''); setSuccess('');
+        }}>
+          <option value="">{role === 'administrator' ? 'Corpus global (solo administradores)' : 'Selecciona un proyecto'}</option>
+          {projects.data?.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select></Field>
+        <Field label="Agente del conocimiento"><select className={selectClass} value={agentId} disabled={!projectId}
+          onChange={(event) => { setAgentId(event.target.value); setResults(null); setError(''); setSuccess(''); }}>
+          <option value="">Todo el proyecto / documento compartido</option>
+          {projectAgents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+        </select></Field>
+      </fieldset>
+      <p className="text-sm text-slate-500">La búsqueda de un agente usa sus documentos y los compartidos de su proyecto, nunca los de otro proyecto ni el corpus global. El modelo multilingüe se descarga al primer uso.</p>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card><CardContent><form onSubmit={upload} className="space-y-4">
           <h2 className="text-lg font-semibold">Subir documentación</h2>
           <p className="text-sm text-slate-500">Markdown o TXT UTF-8, hasta 2 MiB. Subir de nuevo añade fragmentos; no reemplaza los existentes.</p>
           <Field label="Archivo"><Input key={fileKey} type="file" accept=".md,.txt" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>
-          <Button type="submit" disabled={busy || !file}>{busy ? 'Procesando...' : 'Ingerir documento'}</Button>
+          <Button type="submit" disabled={busy || !file || !hasScope || Boolean(projects.error || agents.error)}>{busy ? 'Procesando...' : 'Ingerir documento'}</Button>
         </form></CardContent></Card>
         <Card><CardContent><form onSubmit={search} className="space-y-4">
           <h2 className="text-lg font-semibold">Búsqueda semántica</h2>
           <Field label="Consulta"><Input required maxLength={10000} value={query} onChange={(e) => setQuery(e.target.value)} /></Field>
-          <Button type="submit" disabled={busy || !query.trim()}>{busy ? 'Buscando...' : 'Buscar'}</Button>
+          <Button type="submit" disabled={busy || !query.trim() || !hasScope || Boolean(projects.error || agents.error)}>{busy ? 'Buscando...' : 'Buscar'}</Button>
         </form></CardContent></Card>
       </div>
       {results && <section className="space-y-3">
@@ -75,9 +161,14 @@ export function KnowledgePanel() {
         {results.map((result) => <Card key={result.id}><CardContent className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="break-all font-medium">{result.source_name}</h3><span className="text-sm text-slate-500">Similitud: {result.score.toFixed(3)}</span></div>
           <p className="whitespace-pre-wrap break-words text-sm">{result.content}</p>
-          <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => void remove(result.source_name)}>Eliminar documento</Button>
+          <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => void remove({
+            source_name: result.source_name, project_id: result.project_id ?? null,
+            agent_id: result.agent_id ?? null, chunks: 0, pending: 0,
+          })}>Eliminar documento</Button>
         </CardContent></Card>)}
       </section>}
+      {hasScope && <Sources key={`${projectId}:${agentId}:${revision}`} scope={scope}
+        disabled={busy} projects={projects.data ?? []} onRemove={remove} />}
     </div>
   );
 }

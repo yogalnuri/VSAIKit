@@ -6,6 +6,7 @@ import { useState, type FormEvent } from 'react';
 
 import { Field, Notice, selectClass, useResource } from '@/components/configuration-common';
 import { MCPToolPicker } from '@/components/mcp-tool-picker';
+import { ResourceCombo as Choices } from '@/components/resource-combo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -16,28 +17,8 @@ import type { Project, ProjectAgentAssignment, ProjectAgentEffective, ProjectCha
 import { message } from '@/application/configuration';
 
 const empty: ProjectChanges = {
-  name: '', description: '', agents: [], prompt_ids: [], skill_ids: [], allowed_mcp_ids: [], mcp_tools_json: {},
+  name: '', description: '', agents: [], prompt_ids: [], skill_ids: [], model_ids: [], allowed_mcp_ids: [], mcp_tools_json: {},
 };
-
-function Choices({ label, items, ids, onChange }: {
-  label: string; items: { id: string; name: string }[]; ids: string[]; onChange: (ids: string[]) => void;
-}) {
-  return <fieldset className="space-y-2 rounded-lg border p-4">
-    <legend className="px-1 font-medium">{label}</legend>
-    {items.length === 0 && <p className="text-sm text-slate-500">No hay recursos publicados disponibles.</p>}
-    <div className="max-h-60 space-y-2 overflow-y-auto">
-      {items.map((item) => <label key={item.id} className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={ids.includes(item.id)} onChange={(event) =>
-          onChange(event.target.checked ? [...ids, item.id] : ids.filter((id) => id !== item.id))} />
-        {item.name}
-      </label>)}
-      {ids.filter((id) => !items.some((item) => item.id === id)).map((id) => <label key={id} className="flex items-center gap-2 text-sm text-amber-700">
-        <input type="checkbox" checked onChange={() => onChange(ids.filter((item) => item !== id))} />
-        Recurso no disponible: {id} (desmarca para retirar la asignación)
-      </label>)}
-    </div>
-  </fieldset>;
-}
 
 export function ProjectsPanel() {
   const { projectConfiguration } = useServices();
@@ -45,6 +26,7 @@ export function ProjectsPanel() {
   const agents = useResource({ kind: 'list', resource: 'agents' });
   const prompts = useResource({ kind: 'list', resource: 'prompts' });
   const skills = useResource({ kind: 'list', resource: 'skills' });
+  const models = useResource({ kind: 'list', resource: 'models' });
   const servers = useResource({ kind: 'list', resource: 'mcp-servers' });
   const [query, setQuery] = useState('');
   const [form, setForm] = useState<ProjectChanges>(empty);
@@ -54,11 +36,12 @@ export function ProjectsPanel() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [effective, setEffective] = useState<ProjectAgentEffective>();
-  const resourceError = agents.error || prompts.error || skills.error || servers.error;
-  const resourcesLoading = !agents.data || !prompts.data || !skills.data || !servers.data;
+  const resourceError = agents.error || prompts.error || skills.error || models.error || servers.error;
+  const resourcesLoading = !agents.data || !prompts.data || !skills.data || !models.data || !servers.data;
   const publishedAgents = agents.data?.filter((agent) => !agent.is_draft) ?? [];
   const publishedPrompts = prompts.data?.filter((prompt) => prompt.is_active && !prompt.is_draft) ?? [];
   const publishedSkills = skills.data?.filter((skill) => skill.is_active && !skill.is_draft) ?? [];
+  const availableModels = models.data?.filter((model) => model.is_available !== false) ?? [];
   const projectServers = servers.data?.filter((server) => form.allowed_mcp_ids.includes(server.id)).map((server) => ({
     ...server, enabled_tools_json: server.enabled_tools_json.filter((name) => form.mcp_tools_json[server.id]?.includes(name)),
   })) ?? null;
@@ -74,7 +57,7 @@ export function ProjectsPanel() {
     setEditing(project?.id ?? null);
     setForm(project ? structuredClone({
       name: project.name, description: project.description, agents: project.agents,
-      prompt_ids: project.prompt_ids, skill_ids: project.skill_ids,
+      prompt_ids: project.prompt_ids, skill_ids: project.skill_ids, model_ids: project.model_ids,
       allowed_mcp_ids: project.allowed_mcp_ids, mcp_tools_json: project.mcp_tools_json,
     }) : structuredClone(empty));
     setError(''); setOpen(true);
@@ -139,6 +122,7 @@ export function ProjectsPanel() {
           <Badge variant="secondary">{project.agents.length} agentes</Badge>
           <Badge variant="secondary">{project.prompt_ids.length} prompts</Badge>
           <Badge variant="secondary">{project.skill_ids.length} skills</Badge>
+          <Badge variant="secondary">{project.model_ids.length} modelos IA</Badge>
           <Badge variant="secondary">{project.allowed_mcp_ids.length} MCP</Badge>
         </div>
         {project.agents.map((agent) => <div key={agent.agent_id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3">
@@ -171,8 +155,12 @@ export function ProjectsPanel() {
               ids={form.skill_ids} onChange={(ids) => setForm({ ...form, skill_ids: ids,
                 agents: form.agents.map((agent) => ({ ...agent, skill_ids: agent.skill_ids.filter((id) => ids.includes(id)) })),
               })} />
+            <Choices label="Modelos IA del proyecto" items={availableModels} ids={form.model_ids}
+              onChange={(ids) => setForm({ ...form, model_ids: ids })} />
+            <p className="text-xs text-slate-500">Puedes seleccionar varios modelos del catálogo almacenado. Esta lista no modifica el modelo preferido de los agentes.</p>
             <section className="space-y-3"><h3 className="font-semibold">MCP disponibles para este proyecto</h3>
-              <MCPToolPicker servers={servers.data} ids={form.allowed_mcp_ids} tools={form.mcp_tools_json} onChange={changeMCP} />
+              <MCPToolPicker selection="combo" label="MCP del proyecto" servers={servers.data}
+                ids={form.allowed_mcp_ids} tools={form.mcp_tools_json} onChange={changeMCP} />
               <p className="text-xs text-slate-500">No se conceden automáticamente a los agentes. Al retirar un recurso del proyecto se retiran también sus asignaciones específicas a los agentes.</p>
             </section>
             {form.agents.map((assignment) => {
@@ -192,7 +180,8 @@ export function ProjectsPanel() {
                 <Choices label="Skills adicionales para este agente" items={publishedSkills.filter((skill) => form.skill_ids.includes(skill.id))
                   .map((skill) => ({ id: skill.id, name: skill.title || skill.name }))} ids={assignment.skill_ids}
                   onChange={(ids) => changeAgent(assignment.agent_id, { skill_ids: ids })} />
-                <MCPToolPicker servers={projectServers} ids={assignment.allowed_mcp_ids} tools={assignment.mcp_tools_json}
+                <MCPToolPicker selection="combo" label={`MCP adicionales para ${agentName(assignment.agent_id)}`}
+                  servers={projectServers} ids={assignment.allowed_mcp_ids} tools={assignment.mcp_tools_json}
                   onChange={(ids, tools) => changeAgent(assignment.agent_id, { allowed_mcp_ids: ids, mcp_tools_json: tools })} />
                 <p className="text-xs text-slate-500">Solo puedes añadir tools habilitadas para el proyecto. Las skills no amplían permisos: selecciona los MCP/tools que necesitan.</p>
               </section>;

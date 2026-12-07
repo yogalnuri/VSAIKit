@@ -232,6 +232,20 @@ export const httpControlPlane: ControlPlane = {
     }
     if (body?.ok !== true) throw new Error('Respuesta de activación inválida.');
   },
+  async ssoProviders() {
+    const response = await fetch('/api/auth/sso/providers', { cache: 'no-store' });
+    const body: unknown = await response.json();
+    if (!response.ok) {
+      const message = record(body)?.error;
+      throw new Error(typeof message === 'string' ? message : 'No se pudieron cargar los proveedores SSO.');
+    }
+    if (!Array.isArray(body)) throw new Error('Respuesta de proveedores SSO inválida.');
+    return body.map((item) => {
+      const provider = record(item);
+      if (typeof provider?.id !== 'string' || typeof provider?.name !== 'string') throw new Error('Proveedor SSO inválido.');
+      return { id: provider.id, name: provider.name };
+    });
+  },
   async logout() {
     const response = await fetch('/api/auth/logout', { method: 'POST' });
     if (!response.ok) throw new Error('No se pudo cerrar la sesión.');

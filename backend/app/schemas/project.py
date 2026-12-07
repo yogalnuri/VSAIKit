@@ -30,6 +30,7 @@ class ProjectWrite(BaseModel):
     agents: list[ProjectAgentAssignment] = Field(default_factory=list, max_length=100)
     prompt_ids: list[UUID] = Field(default_factory=list, max_length=100)
     skill_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    model_ids: list[UUID] = Field(default_factory=list, max_length=100)
     allowed_mcp_ids: list[UUID] = Field(default_factory=list, max_length=100)
     mcp_tools_json: dict[str, list[str]] = Field(default_factory=dict)
 
@@ -42,7 +43,7 @@ class ProjectWrite(BaseModel):
 
     @model_validator(mode="after")
     def validate_assignments(self):
-        for ids in ([item.agent_id for item in self.agents], self.prompt_ids, self.skill_ids, self.allowed_mcp_ids):
+        for ids in ([item.agent_id for item in self.agents], self.prompt_ids, self.skill_ids, self.allowed_mcp_ids, self.model_ids):
             if len(set(ids)) != len(ids):
                 raise ValueError("Las asignaciones no pueden repetirse.")
         if set(self.mcp_tools_json) != {str(item) for item in self.allowed_mcp_ids}:

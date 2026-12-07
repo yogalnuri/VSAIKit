@@ -22,7 +22,8 @@ class SqlAlchemyIdentityManagementRepository:
     def _account(self, user: IdentityUser) -> IdentityAccount:
         self._users[user.id] = user
         return IdentityAccount(user.id, user.email, user.full_name, UserRole(user.role), user.is_active,
-                               user.password_hash, user.password_changed_at, user.token_version)
+                               user.password_hash, user.password_changed_at, user.token_version,
+                               user.session_minutes)
 
     def _group(self, group: GroupRow) -> IdentityGroup:
         self._groups[group.id] = group

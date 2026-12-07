@@ -1,5 +1,13 @@
 import type { ConfigurationPort, Query, GroupDetails } from '@/application/configuration';
 import { api } from './configuration-http';
+import type { KnowledgeScope } from '@/domain/configuration';
+
+function knowledgeParams(scope: KnowledgeScope = {}): URLSearchParams {
+  const params = new URLSearchParams();
+  if (scope.project_id) params.set('project_id', scope.project_id);
+  if (scope.agent_id) params.set('agent_id', scope.agent_id);
+  return params;
+}
 
 function queryPath(query: Query): string {
   switch (query.kind) {
@@ -8,6 +16,7 @@ function queryPath(query: Query): string {
     case 'mcp-status': return '/mcp-servers/catalog/status';
     case 'model-page': return `/models/page?page=${query.page}&page_size=${query.pageSize}&source=${query.source}&q=${encodeURIComponent(query.query)}`;
     case 'mcp-page': return `/mcp-servers/catalog/page?kind=${query.group}&page=${query.page}&page_size=${query.pageSize}&q=${encodeURIComponent(query.query)}`;
+    case 'knowledge-sources': return `/knowledge/sources?${knowledgeParams(query.scope)}`;
   }
 }
 export const configurationHttp: ConfigurationPort = {
@@ -36,9 +45,11 @@ export const configurationHttp: ConfigurationPort = {
   async saveMCP(id, body) { await api(id ? `/mcp-servers/${id}` : '/mcp-servers', { method: id ? 'PATCH' : 'POST', body }); },
   discoverMCP: (id) => api(`/mcp-servers/${id}/discover`, { method: 'POST' }),
   async removeMCP(id) { await api(`/mcp-servers/${id}`, { method: 'DELETE' }); },
-  ingest(file) { const body = new FormData(); body.append('file', file); return api('/knowledge/ingest', { method: 'POST', body }); },
-  searchKnowledge(query) { const params = new URLSearchParams({ q: query.trim(), top_k: '5' }); return api(`/knowledge/search?${params}`); },
-  async removeKnowledge(source) { await api(`/knowledge/${source.split('/').map(encodeURIComponent).join('/')}`, { method: 'DELETE' }); },
+  ingest(file, scope) { const body = new FormData(); body.append('file', file); return api(`/knowledge/ingest?${knowledgeParams(scope)}`, { method: 'POST', body }); },
+  searchKnowledge(query, scope) { const params = knowledgeParams(scope); params.set('q', query.trim()); params.set('top_k', '5'); return api(`/knowledge/search?${params}`); },
+  async removeKnowledge(source, scope) { await api(`/knowledge/${source.split('/').map(encodeURIComponent).join('/')}?${knowledgeParams(scope)}`, { method: 'DELETE' }); },
+  reindexKnowledge(source, scope) { const params = knowledgeParams(scope); params.set('source_name', source); return api(`/knowledge/reindex?${params}`, { method: 'POST' }); },
+  assignKnowledge(source, scope) { return api('/knowledge/assign', { method: 'POST', body: { source_name: source, ...scope } }); },
   async removeResource(kind, id) { await api(`/${kind}/${id}`, { method: 'DELETE' }); },
   trash: () => api('/trash'),
   async restore(kind, id) { await api(`/trash/${kind}/${id}/restore`, { method: 'POST' }); },

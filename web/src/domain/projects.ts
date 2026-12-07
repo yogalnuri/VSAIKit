@@ -5,7 +5,7 @@ export type ProjectAgentAssignment = {
 
 export type ProjectChanges = {
   name: string; description: string; agents: ProjectAgentAssignment[];
-  prompt_ids: string[]; skill_ids: string[];
+  prompt_ids: string[]; skill_ids: string[]; model_ids: string[];
   allowed_mcp_ids: string[]; mcp_tools_json: Record<string, string[]>;
 };
 

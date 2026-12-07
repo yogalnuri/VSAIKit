@@ -29,6 +29,13 @@ def token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
 
+def _digest(token: str) -> str:
+    try:
+        return token_digest(token)
+    except UnicodeEncodeError as exc:
+        raise AccountError("Invalid or expired activation") from exc
+
+
 def normalize_email(email: str) -> str:
     value = email.strip().lower()
     try:
@@ -105,25 +112,26 @@ class AccountService:
         await self._repository.flush()
         return token
 
-    async def activate(self, token: str, password: str, expected_email: str | None = None) -> Account:
-        validate_password(password)
-        try:
-            digest = token_digest(token)
-        except UnicodeEncodeError as exc:
-            raise AccountError("Invalid or expired activation") from exc
+    async def _pending_activation(self, digest: str, expected_email: str | None) -> Account:
         user_id = await self._repository.activation_user_id(digest)
         if user_id is None:
             raise AccountError("Invalid or expired activation")
         user = await self._repository.user_by_id(user_id)
         invitation = await self._repository.activation(digest)
-        now = self._now()
-        if invitation is None or invitation.used_at is not None or invitation.expires_at <= now:
+        if invitation is None or invitation.used_at is not None or invitation.expires_at <= self._now():
             raise AccountError("Invalid or expired activation")
         if (
             user is None or not user.is_active or user.password_hash is not None
             or (expected_email is not None and user.email != normalize_email(expected_email))
         ):
             raise AccountError("Invalid or expired activation")
+        return user
+
+    async def activate(self, token: str, password: str, expected_email: str | None = None) -> Account:
+        validate_password(password)
+        digest = _digest(token)
+        user = await self._pending_activation(digest, expected_email)
+        now = self._now()
         user.password_hash = await self._hasher.hash(password)
         user.password_changed_at = now
         user.token_version += 1
@@ -131,6 +139,18 @@ class AccountService:
         await self._repository.use_activation(digest, now)
         await self._repository.flush()
         return user
+
+    async def activate_verified_identity(self, digest: str, verified_email: str) -> Account:
+        user = await self._pending_activation(digest, verified_email)
+        user.token_version += 1
+        self._repository.save_user(user)
+        await self._repository.use_activation(digest, self._now())
+        await self._repository.flush()
+        return user
+
+    async def active_user_id_for_email(self, email: str) -> UUID | None:
+        user = await self._repository.user_by_email(normalize_email(email))
+        return user.id if user is not None and user.is_active else None
 
     async def _check_password(self, user: Account | None, password: str) -> None:
         hashed = user.password_hash if user is not None and user.password_hash else _DUMMY_HASH

@@ -32,6 +32,10 @@ export class AccountSession {
     return result;
   }
 
+  saveAccessToken(origin: string, token: string): Promise<void> {
+    return this.tokens.save(origin, token);
+  }
+
   activate(origin: string, token: string, password: string, email: string): Promise<void> {
     return this.gateway.activate(origin, token, password, email);
   }

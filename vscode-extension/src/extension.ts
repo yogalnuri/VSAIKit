@@ -3,8 +3,10 @@ import { ExtensionLogger } from './infrastructure/logger';
 import { EditorActions } from './actions/editorActions';
 import { SidebarProvider } from './presentation/sidebarProvider';
 import { AccountSession } from './application/accounts';
+import { SsoLogin } from './application/sso';
+import { createLoopbackCallbackListener } from './infrastructure/loopbackCallback';
 import { collectWorkspaceContext } from './context/workspaceCollector';
-import { activateAccount, backendHealth, backendOrigin, BackendProvider, changePassword, identify, initialAdministrator, login, tokenKey } from './providers/backendProvider';
+import { activateAccount, backendHealth, backendOrigin, BackendProvider, changePassword, identify, initialAdministrator, login, ssoExchange, ssoProviders, ssoStart, tokenKey } from './providers/backendProvider';
 import { LocalGenkitProvider } from './providers/localGenkitProvider';
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -21,8 +23,17 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     (url, token) => new BackendProvider(url, token),
   );
+  const sso = new SsoLogin(
+    { providers: ssoProviders, start: ssoStart, exchange: ssoExchange },
+    {
+      listen: createLoopbackCallbackListener(),
+      openExternal: async (url) => {
+        if (!await vscode.env.openExternal(vscode.Uri.parse(url))) throw new Error('No se pudo abrir el navegador para el inicio de sesión SSO.');
+      },
+    },
+  );
   const sidebar = new SidebarProvider(context, {
-    accounts, editor, logger, origin, collectContext: collectWorkspaceContext,
+    accounts, sso, editor, logger, origin, collectContext: collectWorkspaceContext,
     local: () => {
       const config = vscode.workspace.getConfiguration('tfmAgents');
       return new LocalGenkitProvider(config.get<string>('localOllamaModel', 'qwen2.5-coder:7b'),

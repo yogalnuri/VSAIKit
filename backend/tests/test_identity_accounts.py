@@ -30,6 +30,9 @@ from app.identity.grants import (
     ResourceAccessError, ResourceType, authorize_resource, grant_resource,
 )
 from app.identity.tokens import create_token
+from app.core.config import settings
+from types import SimpleNamespace
+import jwt
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("IDENTITY_TEST_DATABASE_URL"), reason="Isolated identity database required"
@@ -50,6 +53,19 @@ class RecordingDelivery:
         if self.fail:
             raise InvitationDeliveryError("Unavailable")
         self.messages.append((email, token))
+
+
+def test_session_minutes_controls_access_token_lifetime():
+    user = SimpleNamespace(id=uuid.uuid4(), token_version=1, session_minutes=30)
+    payload = jwt.decode(create_token(user, "access"), settings.JWT_SECRET_KEY,
+                         algorithms=[settings.JWT_ALGORITHM], audience="ai-delivery-api",
+                         issuer="ai-delivery-identity")
+    assert payload["exp"] - payload["iat"] == 30 * 60
+    default_user = SimpleNamespace(id=uuid.uuid4(), token_version=1, session_minutes=None)
+    default_payload = jwt.decode(create_token(default_user, "access"), settings.JWT_SECRET_KEY,
+                                 algorithms=[settings.JWT_ALGORITHM], audience="ai-delivery-api",
+                                 issuer="ai-delivery-identity")
+    assert default_payload["exp"] - default_payload["iat"] == settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
 
 
 @pytest_asyncio.fixture

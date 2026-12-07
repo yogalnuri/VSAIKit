@@ -10,15 +10,21 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { message } from '@/application/configuration';
+import { SsoProviderLogo } from '@/components/sso-provider-logo';
+import { message, type Account, type Role } from '@/application/configuration';
 
-type Role = 'administrator' | 'manager' | 'developer';
-type Account = { id: string; email: string; full_name: string | null; role: Role; is_active: boolean };
-type AccountForm = { email: string; full_name: string; role: Role; is_active: boolean };
-const empty: AccountForm = { email: '', full_name: '', role: 'developer', is_active: true };
+type AccountForm = { email: string; full_name: string; role: Role; is_active: boolean; session_minutes: string };
+const empty: AccountForm = { email: '', full_name: '', role: 'developer', is_active: true, session_minutes: '' };
+const SESSION_MIN = 5;
+const SESSION_MAX = 43200;
 const labels: Record<Role, string> = {
   administrator: 'Administrador', manager: 'Gestor', developer: 'Developer',
 };
+
+function sessionLabel(minutes: number | null) {
+  if (minutes === null) return 'Por defecto';
+  return minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`;
+}
 
 export function UsersPanel() {
   const { configuration } = useServices();
@@ -34,6 +40,7 @@ export function UsersPanel() {
     setEditing(account ?? null);
     setForm(account ? {
       email: account.email, full_name: account.full_name ?? '', role: account.role, is_active: account.is_active,
+      session_minutes: account.session_minutes === null ? '' : String(account.session_minutes),
     } : empty);
     setError(''); setSuccess(''); setOpen(true);
   }
@@ -44,12 +51,18 @@ export function UsersPanel() {
     try {
       const email = form.email.trim();
       const fullName = form.full_name.trim() || null;
+      const sessionText = form.session_minutes.trim();
+      const sessionMinutes = sessionText === '' ? null : Number(sessionText);
+      if (sessionMinutes !== null && (!Number.isInteger(sessionMinutes) || sessionMinutes < SESSION_MIN || sessionMinutes > SESSION_MAX)) {
+        throw new Error(`La duración de sesión debe estar entre ${SESSION_MIN} y ${SESSION_MAX} minutos, o vacía para usar el valor por defecto.`);
+      }
       if (editing) {
         const changes: Partial<Omit<Account, 'id'>> = {};
         if (email !== editing.email) changes.email = email;
         if (fullName !== editing.full_name) changes.full_name = fullName;
         if (form.role !== editing.role) changes.role = form.role;
         if (form.is_active !== editing.is_active) changes.is_active = form.is_active;
+        if (sessionMinutes !== editing.session_minutes) changes.session_minutes = sessionMinutes;
         if (Object.keys(changes).length) {
           await configuration.saveAccount(editing.id, changes);
         }
@@ -101,10 +114,15 @@ export function UsersPanel() {
     <Card><CardContent>
       {!accounts && !loadError ? <p>Cargando usuarios...</p> : accounts?.length === 0 ? <p>No hay usuarios.</p> :
         <Table>
-          <TableHeader><TableRow><TableHead>Correo</TableHead><TableHead>Nombre</TableHead><TableHead>Rol</TableHead><TableHead>Estado</TableHead><TableHead>Acciones</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Correo</TableHead><TableHead>Nombre</TableHead>          <TableHead>Rol</TableHead><TableHead>Estado</TableHead><TableHead>Sesión</TableHead><TableHead>Acceso externo</TableHead><TableHead>Acciones</TableHead></TableRow></TableHeader>
           <TableBody>{accounts?.map((account) => <TableRow key={account.id}>
             <TableCell>{account.email}</TableCell><TableCell>{account.full_name || '—'}</TableCell>
-            <TableCell>{labels[account.role]}</TableCell><TableCell>{account.is_active ? 'Activo' : 'Inactivo'}</TableCell>
+            <TableCell>{labels[account.role]}</TableCell><TableCell>{account.is_active ? 'Activo' : 'Inactivo'}</TableCell><TableCell>{sessionLabel(account.session_minutes)}</TableCell>
+                      <TableCell>{account.external_providers.length ? <div className="flex flex-wrap gap-2">
+                        {account.external_providers.map((provider) => <span key={provider.id}
+                          className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs">
+                          <SsoProviderLogo id={provider.id} className="h-3 w-3" />{provider.name}</span>)}
+                      </div> : '—'}</TableCell>
             <TableCell><div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" disabled={busy} onClick={() => edit(account)}>Editar</Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void reissue(account)}>Nueva invitación</Button>
@@ -127,6 +145,9 @@ export function UsersPanel() {
             onChange={(event) => setForm({ ...form, role: event.target.value as Role })}>
             {Object.entries(labels).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
           </select></Field>
+          {editing && <Field label="Duración de sesión (minutos)"><Input type="number" min={SESSION_MIN} max={SESSION_MAX}
+            placeholder="Por defecto" value={form.session_minutes}
+            onChange={(event) => setForm({ ...form, session_minutes: event.target.value })} /></Field>}
           {editing && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.is_active}
             onChange={(event) => setForm({ ...form, is_active: event.target.checked })} /> Cuenta activa</label>}
           {editing && <p className="text-sm text-slate-500">Cambiar correo, rol o estado invalida las sesiones existentes.</p>}

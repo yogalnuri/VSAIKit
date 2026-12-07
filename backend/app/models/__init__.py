@@ -6,7 +6,7 @@ from app.models.mcp_server import MCPRegistryCatalog, MCPRegistryServer, MCPServ
 from app.models.prompt import PromptTemplate, PromptVersion
 from app.models.skill import AgentSkill, SkillPackage
 from app.models.user import User
-from app.models.project import Project, ProjectAgent, ProjectAgentMCP, ProjectAgentSkill, ProjectMCP, ProjectPrompt, ProjectSkill
+from app.models.project import Project, ProjectAgent, ProjectAgentMCP, ProjectAgentSkill, ProjectMCP, ProjectModel, ProjectPrompt, ProjectSkill
 
 __all__ = [
     "AgentConfig",
@@ -28,6 +28,7 @@ __all__ = [
     "ProjectAgentMCP",
     "ProjectAgentSkill",
     "ProjectMCP",
+    "ProjectModel",
     "ProjectPrompt",
     "ProjectSkill",
 ]

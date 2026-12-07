@@ -27,6 +27,7 @@ class IdentityAccount:
     password_hash: str | None = field(repr=False)
     password_changed_at: datetime | None
     token_version: int
+    session_minutes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,12 @@ class IdentityManagement:
     async def token_user(self, user_id: UUID, version: int) -> IdentityAccount:
         user = await self._repository.token_user(user_id)
         if user is None or not user.is_active or user.token_version != version or user.password_hash is None:
+            raise IdentityError("unauthorized", "Invalid or expired credentials")
+        return user
+
+    async def sso_user(self, user_id: UUID) -> IdentityAccount:
+        user = await self._repository.user(user_id)
+        if user is None or not user.is_active:
             raise IdentityError("unauthorized", "Invalid or expired credentials")
         return user
 

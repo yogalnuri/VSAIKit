@@ -37,6 +37,7 @@ class ExecutionInput:
     workspace_context: dict[str, Any]
     model_id: UUID | None
     mcp_server_ids: list[UUID] | None
+    project_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,7 @@ class ExecutionAccess(Protocol):
     def for_trace(self, trace: list[dict[str, Any]]) -> ExecutionAccess: ...
     async def require(self, resources: Iterable[tuple[ResourceType, UUID]]) -> UserRole: ...
     async def require_trace(self, trace: list[dict[str, Any]]) -> None: ...
+    async def require_project(self, project_id: UUID, agent_id: UUID | None = None) -> None: ...
 
 
 class ResumableWorkflow(Protocol):
@@ -111,6 +113,8 @@ class ExecutionService:
         self, data: ExecutionInput, owner_id: UUID, access: ExecutionAccess | None = None
     ) -> PreparedStart:
         marker = None
+        if data.project_id is not None and access is None:
+            raise ExecutionInvalid("Project execution requires identity authorization")
         if access is not None:
             resources = []
             if data.model_id:
@@ -119,6 +123,14 @@ class ExecutionService:
             role = await access.require(resources)
             marker = {"event": "identity_access_policy", "version": 1,
                       "knowledge": "global" if role == UserRole.ADMINISTRATOR else "none"}
+            if data.project_id is not None:
+                await access.require_project(data.project_id)
+                knowledge_agents = await self._repository.knowledge_agents()
+                if len(knowledge_agents) != 1:
+                    raise ExecutionInvalid("Knowledge agent configuration is invalid")
+                await access.require_project(data.project_id, knowledge_agents[0].id)
+                marker = {"event": "identity_access_policy", "version": 2,
+                          "knowledge": "project", "project_id": str(data.project_id)}
         if data.model_id is not None and not await self._repository.model_exists(data.model_id):
             raise ExecutionInvalid("LLM model does not exist")
         if data.mcp_server_ids:
@@ -136,6 +148,7 @@ class ExecutionService:
             access = access.for_trace(trace)
         execution_id = await self._repository.create(owner_id, data, trace)
         options = {
+            "project_id": str(data.project_id) if data.project_id else None,
             "model_id": str(data.model_id) if data.model_id else None,
             "mcp_server_ids": (
                 list(dict.fromkeys(str(item) for item in data.mcp_server_ids))

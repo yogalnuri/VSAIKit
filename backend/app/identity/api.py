@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from collections.abc import Awaitable, Callable
 from json import JSONDecodeError
 from typing import Annotated, Literal
+import logging
 from uuid import UUID
 
 import jwt
@@ -23,7 +24,9 @@ from app.application.identity_management import (
 from app.application.workflow_authorization import require_execution_scope
 from app.application.invitations import InvitationConfigurationError, InvitationUnconfirmedError
 from app.domain.execution_policy import WorkflowAccessError
-from app.composition import identity_management, invitation_service
+from app.domain.identity_token import SESSION_MINUTES_MAX, SESSION_MINUTES_MIN
+from app.application.sso import SsoProviderError
+from app.composition import identity_management, invitation_service, sso_gateway, sso_repository
 from app.db.seed import DEMO_EMAIL
 from app.identity.accounts import (
     PASSWORD_MAX_AGE_DAYS, AccountError, activate, change_password, create_account,
@@ -32,7 +35,7 @@ from app.identity.accounts import (
 from app.identity.grants import ResourceAccessError, ResourceType, grant_resource
 from app.identity.invitation_delivery import InvitationDelivery, InvitationDeliveryError
 from app.identity.models import IdentityGroup, IdentityUser
-from app.identity.tokens import create_token, decode_token, execution_allowed
+from app.identity.tokens import create_token, decode_token, execution_allowed, password_authentication
 
 class IdentityRoute(APIRoute):
     def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
@@ -61,11 +64,21 @@ async def identity_session(request: Request):
 
 Session = Annotated[AsyncSession, Depends(identity_session)]
 Token = Annotated[str, Depends(oauth2)]
+logger = logging.getLogger(__name__)
 
 
 def _account(user: IdentityUser) -> IdentityAccount:
     return IdentityAccount(user.id, user.email, user.full_name, UserRole(user.role), user.is_active,
-                           user.password_hash, user.password_changed_at, user.token_version)
+                           user.password_hash, user.password_changed_at, user.token_version,
+                           user.session_minutes)
+
+
+def _configured_sso_providers() -> list:
+    try:
+        return list(sso_gateway().providers().values())
+    except SsoProviderError:
+        logger.error("SSO provider configuration is invalid; external providers omitted from user list")
+        return []
 
 
 def _identity_error(exc: IdentityError) -> HTTPException:
@@ -103,7 +116,8 @@ async def token_user(session: AsyncSession, token: str, purpose: str) -> Identit
 async def current_user(session: Session, token: Token) -> IdentityUser:
     user = await token_user(session, token, "access")
     try:
-        require_unexpired_password(_account(user), datetime.now(timezone.utc))
+        if password_authentication(token):
+            require_unexpired_password(_account(user), datetime.now(timezone.utc))
     except IdentityError as exc:
         raise _identity_error(exc) from exc
     return user
@@ -175,6 +189,16 @@ class UserRead(BaseModel):
     full_name: str | None
     role: UserRole
     is_active: bool
+    session_minutes: int | None = None
+
+
+class ExternalProviderRead(BaseModel):
+    id: str
+    name: str
+
+
+class UserListItem(UserRead):
+    external_providers: list[ExternalProviderRead]
 
 
 class NewAccount(BaseModel):
@@ -214,10 +238,11 @@ class UserUpdate(BaseModel):
     full_name: str | None = Field(default=None, max_length=255)
     role: UserRole | None = None
     is_active: bool | None = None
+    session_minutes: int | None = Field(default=None, ge=SESSION_MINUTES_MIN, le=SESSION_MINUTES_MAX)
 
     @model_validator(mode="after")
     def reject_nulls(self):
-        for field in self.model_fields_set - {"full_name"}:
+        for field in self.model_fields_set - {"full_name", "session_minutes"}:
             if getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
         return self
@@ -445,12 +470,20 @@ async def create_user(payload: UserCreate, response: Response, session: Session,
     return NewAccount(user=UserRead.model_validate(user))
 
 
-@router.get("/users", response_model=list[UserRead])
+@router.get("/users", response_model=list[UserListItem])
 async def list_users(session: Session, actor: CurrentUser):
     try:
-        return await identity_management(session)[0].list_users(_account(actor))
+        users = await identity_management(session)[0].list_users(_account(actor))
     except IdentityError as exc:
         raise _identity_error(exc) from exc
+    linked = await sso_repository(session).issuers_by_user([user.id for user in users])
+    providers = _configured_sso_providers()
+    return [UserListItem(
+        id=user.id, email=user.email, full_name=user.full_name, role=user.role, is_active=user.is_active,
+        session_minutes=user.session_minutes,
+        external_providers=[ExternalProviderRead(id=p.id, name=p.name) for p in providers
+                            if p.issuer in linked.get(user.id, set())],
+    ) for user in users]
 
 
 @router.patch("/users/{user_id}", response_model=UserRead)

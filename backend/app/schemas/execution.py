@@ -12,6 +12,7 @@ class ExecutionCreate(BaseModel):
     workflow_type: Literal["auto", "incidencia", "requerimiento", "consulta"] = "auto"
     workspace_context: dict[str, Any] = Field(default_factory=dict)
     model_id: UUID | None = None
+    project_id: UUID | None = None
     mcp_server_ids: list[UUID] | None = Field(default=None, max_length=100)
 
     @field_validator("ticket_text")

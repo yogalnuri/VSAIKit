@@ -4,19 +4,29 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.datastructures import UploadFile
 
 from app.api.deps import get_current_user, get_db
-from app.domain.authorization import UserRole
+from app.application.knowledge import KnowledgeSource
+from app.domain.authorization import AccessContext, UserRole
+from app.domain.knowledge import KnowledgeForbidden, KnowledgeNotFound, KnowledgeScope
+from app.composition import knowledge_policy
 from app.identity.api import current_user
+from app.identity.grants import authorize_resource
 from app.identity.workflow_access import identity_bearer, reject_identity_mode
 from app.services.rag_service import EmbeddingError, RAGService
 
+
+async def reject_legacy_project_scope(project_id: UUID | None = None, agent_id: UUID | None = None) -> None:
+    if project_id is not None or agent_id is not None:
+        raise HTTPException(status_code=403, detail="Project knowledge requires identity authorization")
+
+
 router = APIRouter(
     prefix="/knowledge", tags=["knowledge"],
-    dependencies=[Depends(reject_identity_mode), Depends(get_current_user)],
+    dependencies=[Depends(reject_identity_mode), Depends(get_current_user), Depends(reject_legacy_project_scope)],
 )
 # Sustituye al router legacy en el modo de identidad.
 identity_router = APIRouter(prefix="/knowledge", tags=["knowledge"])
@@ -25,24 +35,52 @@ MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
 
 
 class IdentityKnowledgeAccess:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], token: str):
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], token: str,
+                 application_session: AsyncSession | None = None, scope: KnowledgeScope = KnowledgeScope()):
         self._sessions = sessions
         self._token = token
+        self._application_session = application_session
+        self.scope = scope
+
+    def for_scope(self, scope: KnowledgeScope) -> "IdentityKnowledgeAccess":
+        return IdentityKnowledgeAccess(self._sessions, self._token, self._application_session, scope)
 
     async def require(self) -> None:
         async with self._sessions() as session:
             user = await current_user(session, self._token)
-            if user.role != UserRole.ADMINISTRATOR:
-                raise HTTPException(status_code=403, detail="Operation not authorized")
+            if self.scope.project_id is None:
+                if user.role != UserRole.ADMINISTRATOR:
+                    raise HTTPException(status_code=403, detail="Operation not authorized")
+                return
+            if self._application_session is None:
+                raise HTTPException(status_code=503, detail="Project knowledge unavailable")
+
+            async def authorize(kind, item_id):
+                if not await authorize_resource(session, user, kind, item_id):
+                    raise HTTPException(status_code=404, detail="Agente no disponible.")
+
+            try:
+                await knowledge_policy(self._application_session).require(
+                    AccessContext(user.id, UserRole(user.role)), self.scope, authorize,
+                )
+            except KnowledgeForbidden as exc:
+                raise HTTPException(status_code=403, detail=str(exc)) from exc
+            except KnowledgeNotFound as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 async def strict_knowledge_access(
     request: Request, token: Annotated[str, Depends(identity_bearer)],
+    session: DB, project_id: UUID | None = None, agent_id: UUID | None = None,
 ) -> IdentityKnowledgeAccess:
     sessions = getattr(request.app.state, "identity_sessions", None)
     if not callable(sessions):
         raise HTTPException(status_code=503, detail="Identity service unavailable")
-    access = IdentityKnowledgeAccess(sessions, token)
+    try:
+        scope = KnowledgeScope(project_id, agent_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    access = IdentityKnowledgeAccess(sessions, token, session, scope)
     await access.require()
     return access
 
@@ -73,6 +111,24 @@ class SearchResult(BaseModel):
     content: str
     metadata_json: dict
     score: float
+    project_id: UUID | None = None
+    agent_id: UUID | None = None
+
+
+class SourceResult(BaseModel):
+    source_name: str
+    project_id: UUID | None
+    agent_id: UUID | None
+    chunks: int
+    pending: int
+
+
+class AssignDocument(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_name: str = Field(min_length=1, max_length=255)
+    project_id: UUID
+    agent_id: UUID | None = None
 
 
 @router.post(
@@ -131,7 +187,12 @@ async def _ingest(
     if access is not None:
         await access.require()
     try:
-        count = await service.ingest_document(document.source_name, document.content)
+        if access is None:
+            count = await service.ingest_document(document.source_name, document.content)
+        else:
+            count = await service.ingest_document(
+                document.source_name, document.content, scope=access.scope, authorize=access.require,
+            )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except EmbeddingError as exc:
@@ -148,9 +209,11 @@ async def search(
     return await _search(service, q, top_k)
 
 
-async def _search(service: RAGService, q: str, top_k: int) -> list[dict]:
+async def _search(service: RAGService, q: str, top_k: int, access: IdentityKnowledgeAccess | None = None) -> list[dict]:
     try:
-        return await service.search_similar(q, top_k)
+        if access is None:
+            return await service.search_similar(q, top_k)
+        return await service.search_similar(q, top_k, scope=access.scope, authorize=access.require)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except EmbeddingError as exc:
@@ -162,8 +225,12 @@ async def delete_source(source_name: str, service: KnowledgeService) -> None:
     await _delete_source(source_name, service)
 
 
-async def _delete_source(source_name: str, service: RAGService) -> None:
-    if not await service.delete_source(source_name):
+async def _delete_source(source_name: str, service: RAGService, access: IdentityKnowledgeAccess | None = None) -> None:
+    if access is None:
+        count = await service.delete_source(source_name)
+    else:
+        count = await service.delete_source(source_name, scope=access.scope, authorize=access.require)
+    if not count:
         raise HTTPException(status_code=404, detail="Source not found")
 
 
@@ -195,10 +262,43 @@ async def identity_search(
     top_k: Annotated[int, Query(ge=1, le=100)] = 5,
 ) -> list[dict]:
     await access.require()
-    return await _search(service, q, top_k)
+    return await _search(service, q, top_k, access)
+
+
+@identity_router.get("/sources", response_model=list[SourceResult])
+async def identity_sources(service: KnowledgeService, access: KnowledgeAccess) -> list[KnowledgeSource]:
+    return await service.sources(access.scope, access.require)
+
+
+@identity_router.post("/reindex", response_model=IngestResult)
+async def identity_reindex(
+    service: KnowledgeService, access: KnowledgeAccess,
+    source_name: Annotated[str, Query(min_length=1, max_length=255)],
+) -> IngestResult:
+    try:
+        count = await service.reindex(source_name, access.scope, access.require)
+    except EmbeddingError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except KnowledgeNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return IngestResult(source_name=source_name, chunks_created=count)
+
+
+@identity_router.post("/assign", response_model=IngestResult)
+async def identity_assign(
+    payload: AssignDocument, service: KnowledgeService, access: KnowledgeAccess,
+) -> IngestResult:
+    global_access = access.for_scope(KnowledgeScope())
+    target_scope = KnowledgeScope(payload.project_id, payload.agent_id)
+    target = access.for_scope(target_scope)
+    try:
+        count = await service.assign_source(payload.source_name, target_scope, global_access.require, target.require)
+    except KnowledgeNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return IngestResult(source_name=payload.source_name, chunks_created=count)
 
 
 @identity_router.delete("/{source_name:path}", status_code=status.HTTP_204_NO_CONTENT)
 async def identity_delete_source(source_name: str, service: KnowledgeService, access: KnowledgeAccess) -> None:
     await access.require()
-    await _delete_source(source_name, service)
+    await _delete_source(source_name, service, access)

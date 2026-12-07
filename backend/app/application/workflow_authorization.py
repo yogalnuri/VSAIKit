@@ -54,8 +54,9 @@ async def require_knowledge(
 
 
 async def require_trace(
-    trace: list[dict[str, Any]], knowledge_scope: Literal["none", "global"] | None,
+    trace: list[dict[str, Any]], knowledge_scope: Literal["none", "global", "project"] | None,
     require: Callable[[Iterable[tuple[ResourceType, UUID]]], Awaitable[UserRole]],
+    project_access: Callable[[UUID], Awaitable[None]] | None = None,
 ) -> None:
     scope, resources = execution_trace_policy(trace)
     if knowledge_scope is not None and scope != knowledge_scope:
@@ -63,6 +64,10 @@ async def require_trace(
     role = await require(resources)
     if scope == "global" and role != UserRole.ADMINISTRATOR:
         raise WorkflowAccessError("Global knowledge access is not authorized")
+    if scope == "project":
+        if project_access is None:
+            raise WorkflowAccessError("Project knowledge authorization is unavailable")
+        await project_access(UUID(trace[0]["project_id"]))
 
 
 def require_execution_scope(allowed: bool) -> None:
