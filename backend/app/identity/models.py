@@ -81,15 +81,23 @@ class ResourceGrant(IdentityBase):
     __tablename__ = "resource_grants"
     __table_args__ = (
         UniqueConstraint("group_id", "resource_type", "resource_id", name="uq_identity_resource_grant"),
+        UniqueConstraint("user_id", "resource_type", "resource_id", name="uq_identity_user_resource_grant"),
         CheckConstraint(
-            "resource_type IN ('agent', 'prompt', 'model', 'skill', 'mcp')",
+            "resource_type IN ('agent', 'prompt', 'model', 'skill', 'mcp', 'project')",
             name="ck_identity_resource_type",
+        ),
+        CheckConstraint(
+            "(group_id IS NULL) <> (user_id IS NULL)",
+            name="ck_identity_resource_grant_target",
         ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    group_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("groups.id", ondelete="CASCADE"), index=True, nullable=False
+    group_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
     )
     resource_type: Mapped[str] = mapped_column(String(20), nullable=False)
     resource_id: Mapped[uuid.UUID] = mapped_column(index=True, nullable=False)

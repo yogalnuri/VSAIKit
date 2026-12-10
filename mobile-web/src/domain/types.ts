@@ -24,10 +24,21 @@ export interface MCPServer {
   is_active: boolean;
 }
 
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  prompt_ids: string[];
+  skill_ids: string[];
+  model_ids: string[];
+  allowed_mcp_ids: string[];
+}
+
 export interface ExecutionOptions {
   workflowType: 'auto' | 'incidencia' | 'requerimiento' | 'consulta';
   modelId?: string;
   mcpServerIds?: string[];
+  projectId?: string;
 }
 
 export interface KnowledgeResult {

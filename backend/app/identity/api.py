@@ -32,7 +32,10 @@ from app.identity.accounts import (
     PASSWORD_MAX_AGE_DAYS, AccountError, activate, change_password, create_account,
     issue_activation, normalize_email, verify_credentials,
 )
-from app.identity.grants import ResourceAccessError, ResourceType, grant_resource
+from app.identity.grants import (
+    ResourceAccessError, ResourceType, grant_resource, grant_user_resource, resource_assignments,
+    revoke_user_resource, user_resource_ids,
+)
 from app.identity.invitation_delivery import InvitationDelivery, InvitationDeliveryError
 from app.identity.models import IdentityGroup, IdentityUser
 from app.identity.tokens import create_token, decode_token, execution_allowed, password_authentication
@@ -285,6 +288,11 @@ class GrantRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     resource_type: ResourceType
     resource_id: UUID
+
+
+class ResourceAssignmentsRead(BaseModel):
+    group_ids: list[UUID]
+    user_ids: list[UUID]
 
 
 def require_admin(actor: IdentityUser) -> None:
@@ -668,4 +676,60 @@ async def remove_resource(
     except IdentityError as exc:
         raise _identity_error(exc) from exc
     await session.commit()
+    return Response(status_code=204)
+
+
+@router.get("/resources/{resource_type}/{resource_id}/assignments", response_model=ResourceAssignmentsRead)
+async def get_resource_assignments(
+    resource_type: ResourceType, resource_id: UUID, session: Session, actor: CurrentUser,
+):
+    try:
+        groups, users = await resource_assignments(session, actor, resource_type, resource_id)
+    except ResourceAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return ResourceAssignmentsRead(group_ids=sorted(groups), user_ids=sorted(users))
+
+
+@router.get("/users/{user_id}/resources/{resource_type}", response_model=list[UUID])
+async def list_user_resources(user_id: UUID, resource_type: ResourceType, session: Session, actor: CurrentUser):
+    try:
+        return await user_resource_ids(session, actor, user_id, resource_type)
+    except ResourceAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.put(
+    "/users/{user_id}/resources/{resource_type}/{resource_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def assign_user_resource(
+    user_id: UUID, resource_type: ResourceType, resource_id: UUID,
+    request: Request, session: Session, actor: CurrentUser,
+):
+    try:
+        await grant_user_resource(
+            session, actor, user_id, resource_type, resource_id, request.app.state.resource_exists
+        )
+        await session.commit()
+    except ResourceAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except IntegrityError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="Resource assignment changed concurrently") from exc
+    return Response(status_code=204)
+
+
+@router.delete(
+    "/users/{user_id}/resources/{resource_type}/{resource_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def revoke_user_resource_route(
+    user_id: UUID, resource_type: ResourceType, resource_id: UUID,
+    session: Session, actor: CurrentUser,
+):
+    try:
+        await revoke_user_resource(session, actor, user_id, resource_type, resource_id)
+        await session.commit()
+    except ResourceAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     return Response(status_code=204)

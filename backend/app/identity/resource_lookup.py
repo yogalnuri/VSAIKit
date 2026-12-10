@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.identity.grants import ResourceType
 from app.models import AgentConfig, LLMModelConfig, MCPServerConfig, PromptTemplate, SkillPackage
+from app.models.project import Project
 
 RESOURCE_MODELS = {
     ResourceType.AGENT: AgentConfig,
@@ -12,6 +13,7 @@ RESOURCE_MODELS = {
     ResourceType.MODEL: LLMModelConfig,
     ResourceType.SKILL: SkillPackage,
     ResourceType.MCP: MCPServerConfig,
+    ResourceType.PROJECT: Project,
 }
 
 

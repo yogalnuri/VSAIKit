@@ -1,4 +1,4 @@
-import type { ConfigurationPort, Query, GroupDetails } from '@/application/configuration';
+import type { ConfigurationPort, Query, GroupDetails, ProjectAssignments } from '@/application/configuration';
 import { api } from './configuration-http';
 import type { KnowledgeScope } from '@/domain/configuration';
 
@@ -22,18 +22,23 @@ function queryPath(query: Query): string {
 export const configurationHttp: ConfigurationPort = {
   load: (query) => api(queryPath(query)),
   async groupDetails(id) {
-    const [members, users, grants, agent, prompt, model, mcp, skill] = await Promise.all([
+    const [members, users, grants, agent, prompt, model, mcp, skill, project] = await Promise.all([
       api<GroupDetails['members']>(`/groups/${id}/members`), api<GroupDetails['users']>('/users'),
       api<GroupDetails['grants']>(`/groups/${id}/resources`), api<GroupDetails['resources']['agent']>('/agents'),
       api<GroupDetails['resources']['prompt']>('/prompts'), api<GroupDetails['resources']['model']>('/models'),
       api<GroupDetails['resources']['mcp']>('/mcp-servers'), api<GroupDetails['resources']['skill']>('/skills'),
+      api<GroupDetails['resources']['project']>('/projects'),
     ]);
-    return { members, users, grants, resources: { agent, prompt, model, mcp, skill } };
+    return { members, users, grants, resources: { agent, prompt, model, mcp, skill, project } };
   },
   async saveGroup(id, body) { await api(id ? `/groups/${id}` : '/groups', { method: id ? 'PATCH' : 'POST', body }); },
   async removeGroup(id) { await api(`/groups/${id}`, { method: 'DELETE' }); },
   async setMember(group, user, manager) { await api(`/groups/${group}/members/${user}`, { method: manager === null ? 'DELETE' : 'PUT', body: manager === null ? undefined : { is_manager: manager } }); },
   async setGrant(group, kind, id, assigned) { await api(`/groups/${group}/resources/${kind}/${id}`, { method: assigned ? 'PUT' : 'DELETE' }); },
+  projects: () => api<GroupDetails['resources']['project']>('/projects'),
+  userProjects: (user) => api<string[]>(`/users/${user}/resources/project`),
+  projectAssignments: (project) => api<ProjectAssignments>(`/resources/project/${project}/assignments`),
+  async setUserProject(user, project, assigned) { await api(`/users/${user}/resources/project/${project}`, { method: assigned ? 'PUT' : 'DELETE' }); },
   async saveAccount(id, body) { await api(id ? `/users/${id}` : '/users', { method: id ? 'PATCH' : 'POST', body }); },
   async sendInvitation(id) { await api(`/users/${id}/activation`, { method: 'POST' }); },
   async revokeInvitation(id) { await api(`/users/${id}/activation`, { method: 'DELETE' }); },

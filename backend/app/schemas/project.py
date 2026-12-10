@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -72,3 +73,61 @@ class ProjectAgentEffective(BaseModel):
     skill_ids: list[UUID]
     allowed_mcp_ids: list[UUID]
     mcp_tools_json: dict[str, list[str]]
+
+
+class ProjectBundleAgent(BaseModel):
+    id: UUID
+    name: str
+    role: str
+    description: str | None
+    version: int
+    prompt_id: UUID | None
+    skill_ids: list[UUID]
+    mcp_tools_json: dict[str, list[str]]
+    tools: list[str]
+    requires_approval: bool
+    agent_sections: dict[str, str]
+
+
+class ProjectBundlePrompt(BaseModel):
+    id: UUID
+    slug: str
+    name: str
+    description: str | None
+    version: int
+    system_prompt: str
+    user_prompt_template: str
+    output_schema_json: dict[str, Any] | None
+    tools: list[str]
+
+
+class ProjectBundleSkill(BaseModel):
+    id: UUID
+    name: str
+    title: str
+    description: str | None
+    format: str
+    entrypoint: str
+    files: dict[str, str]
+    tools: list[str]
+    mcp_tools_json: dict[str, list[str]]
+
+
+class ProjectBundleMCP(BaseModel):
+    id: UUID
+    name: str
+    description: str
+    transport_type: str
+    command_or_url: str
+    args: list[str]
+    enabled_tools: list[str]
+
+
+class ProjectBundle(BaseModel):
+    """Installable snapshot of a project. Secrets (env vars and headers) are never included."""
+
+    project: ProjectRead
+    agents: list[ProjectBundleAgent]
+    prompts: list[ProjectBundlePrompt]
+    skills: list[ProjectBundleSkill]
+    mcp_servers: list[ProjectBundleMCP]

@@ -1,7 +1,7 @@
 {
   "name": "ai-delivery-control-plane",
   "displayName": "AI Delivery Control Plane",
-  "description": "Asistente de desarrollo con flujos de agentes y revisión de parches.",
+  "description": "Cliente para descargar e instalar proyectos de agentes en el proyecto local.",
   "version": "0.1.0",
   "publisher": "tfm-local",
   "license": "MIT",
@@ -12,29 +12,58 @@
   "engines": {
     "vscode": "^1.95.0"
   },
-  "categories": ["AI", "Other"],
+  "categories": [
+    "AI",
+    "Other"
+  ],
   "main": "./dist/extension.js",
-  "activationEvents": ["onView:tfmAgents.sidebar"],
+  "activationEvents": [
+    "onView:tfmAgents.sidebar"
+  ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
-        { "id": "tfmAgents", "title": "AI Delivery", "icon": "media/icon.svg" }
+        {
+          "id": "tfmAgents",
+          "title": "AI Delivery",
+          "icon": "media/icon.svg"
+        }
       ]
     },
     "views": {
       "tfmAgents": [
-        { "id": "tfmAgents.sidebar", "name": "AI Delivery", "type": "webview" }
+        {
+          "id": "tfmAgents.sidebar",
+          "name": "AI Delivery",
+          "type": "webview"
+        }
       ]
     },
     "commands": [
-      { "command": "tfmAgents.analyzeSelection", "title": "AI Delivery: Analizar selección" },
-      { "command": "tfmAgents.solveIssue", "title": "AI Delivery: Resolver incidencia" },
-      { "command": "tfmAgents.openSettings", "title": "AI Delivery: Abrir configuración" },
-      { "command": "tfmAgents.login", "title": "AI Delivery: Iniciar sesión" },
-      { "command": "tfmAgents.activateAccount", "title": "AI Delivery: Activar cuenta" },
-      { "command": "tfmAgents.changePassword", "title": "AI Delivery: Cambiar contraseña" },
-      { "command": "tfmAgents.logout", "title": "AI Delivery: Cerrar sesión" },
-      { "command": "tfmAgents.acceptPatch", "title": "AI Delivery: Aceptar parche revisado" }
+      {
+        "command": "tfmAgents.openProjects",
+        "title": "AI Delivery: Abrir proyectos"
+      },
+      {
+        "command": "tfmAgents.openSettings",
+        "title": "AI Delivery: Abrir configuración"
+      },
+      {
+        "command": "tfmAgents.login",
+        "title": "AI Delivery: Iniciar sesión"
+      },
+      {
+        "command": "tfmAgents.activateAccount",
+        "title": "AI Delivery: Activar cuenta"
+      },
+      {
+        "command": "tfmAgents.changePassword",
+        "title": "AI Delivery: Cambiar contraseña"
+      },
+      {
+        "command": "tfmAgents.logout",
+        "title": "AI Delivery: Cerrar sesión"
+      }
     ],
     "configuration": {
       "title": "AI Delivery Control Plane",
@@ -55,11 +84,6 @@
           "scope": "machine",
           "default": "http://127.0.0.1:11434",
           "description": "Origen local de Ollama."
-        },
-        "tfmAgents.offline": {
-          "type": "boolean",
-          "default": false,
-          "description": "Usar Genkit y Ollama en vez del backend."
         }
       }
     }
@@ -68,7 +92,6 @@
     "compile": "tsc --noEmit",
     "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js --sourcemap",
     "test": "esbuild tests/core.test.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/core.test.cjs && node --test dist/core.test.cjs",
-    "test:live": "esbuild tests/local.live.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/local.live.cjs && node dist/local.live.cjs",
     "vscode:prepublish": "npm run compile && npm run build",
     "package": "vsce package --out ai-delivery-control-plane-0.1.0.vsix"
   },

@@ -7,11 +7,26 @@ from pydantic import ValidationError
 from app.application.mcp_bindings import MCPBindingRepository
 from app.application.projects import (
     ProjectAssignmentRepository, ProjectAssignmentService, ProjectAssignments,
-    ProjectForbidden, Resource,
+    ProjectForbidden, ProjectRepository, ProjectService, Resource,
 )
-from app.domain.authorization import ResourceType
+from app.domain.authorization import AccessContext, ResourceType, UserRole
 from app.domain.projects import ProjectAssignmentError
 from app.schemas.project import ProjectWrite
+
+
+@pytest.mark.asyncio
+async def test_developers_list_only_granted_projects_while_admins_list_all():
+    granted = uuid4()
+    repository = AsyncMock(spec=ProjectRepository)
+    service = ProjectService(repository, AsyncMock(spec=ProjectAssignmentService))
+    developer = AccessContext(uuid4(), UserRole.DEVELOPER)
+
+    await service.list_accessible(developer, [granted])
+    repository.list_projects_by_ids.assert_awaited_once_with([granted])
+    repository.list_projects.assert_not_awaited()
+
+    await service.list_accessible(AccessContext(uuid4(), UserRole.ADMINISTRATOR), [])
+    repository.list_projects.assert_awaited_once_with(None)
 
 
 @pytest.mark.asyncio

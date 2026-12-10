@@ -23,8 +23,10 @@ class KnowledgePolicy:
                 raise KnowledgeForbidden("Global knowledge access is not authorized")
             return
         project = await self._projects.get_project(scope.project_id)
-        if project is None or not can_access_project(actor.role, actor.user_id, project.owner_id):
+        if project is None:
             raise KnowledgeNotFound("Proyecto no encontrado.")
+        if not can_access_project(actor.role, actor.user_id, project.owner_id):
+            await authorize(ResourceType.PROJECT, scope.project_id)
         if scope.agent_id is not None:
             if not any(item.agent_id == scope.agent_id for item in project.assignments.agents):
                 raise KnowledgeNotFound("Agente no asignado al proyecto.")

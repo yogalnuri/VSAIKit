@@ -7,15 +7,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db
 from app.application.projects import ProjectConflict, ProjectForbidden, ProjectNotFound
-from app.composition import project_service
+from app.composition import project_assignment_service, project_service
 from app.domain.authorization import AccessContext, ResourceType, UserRole
 from app.domain.errors import MCPBindingError
 from app.domain.projects import ProjectAssignmentError, can_manage_projects
 from app.identity.api import CurrentUser, IdentityRoute, Session
-from app.identity.grants import authorize_resource
+from app.identity.grants import authorize_resource, granted_resource_ids
 from app.identity.models import IdentityUser
+from app.infrastructure.project_repository import SqlAlchemyProjectRepository
+from app.models import AgentConfig, MCPServerConfig, PromptTemplate, SkillPackage
 from app.models.project import Project
-from app.schemas.project import ProjectAgentEffective, ProjectRead, ProjectWrite
+from app.schemas.project import (
+    ProjectAgentEffective, ProjectBundle, ProjectBundleAgent, ProjectBundleMCP, ProjectBundlePrompt,
+    ProjectBundleSkill, ProjectRead, ProjectWrite,
+)
 from app.services.projects import (
     Authorize, effective_schema, project_read_schema, project_write_data,
 )
@@ -67,6 +72,13 @@ async def list_projects(session: DB, actor: CurrentUser):
         return [project_read_schema(project) for project in projects]
     except ProjectForbidden as exc:
         raise _project_error(exc) from exc
+
+
+@router.get("/accessible", response_model=list[ProjectRead])
+async def list_accessible_projects(session: DB, identity: Session, actor: CurrentUser):
+    granted = await granted_resource_ids(identity, actor, ResourceType.PROJECT)
+    projects = await project_service(session, _unused_authorizer).list_accessible(_actor(actor), granted)
+    return [project_read_schema(project) for project in projects]
 
 
 async def persist(
@@ -153,3 +165,67 @@ async def get_effective_agent(item_id: UUID, agent_id: UUID, session: DB, identi
         raise _project_error(exc) from exc
     except (ProjectAssignmentError, MCPBindingError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/{item_id}/bundle", response_model=ProjectBundle)
+async def get_project_bundle(item_id: UUID, session: DB, identity: Session, actor: CurrentUser):
+    if UserRole(actor.role) != UserRole.ADMINISTRATOR and item_id not in await granted_resource_ids(
+        identity, actor, ResourceType.PROJECT
+    ):
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+    data = await SqlAlchemyProjectRepository(session).get_project(item_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+    assignments = project_assignment_service(session, resource_authorizer(identity, actor))
+    try:
+        effective = [
+            await assignments.effective_agent(item_id, assignment, data.assignments.mcp_tools)
+            for assignment in data.assignments.agents
+        ]
+    except (ProjectAssignmentError, MCPBindingError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    prompt_ids = {*data.assignments.prompt_ids, *(item.prompt_id for item in effective if item.prompt_id)}
+    skill_ids = {*data.assignments.skill_ids, *(skill for item in effective for skill in item.skill_ids)}
+    mcp_ids = {*data.assignments.mcp_ids, *(UUID(key) for item in effective for key in item.mcp_tools)}
+
+    agents = []
+    for item in effective:
+        agent = await session.get(AgentConfig, item.agent_id)
+        agents.append(ProjectBundleAgent(
+            id=agent.id, name=agent.name, role=agent.role, description=agent.description, version=agent.version,
+            prompt_id=item.prompt_id, skill_ids=item.skill_ids, mcp_tools_json=item.mcp_tools,
+            tools=list(agent.tools), requires_approval=agent.requires_approval,
+            agent_sections=dict(agent.agent_sections),
+        ))
+    prompts = []
+    for prompt_id in prompt_ids:
+        prompt = await session.get(PromptTemplate, prompt_id)
+        if prompt is not None:
+            prompts.append(ProjectBundlePrompt(
+                id=prompt.id, slug=prompt.slug, name=prompt.name, description=prompt.description,
+                version=prompt.version, system_prompt=prompt.system_prompt,
+                user_prompt_template=prompt.user_prompt_template, output_schema_json=prompt.output_schema_json,
+                tools=list(prompt.tools),
+            ))
+    skills = []
+    for skill_id in skill_ids:
+        skill = await session.get(SkillPackage, skill_id)
+        if skill is not None:
+            skills.append(ProjectBundleSkill(
+                id=skill.id, name=skill.name, title=skill.title, description=skill.description,
+                format=skill.format, entrypoint=skill.entrypoint, files=dict(skill.files),
+                tools=list(skill.tools), mcp_tools_json=dict(skill.mcp_tools_json),
+            ))
+    mcp_servers = []
+    for mcp_id in mcp_ids:
+        server = await session.get(MCPServerConfig, mcp_id)
+        if server is not None:
+            mcp_servers.append(ProjectBundleMCP(
+                id=server.id, name=server.name, description=server.description,
+                transport_type=server.transport_type, command_or_url=server.command_or_url,
+                args=list(server.args_json), enabled_tools=list(server.enabled_tools_json),
+            ))
+    return ProjectBundle(
+        project=project_read_schema(data), agents=agents, prompts=prompts, skills=skills, mcp_servers=mcp_servers,
+    )

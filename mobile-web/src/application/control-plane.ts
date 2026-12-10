@@ -1,4 +1,4 @@
-import type { Agent, Execution, ExecutionOptions, KnowledgeResult, MCPServer, Model, SsoProvider, WorkflowEvent } from '@/domain/types';
+import type { Agent, Execution, ExecutionOptions, KnowledgeResult, MCPServer, Model, Project, SsoProvider, WorkflowEvent } from '@/domain/types';
 
 export type LoginStep = 'password' | 'activation' | 'initial_administrator';
 
@@ -18,6 +18,7 @@ export interface ControlPlane {
   listAgents(): Promise<Agent[]>;
   listModels(): Promise<Model[]>;
   listMCPServers(): Promise<MCPServer[]>;
+  listAccessibleProjects(): Promise<Project[]>;
   assignModel(agentId: string, modelId: string): Promise<void>;
   searchKnowledge(query: string): Promise<KnowledgeResult[]>;
   start(ticket: string, options: ExecutionOptions, onEvent: (event: WorkflowEvent) => void): Promise<void>;
@@ -58,6 +59,7 @@ export class MobileControlPlane {
   listAgents() { return this.api.listAgents(); }
   listModels() { return this.api.listModels(); }
   listMCPServers() { return this.api.listMCPServers(); }
+  listAccessibleProjects() { return this.api.listAccessibleProjects(); }
   searchKnowledge(query: string) {
     if (!query.trim()) throw new Error('Introduce una consulta.');
     return this.api.searchKnowledge(query.trim());

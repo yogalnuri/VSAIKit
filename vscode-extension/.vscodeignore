@@ -5,6 +5,4 @@ tsconfig.json
 *.map
 dist/**/*.map
 dist/core.test.cjs
-dist/host.test.cjs
-dist/local.live.cjs
 .vscode/**

@@ -73,3 +73,24 @@ class ScopedKnowledgeTests(unittest.IsolatedAsyncioTestCase):
             )
         resources.resource.assert_not_awaited()
         authorize.assert_not_awaited()
+
+    async def test_developer_project_access_depends_on_project_grant(self):
+        from app.application.projects import Project, ProjectAssignments
+        from app.domain.authorization import ResourceType
+        from datetime import datetime, timezone
+        owner, developer, project_id = uuid4(), uuid4(), uuid4()
+        projects, resources, authorize = AsyncMock(), AsyncMock(), AsyncMock()
+        now = datetime.now(timezone.utc)
+        projects.get_project.return_value = Project(
+            project_id, owner, "project", "", now, now, ProjectAssignments([], [], [], {}, []),
+        )
+        await KnowledgePolicy(projects, resources).require(
+            AccessContext(developer, UserRole.DEVELOPER), KnowledgeScope(project_id), authorize,
+        )
+        authorize.assert_awaited_once_with(ResourceType.PROJECT, project_id)
+        authorize.reset_mock()
+        authorize.side_effect = KnowledgeNotFound("denied")
+        with self.assertRaises(KnowledgeNotFound):
+            await KnowledgePolicy(projects, resources).require(
+                AccessContext(developer, UserRole.DEVELOPER), KnowledgeScope(project_id), authorize,
+            )

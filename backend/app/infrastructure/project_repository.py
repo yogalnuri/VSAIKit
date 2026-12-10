@@ -58,6 +58,12 @@ class SqlAlchemyProjectRepository:
             query = query.where(Project.owner_id == owner_id)
         return [await self._read(project) for project in (await self._session.scalars(query)).all()]
 
+    async def list_projects_by_ids(self, project_ids: list[UUID]) -> list[ProjectData]:
+        if not project_ids:
+            return []
+        query = select(Project).where(Project.id.in_(project_ids)).order_by(Project.name, Project.id)
+        return [await self._read(project) for project in (await self._session.scalars(query)).all()]
+
     async def get_project(self, project_id: UUID, *, lock: bool = False) -> ProjectData | None:
         query = select(Project).where(Project.id == project_id)
         if lock:

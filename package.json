@@ -1,18 +1,14 @@
 {
-  "name": "ai-vscode-extension",
-  "displayName": "AI Extension for VS Code",
-  "description": "Professional VS Code extension with Genkit AI integration and Clean Architecture",
+  "name": "ai-delivery-control-plane",
+  "displayName": "AI Delivery Control Plane",
+  "description": "Asistente de desarrollo con flujos de agentes y revisión de parches.",
   "version": "0.1.0",
-  "publisher": "your-publisher",
+  "publisher": "tfm-local",
   "license": "MIT",
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.95.0"
   },
-  "categories": [
-    "AI",
-    "Machine Learning",
-    "Utilities"
-  ],
+  "categories": ["AI", "Other"],
   "keywords": [
     "ai",
     "genkit",
@@ -22,52 +18,64 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/yourusername/ai-vscode-extension"
-  },
-  "homepage": "https://github.com/yourusername/ai-vscode-extension#readme",
-  "bugs": {
-    "url": "https://github.com/yourusername/ai-vscode-extension/issues"
+    "url": "https://github.com/yogalnuri/VSAIKit"
   },
   "contributes": {
     "commands": [
-      {
-        "command": "ai-extension.helloWorld",
-        "title": "AI Extension: Hello World"
-      },
-      {
-        "command": "ai-extension.openSidebar",
-        "title": "AI Extension: Open Sidebar"
-      }
+      { "command": "tfmAgents.analyzeSelection", "title": "AI Delivery: Analizar selección" },
+      { "command": "tfmAgents.solveIssue", "title": "AI Delivery: Resolver incidencia" },
+      { "command": "tfmAgents.openSettings", "title": "AI Delivery: Abrir configuración" },
+      { "command": "tfmAgents.login", "title": "AI Delivery: Iniciar sesión" },
+      { "command": "tfmAgents.activateAccount", "title": "AI Delivery: Activar cuenta" },
+      { "command": "tfmAgents.changePassword", "title": "AI Delivery: Cambiar contraseña" },
+      { "command": "tfmAgents.logout", "title": "AI Delivery: Cerrar sesión" },
+      { "command": "tfmAgents.acceptPatch", "title": "AI Delivery: Aceptar parche revisado" }
     ],
     "viewsContainers": {
       "activitybar": [
-        {
-          "id": "ai-sidebar",
-          "title": "AI Assistant",
-          "icon": "media/ai-icon.svg"
-        }
+        { "id": "tfmAgents", "title": "AI Delivery", "icon": "vscode-extension/media/icon.svg" }
       ]
     },
     "views": {
-      "ai-sidebar": [
-        {
-          "id": "ai-assistant-view",
-          "name": "AI Assistant",
-          "type": "webview"
-        }
+      "tfmAgents": [
+        { "id": "tfmAgents.sidebar", "name": "AI Delivery", "type": "webview" }
       ]
+    },
+    "configuration": {
+      "title": "AI Delivery Control Plane",
+      "properties": {
+        "tfmAgents.backendUrl": {
+          "type": "string",
+          "scope": "machine",
+          "default": "http://127.0.0.1:8000",
+          "description": "Origen del backend FastAPI. HTTPS es obligatorio fuera de localhost."
+        },
+        "tfmAgents.localOllamaModel": {
+          "type": "string",
+          "default": "qwen2.5-coder:7b",
+          "description": "Modelo instalado en Ollama para el modo local."
+        },
+        "tfmAgents.ollamaUrl": {
+          "type": "string",
+          "scope": "machine",
+          "default": "http://127.0.0.1:11434",
+          "description": "Origen local de Ollama."
+        },
+        "tfmAgents.offline": {
+          "type": "boolean",
+          "default": false,
+          "description": "Usar Genkit y Ollama en vez del backend."
+        }
+      }
     }
   },
-  "activationEvents": [
-    "onStartupFinished"
-  ],
-  "main": "./dist/extension.js",
-  "type": "module",
+  "activationEvents": ["onView:tfmAgents.sidebar"],
+  "main": "./vscode-extension/dist/extension.js",
   "scripts": {
     "vscode:prepublish": "npm run esbuild:prod",
-    "esbuild:watch": "esbuild ./legacy-extension/src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --external:fsevents --format=cjs --platform=node --loader:.node=file --watch",
-    "esbuild:prod": "esbuild ./legacy-extension/src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --external:fsevents --format=cjs --platform=node --loader:.node=file --minify",
-    "esbuild:dev": "esbuild ./legacy-extension/src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --external:fsevents --format=cjs --platform=node --loader:.node=file --sourcemap",
+    "esbuild:watch": "esbuild ./vscode-extension/src/extension.ts --bundle --outfile=vscode-extension/dist/extension.js --external:vscode --format=cjs --platform=node --target=node20 --watch",
+    "esbuild:prod": "esbuild ./vscode-extension/src/extension.ts --bundle --outfile=vscode-extension/dist/extension.js --external:vscode --format=cjs --platform=node --target=node20 --minify",
+    "esbuild:dev": "esbuild ./vscode-extension/src/extension.ts --bundle --outfile=vscode-extension/dist/extension.js --external:vscode --format=cjs --platform=node --target=node20 --sourcemap",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "lint": "eslint legacy-extension/src --ext ts --max-warnings 20",

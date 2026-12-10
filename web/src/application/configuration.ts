@@ -3,7 +3,7 @@ import type { Resource } from '@/domain/resources';
 import type { Project } from '@/domain/projects';
 
 export type ResourceKind = 'agents' | 'prompts' | 'skills';
-export type GroupResourceKind = 'agent' | 'prompt' | 'model' | 'mcp' | 'skill';
+export type GroupResourceKind = 'agent' | 'prompt' | 'model' | 'mcp' | 'skill' | 'project';
 export type Source = 'openrouter' | 'ollama' | 'lmstudio';
 export type Query =
   | { kind: 'list'; resource: ResourceKind | 'models' | 'mcp-servers' | 'projects' | 'groups' | 'users' }
@@ -39,6 +39,7 @@ export type Member = GroupUser & { is_manager: boolean };
 export type Grant = { resource_type: GroupResourceKind; resource_id: string };
 export type GroupResource = { id: string; name?: string; slug?: string; version?: number };
 export type GroupDetails = { members: Member[]; users: GroupUser[]; grants: Grant[]; resources: Record<GroupResourceKind, GroupResource[]> };
+export type ProjectAssignments = { group_ids: string[]; user_ids: string[] };
 export interface ConfigurationPort {
   load<Q extends Query>(query: Q): Promise<QueryResult<Q>>;
   groupDetails(id: string): Promise<GroupDetails>;
@@ -46,6 +47,10 @@ export interface ConfigurationPort {
   removeGroup(id: string): Promise<void>;
   setMember(groupId: string, userId: string, manager: boolean | null): Promise<void>;
   setGrant(groupId: string, kind: GroupResourceKind, resourceId: string, assigned: boolean): Promise<void>;
+  projects(): Promise<GroupResource[]>;
+  userProjects(userId: string): Promise<string[]>;
+  setUserProject(userId: string, projectId: string, assigned: boolean): Promise<void>;
+  projectAssignments(projectId: string): Promise<ProjectAssignments>;
   saveAccount(id: string | undefined, changes: Partial<Omit<Account, 'id'>>): Promise<void>;
   sendInvitation(id: string): Promise<void>;
   revokeInvitation(id: string): Promise<void>;

@@ -1,4 +1,4 @@
-import type { BackendClient, LoginResult, LoginStep } from '../domain/types';
+import type { LoginResult, LoginStep } from '../domain/types';
 
 export interface IdentityGateway {
   identify(origin: string, email: string): Promise<LoginStep>;
@@ -17,8 +17,7 @@ export interface TokenStore {
 export class AccountSession {
   constructor(
     private readonly gateway: IdentityGateway,
-    private readonly tokens: TokenStore,
-    private readonly createBackend: (origin: string, token: string) => BackendClient,
+    private readonly tokens: TokenStore
   ) {}
 
   identify(origin: string, email: string): Promise<LoginStep> {
@@ -50,21 +49,26 @@ export class AccountSession {
     return token;
   }
 
-  async backend(origin: string): Promise<BackendClient> {
-    return this.createBackend(origin, await this.requireToken(origin));
+  hasSession(origin: string): Promise<string | undefined> {
+    return this.tokens.read(origin);
   }
-
-  hasSession(origin: string): Promise<string | undefined> { return this.tokens.read(origin); }
 
   async changePassword(origin: string, current: string, next: string): Promise<void> {
     await this.gateway.changePassword(origin, await this.requireToken(origin), current, next);
     await this.tokens.remove(origin);
   }
 
-  async changeExpiredPassword(origin: string, changeToken: string, current: string, next: string): Promise<void> {
+  async changeExpiredPassword(
+    origin: string,
+    changeToken: string,
+    current: string,
+    next: string
+  ): Promise<void> {
     await this.gateway.changePassword(origin, changeToken, current, next);
     await this.tokens.remove(origin);
   }
 
-  logout(origin: string): Promise<void> { return this.tokens.remove(origin); }
+  logout(origin: string): Promise<void> {
+    return this.tokens.remove(origin);
+  }
 }

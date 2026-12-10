@@ -15,7 +15,7 @@ type Role = 'administrator' | 'manager' | 'developer';
 type Group = { id: string; name: string; description: string | null; can_manage: boolean };
 type User = { id: string; email: string; role: Role; is_active: boolean };
 type Member = User & { is_manager: boolean };
-type Kind = 'agent' | 'prompt' | 'model' | 'mcp' | 'skill';
+type Kind = 'agent' | 'prompt' | 'model' | 'mcp' | 'skill' | 'project';
 type Grant = { resource_type: Kind; resource_id: string };
 type Resource = { id: string; name?: string; slug?: string; version?: number };
 type Resources = Record<Kind, Resource[]>;
@@ -26,6 +26,7 @@ const kinds: Record<Kind, { label: string }> = {
   model: { label: 'Modelo' },
   mcp: { label: 'Servidor MCP' },
   skill: { label: 'Skill' },
+  project: { label: 'Proyecto' },
 };
 
 function resourceName(resource: Resource): string {
@@ -43,7 +44,7 @@ export function GroupsPanel({ administrator }: { administrator: boolean }) {
   const [resources, setResources] = useState<Resources | null>(null);
   const [memberId, setMemberId] = useState('');
   const [memberManager, setMemberManager] = useState(false);
-  const [kind, setKind] = useState<Kind>('agent');
+  const kind: Kind = 'project';
   const [resourceId, setResourceId] = useState('');
   const [revision, setRevision] = useState(0);
   const [open, setOpen] = useState(false);
@@ -68,7 +69,8 @@ export function GroupsPanel({ administrator }: { administrator: boolean }) {
 
   function chooseGroup(id: string) {
     setSelectedId(id); setMembers(null); setUsers([]); setGrants([]); setResources(null);
-    setMemberId(''); setMemberManager(false); setResourceId(''); setError(''); setSuccess('');
+    setMemberId(''); setMemberManager(false); setResourceId('');
+    setError(''); setSuccess('');
   }
 
   function edit(group?: Group) {
@@ -158,9 +160,9 @@ export function GroupsPanel({ administrator }: { administrator: boolean }) {
       </>}
     </CardContent></Card>}
     {selected?.can_manage && <Card><CardContent className="space-y-4">
-      <h2 className="text-lg font-semibold">Recursos asignados</h2>
-      {!resources ? <p>Cargando recursos...</p> : <>
-        <ul className="space-y-2">{grants.map((grant) => <li key={`${grant.resource_type}:${grant.resource_id}`}
+      <h2 className="text-lg font-semibold">Proyectos asignados</h2>
+      {!resources ? <p>Cargando proyectos...</p> : <>
+        <ul className="space-y-2">{grants.filter((grant) => grant.resource_type === kind).map((grant) => <li key={`${grant.resource_type}:${grant.resource_id}`}
           className="flex flex-wrap items-center gap-2 text-sm">
           <span>{kinds[grant.resource_type].label}: {resourceName(
             resources[grant.resource_type].find((item) => item.id === grant.resource_id) || { id: grant.resource_id },
@@ -169,18 +171,14 @@ export function GroupsPanel({ administrator }: { administrator: boolean }) {
             () => configuration.setGrant(selected.id, grant.resource_type, grant.resource_id, false),
           )}>Quitar</Button>
         </li>)}</ul>
-        <Field label="Tipo de recurso"><select className={selectClass} value={kind} disabled={busy}
-          onChange={(event) => { const value = event.target.value; if (Object.hasOwn(kinds, value)) setKind(value as Kind); setResourceId(''); }}>
-          {Object.entries(kinds).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}
-        </select></Field>
-        <Field label="Recurso"><select className={selectClass} value={resourceId} disabled={busy}
+        <Field label="Proyecto"><select className={selectClass} value={resourceId} disabled={busy}
           onChange={(event) => setResourceId(event.target.value)}>
-          <option value="">Selecciona un recurso</option>
+          <option value="">Selecciona un proyecto</option>
           {availableResources.map((resource) => <option key={resource.id} value={resource.id}>{resourceName(resource)}</option>)}
         </select></Field>
         <Button disabled={busy || !resourceId} onClick={() => void change(
           () => configuration.setGrant(selected.id, kind, resourceId, true),
-        )}>Asignar recurso</Button>
+        )}>Asignar proyecto</Button>
       </>}
     </CardContent></Card>}
     <Dialog open={open} onOpenChange={setOpen}><DialogContent>

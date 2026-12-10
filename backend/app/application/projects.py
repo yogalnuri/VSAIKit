@@ -102,6 +102,8 @@ class ProjectConflict(Exception):
 class ProjectRepository(Protocol):
     async def list_projects(self, owner_id: UUID | None) -> list[Project]: ...
 
+    async def list_projects_by_ids(self, project_ids: list[UUID]) -> list[Project]: ...
+
     async def get_project(self, project_id: UUID, *, lock: bool = False) -> Project | None: ...
 
     async def create_project(self, owner_id: UUID, name: str, description: str) -> UUID: ...
@@ -189,6 +191,11 @@ class ProjectService:
     def _require_manager(actor: AccessContext) -> None:
         if not can_manage_projects(actor.role):
             raise ProjectForbidden("Solo administradores y gestores pueden gestionar proyectos.")
+
+    async def list_accessible(self, actor: AccessContext, granted_ids: list[UUID]) -> list[Project]:
+        if actor.role == UserRole.ADMINISTRATOR:
+            return await self._repository.list_projects(None)
+        return await self._repository.list_projects_by_ids(granted_ids)
 
     async def list(self, actor: AccessContext) -> list[Project]:
         self._require_manager(actor)

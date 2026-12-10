@@ -23,9 +23,17 @@ function allowed(method: string, parts: string[]): boolean {
       (parts.length === 4 && ['agents', 'prompts', 'skills'].includes(id) &&
         uuid.test(action) && parts[3] === 'restore' && method === 'POST');
   }
+  if (resource === 'resources') {
+    return parts.length === 4 && id === 'project' && uuid.test(action) &&
+      parts[3] === 'assignments' && method === 'GET';
+  }
   if (resource === 'users') {
     if (parts.length === 1) return ['GET', 'POST'].includes(method);
     if (!uuid.test(id)) return false;
+    if (parts.length === 4 && action === 'resources' && parts[3] === 'project') return method === 'GET';
+    if (parts.length === 5 && action === 'resources' && parts[3] === 'project' && uuid.test(parts[4])) {
+      return ['PUT', 'DELETE'].includes(method);
+    }
     return (parts.length === 2 && ['PATCH', 'DELETE'].includes(method)) ||
       (parts.length === 3 && action === 'activation' && ['POST', 'DELETE'].includes(method));
   }
@@ -38,7 +46,7 @@ function allowed(method: string, parts: string[]): boolean {
       return ['PUT', 'DELETE'].includes(method);
     }
     return parts.length === 5 && action === 'resources' &&
-      ['agent', 'prompt', 'model', 'mcp', 'skill'].includes(parts[3]) &&
+      ['agent', 'prompt', 'model', 'mcp', 'skill', 'project'].includes(parts[3]) &&
       uuid.test(parts[4]) && ['PUT', 'DELETE'].includes(method);
   }
   if (resource === 'skills') {

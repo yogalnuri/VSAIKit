@@ -2,12 +2,12 @@
 
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.grants import Membership
 from app.domain.authorization import ResourceType
-from app.identity.models import GroupMembership, IdentityGroup, ResourceGrant
+from app.identity.models import GroupMembership, IdentityGroup, IdentityUser, ResourceGrant
 
 
 class SqlAlchemyGrantRepository:
@@ -20,8 +20,28 @@ class SqlAlchemyGrantRepository:
 
     async def resource_groups(self, kind: ResourceType, resource_id: UUID) -> frozenset[UUID]:
         return frozenset((await self._session.scalars(select(ResourceGrant.group_id).where(
-            ResourceGrant.resource_type == kind.value, ResourceGrant.resource_id == resource_id
+            ResourceGrant.resource_type == kind.value, ResourceGrant.resource_id == resource_id,
+            ResourceGrant.group_id.is_not(None),
         ))).all())
+
+    async def resource_users(self, kind: ResourceType, resource_id: UUID) -> frozenset[UUID]:
+        return frozenset((await self._session.scalars(select(ResourceGrant.user_id).where(
+            ResourceGrant.resource_type == kind.value, ResourceGrant.resource_id == resource_id,
+            ResourceGrant.user_id.is_not(None),
+        ))).all())
+
+    async def user_exists(self, user_id: UUID) -> bool:
+        return await self._session.get(IdentityUser, user_id) is not None
+
+    async def granted_resource_ids(
+        self, kind: ResourceType, user_id: UUID, group_ids: frozenset[UUID]
+    ) -> list[UUID]:
+        target = ResourceGrant.user_id == user_id
+        if group_ids:
+            target = or_(target, ResourceGrant.group_id.in_(group_ids))
+        return list((await self._session.scalars(select(ResourceGrant.resource_id).where(
+            ResourceGrant.resource_type == kind.value, target
+        ).distinct())).all())
 
     async def group_exists(self, group_id: UUID) -> bool:
         return await self._session.get(IdentityGroup, group_id) is not None
@@ -35,6 +55,28 @@ class SqlAlchemyGrantRepository:
     async def add_grant(self, group_id: UUID, kind: ResourceType, resource_id: UUID) -> None:
         self._session.add(ResourceGrant(group_id=group_id, resource_type=kind.value, resource_id=resource_id))
         await self._session.flush()
+
+    async def user_grant_exists(self, user_id: UUID, kind: ResourceType, resource_id: UUID) -> bool:
+        return await self._session.scalar(select(ResourceGrant.id).where(
+            ResourceGrant.user_id == user_id, ResourceGrant.resource_type == kind.value,
+            ResourceGrant.resource_id == resource_id,
+        )) is not None
+
+    async def add_user_grant(self, user_id: UUID, kind: ResourceType, resource_id: UUID) -> None:
+        self._session.add(ResourceGrant(user_id=user_id, resource_type=kind.value, resource_id=resource_id))
+        await self._session.flush()
+
+    async def remove_user_grant(self, user_id: UUID, kind: ResourceType, resource_id: UUID) -> None:
+        await self._session.execute(delete(ResourceGrant).where(
+            ResourceGrant.user_id == user_id, ResourceGrant.resource_type == kind.value,
+            ResourceGrant.resource_id == resource_id,
+        ))
+        await self._session.flush()
+
+    async def user_grant_ids(self, user_id: UUID, kind: ResourceType) -> list[UUID]:
+        return list((await self._session.scalars(select(ResourceGrant.resource_id).where(
+            ResourceGrant.user_id == user_id, ResourceGrant.resource_type == kind.value
+        ))).all())
 
     async def remove_grants(self, kind: ResourceType, resource_id: UUID) -> None:
         await self._session.execute(delete(ResourceGrant).where(

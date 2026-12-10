@@ -14,15 +14,17 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import type { Project, ProjectAgentAssignment, ProjectAgentEffective, ProjectChanges } from '@/domain/projects';
-import { message } from '@/application/configuration';
+import { message, type ProjectAssignments } from '@/application/configuration';
 
 const empty: ProjectChanges = {
   name: '', description: '', agents: [], prompt_ids: [], skill_ids: [], model_ids: [], allowed_mcp_ids: [], mcp_tools_json: {},
 };
 
 export function ProjectsPanel() {
-  const { projectConfiguration } = useServices();
+  const { configuration, projectConfiguration } = useServices();
   const projects = useResource({ kind: 'list', resource: 'projects' });
+  const users = useResource({ kind: 'list', resource: 'users' });
+  const groups = useResource({ kind: 'list', resource: 'groups' });
   const agents = useResource({ kind: 'list', resource: 'agents' });
   const prompts = useResource({ kind: 'list', resource: 'prompts' });
   const skills = useResource({ kind: 'list', resource: 'skills' });
@@ -36,6 +38,9 @@ export function ProjectsPanel() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [effective, setEffective] = useState<ProjectAgentEffective>();
+  const [assigning, setAssigning] = useState<Project>();
+  const [assignments, setAssignments] = useState<ProjectAssignments>();
+  const [assignError, setAssignError] = useState('');
   const resourceError = agents.error || prompts.error || skills.error || models.error || servers.error;
   const resourcesLoading = !agents.data || !prompts.data || !skills.data || !models.data || !servers.data;
   const publishedAgents = agents.data?.filter((agent) => !agent.is_draft) ?? [];
@@ -97,6 +102,21 @@ export function ProjectsPanel() {
     finally { setBusy(false); }
   }
 
+  async function openAssign(project: Project) {
+    setAssigning(project); setAssignments(undefined); setAssignError('');
+    try { setAssignments(await configuration.projectAssignments(project.id)); }
+    catch (reason) { setAssignError(message(reason)); }
+  }
+
+  async function changeAssignment(projectId: string, change: () => Promise<void>) {
+    setBusy(true); setAssignError('');
+    try {
+      await change();
+      setAssignments(await configuration.projectAssignments(projectId));
+    } catch (reason) { setAssignError(message(reason)); }
+    finally { setBusy(false); }
+  }
+
   async function inspect(projectId: string, agentId: string) {
     setBusy(true); setError('');
     try { setEffective(await projectConfiguration.effectiveAgent(projectId, agentId)); }
@@ -132,6 +152,7 @@ export function ProjectsPanel() {
         </div>)}
         <div className="flex gap-2">
           <Button variant="outline" disabled={busy} onClick={() => edit(project)}>Modificar</Button>
+          <Button variant="outline" disabled={busy} onClick={() => void openAssign(project)}>Usuarios y grupos</Button>
           <Button variant="destructive" disabled={busy} onClick={() => void remove(project)}>Eliminar</Button>
         </div>
       </CardContent></Card>)}
@@ -194,6 +215,34 @@ export function ProjectsPanel() {
             <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>Cancelar</Button>
           </div>
         </form>
+      </DialogContent>
+    </Dialog>
+    <Dialog open={Boolean(assigning)} onOpenChange={(value) => { if (!value && !busy) setAssigning(undefined); }}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader><DialogTitle>Usuarios y grupos de {assigning?.name}</DialogTitle>
+          <DialogDescription>Los usuarios y los miembros de los grupos asignados podrán acceder a este proyecto. Los gestores solo pueden asignar grupos que gestionan.</DialogDescription></DialogHeader>
+        <Notice error={users.error || groups.error || assignError} />
+        {!assignments && !assignError && <p role="status">Cargando asignaciones...</p>}
+        {assignments && assigning && <div className="grid gap-4 sm:grid-cols-2">
+          <section className="space-y-2">
+            <h3 className="font-semibold">Usuarios</h3>
+            {users.data?.filter((item) => item.is_active).map((item) => <label key={item.id} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={assignments.user_ids.includes(item.id)} disabled={busy}
+                onChange={(event) => void changeAssignment(assigning.id, () =>
+                  configuration.setUserProject(item.id, assigning.id, event.target.checked))} />
+              {item.email}
+            </label>)}
+          </section>
+          <section className="space-y-2">
+            <h3 className="font-semibold">Grupos</h3>
+            {groups.data?.map((group) => <label key={group.id} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={assignments.group_ids.includes(group.id)} disabled={busy || !group.can_manage}
+                onChange={(event) => void changeAssignment(assigning.id, () =>
+                  configuration.setGrant(group.id, 'project', assigning.id, event.target.checked))} />
+              {group.name}{!group.can_manage && ' (sin permiso de gestión)'}
+            </label>)}
+          </section>
+        </div>}
       </DialogContent>
     </Dialog>
     <Dialog open={Boolean(effective)} onOpenChange={(value) => { if (!value) setEffective(undefined); }}>

@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { SsoProviderLogo } from '@/components/sso-provider-logo';
-import { message, type Account, type Role } from '@/application/configuration';
+import { message, type Account, type GroupResource, type Role } from '@/application/configuration';
 
 type AccountForm = { email: string; full_name: string; role: Role; is_active: boolean; session_minutes: string };
 const empty: AccountForm = { email: '', full_name: '', role: 'developer', is_active: true, session_minutes: '' };
@@ -35,6 +35,28 @@ export function UsersPanel() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [busy, setBusy] = useState(false);
+  const [projectAccount, setProjectAccount] = useState<Account | null>(null);
+  const [projects, setProjects] = useState<GroupResource[]>([]);
+  const [projectIds, setProjectIds] = useState<string[]>([]);
+
+  async function openProjects(account: Account) {
+    setBusy(true); setError(''); setSuccess('');
+    try {
+      const [allProjects, ids] = await Promise.all([configuration.projects(), configuration.userProjects(account.id)]);
+      setProjects(allProjects); setProjectIds(ids); setProjectAccount(account);
+    } catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function toggleProject(projectId: string, assigned: boolean) {
+    if (!projectAccount) return;
+    setBusy(true); setError('');
+    try {
+      await configuration.setUserProject(projectAccount.id, projectId, assigned);
+      setProjectIds(await configuration.userProjects(projectAccount.id));
+    } catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
+  }
 
   function edit(account?: Account) {
     setEditing(account ?? null);
@@ -125,6 +147,7 @@ export function UsersPanel() {
                       </div> : '—'}</TableCell>
             <TableCell><div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" disabled={busy} onClick={() => edit(account)}>Editar</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void openProjects(account)}>Proyectos</Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void reissue(account)}>Nueva invitación</Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void revoke(account)}>Revocar invitación</Button>
               <Button size="sm" variant="destructive" disabled={busy} onClick={() => void remove(account)}>Eliminar</Button>
@@ -132,6 +155,20 @@ export function UsersPanel() {
           </TableRow>)}</TableBody>
         </Table>}
     </CardContent></Card>
+    <Dialog open={projectAccount !== null} onOpenChange={(value) => { if (!value) setProjectAccount(null); }}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Proyectos de {projectAccount?.email}</DialogTitle>
+          <DialogDescription>Marca los proyectos a los que tendrá acceso este usuario.</DialogDescription></DialogHeader>
+        {projects.length === 0 ? <p>No hay proyectos disponibles.</p> : <ul className="space-y-2">{projects.map((project) => <li key={project.id}>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={projectIds.includes(project.id)} disabled={busy}
+              onChange={(event) => void toggleProject(project.id, event.target.checked)} />
+            {project.name || project.slug || project.id}
+          </label>
+        </li>)}</ul>}
+        <Notice error={error} />
+      </DialogContent>
+    </Dialog>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent>
         <DialogHeader><DialogTitle>{editing ? 'Editar usuario' : 'Crear usuario'}</DialogTitle>

@@ -12,9 +12,11 @@ export default function NewExecution() {
   const [workflowType, setWorkflowType] = useState<ExecutionOptions['workflowType']>('auto');
   const [modelId, setModelId] = useState('');
   const [mcpIds, setMcpIds] = useState<string[] | null>(null);
+  const [projectId, setProjectId] = useState('');
   const router = useRouter();
   const stream = useStream();
   const controlPlane = useControlPlane();
+  const projects = useQuery({ queryKey: ['projects'], queryFn: () => controlPlane.listAccessibleProjects() });
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => controlPlane.listAgents() });
   const models = useQuery({ queryKey: ['models'], queryFn: () => controlPlane.listModels() });
   const servers = useQuery({ queryKey: ['mcp'], queryFn: () => controlPlane.listMCPServers() });
@@ -24,9 +26,16 @@ export default function NewExecution() {
     <form className="card space-y-4" onSubmit={(event) => {
       event.preventDefault();
       void stream.start(ticket, {
-        workflowType, modelId: modelId || undefined, mcpServerIds: mcpIds ?? undefined,
+        workflowType, modelId: modelId || undefined, mcpServerIds: mcpIds ?? undefined, projectId: projectId || undefined,
       }, (id) => router.push(`/executions/${encodeURIComponent(id)}`));
     }}>
+      <label className="field"><span>Proyecto</span>
+        <select value={projectId} onChange={(event) => setProjectId(event.target.value)} disabled={projects.isPending || !!projects.error}>
+          <option value="">Sin proyecto</option>
+          {projects.data?.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select>
+        {projects.error && <p role="alert" className="text-red-300">No se pudieron cargar tus proyectos.</p>}
+      </label>
       <fieldset>
         <legend className="mb-2 text-sm font-medium">Tipo de flujo</legend>
         <div className="grid grid-cols-2 gap-2">

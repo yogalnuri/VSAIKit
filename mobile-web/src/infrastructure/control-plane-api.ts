@@ -1,5 +1,5 @@
 import type { ControlPlane } from '@/application/control-plane';
-import { record, type Agent, type Execution, type KnowledgeResult, type MCPServer, type Model, type WorkflowEvent } from '@/domain/types';
+import { record, type Agent, type Execution, type KnowledgeResult, type MCPServer, type Model, type Project, type WorkflowEvent } from '@/domain/types';
 import { SSEParser } from './sse-parser';
 
 class HttpError extends Error {
@@ -27,6 +27,11 @@ function isAgent(value: unknown): value is Agent {
   return !!item && typeof item.id === 'string' && typeof item.name === 'string' &&
     typeof item.role === 'string' && typeof item.llm_model_id === 'string' &&
     Array.isArray(item.allowed_mcp_ids) && item.allowed_mcp_ids.every((id: unknown) => typeof id === 'string');
+}
+function isProject(value: unknown): value is Project {
+  const item = record(value);
+  return !!item && typeof item.id === 'string' && typeof item.name === 'string' &&
+    typeof item.description === 'string' && Array.isArray(item.allowed_mcp_ids);
 }
 function isMCPServer(value: unknown): value is MCPServer {
   const item = record(value);
@@ -284,6 +289,7 @@ export const httpControlPlane: ControlPlane = {
   },
   async listAgents() { return readList(await request('/agents'), isAgent); },
   async listModels() { return (await readList(await request('/models'), isModel)).filter((model) => model.is_available !== false); },
+  async listAccessibleProjects() { return readList(await request('/projects/accessible'), isProject); },
   async listMCPServers() {
     const response = await fetch('/api/mcp-options', { cache: 'no-store' });
     if (!response.ok) throw new Error(`No se pudo cargar MCP (HTTP ${response.status}).`);
@@ -301,7 +307,7 @@ export const httpControlPlane: ControlPlane = {
   async start(ticket, options, onEvent) {
     await stream({ path: '/executions/stream', body: {
       ticket_text: ticket, workflow_type: options.workflowType, workspace_context: {},
-      model_id: options.modelId, mcp_server_ids: options.mcpServerIds,
+      model_id: options.modelId, mcp_server_ids: options.mcpServerIds, project_id: options.projectId,
     } }, null, 0, onEvent);
   },
   async approve(id, approved, feedback, onEvent) {
