@@ -5,6 +5,7 @@ export type ProjectAgentAssignment = {
 
 export type ProjectChanges = {
   name: string; description: string; agents: ProjectAgentAssignment[];
+  response_output_dir: string;
   prompt_ids: string[]; skill_ids: string[]; model_ids: string[];
   allowed_mcp_ids: string[]; mcp_tools_json: Record<string, string[]>;
 };
@@ -17,3 +18,12 @@ export type ProjectAgentEffective = {
   project_id: string; agent_id: string; prompt_id: string | null; skill_ids: string[];
   allowed_mcp_ids: string[]; mcp_tools_json: Record<string, string[]>;
 };
+
+export type WorkflowTransition = { target_step_id: string; condition: string };
+export type WorkflowStep = {
+  id: string; name: string; instructions: string; agent_ids: string[]; transitions: WorkflowTransition[];
+};
+export type WorkflowDefinition = {
+  name: string; router_agent_id: string; initial_step_id: string; steps: WorkflowStep[];
+};
+export type ProjectWorkflow = WorkflowDefinition & { id: string; project_id: string; version: number };

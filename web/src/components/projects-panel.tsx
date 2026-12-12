@@ -7,6 +7,7 @@ import Link from 'next/link';
 
 import { Field, Notice, selectClass, useResource } from '@/components/configuration-common';
 import { MCPToolPicker } from '@/components/mcp-tool-picker';
+import { ProjectWorkflows } from '@/components/project-workflows';
 import { ResourceCombo as Choices } from '@/components/resource-combo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,7 +19,7 @@ import type { Project, ProjectAgentAssignment, ProjectAgentEffective, ProjectCha
 import { message, type ProjectAssignments } from '@/application/configuration';
 
 const empty: ProjectChanges = {
-  name: '', description: '', agents: [], prompt_ids: [], skill_ids: [], model_ids: [], allowed_mcp_ids: [], mcp_tools_json: {},
+  name: '', description: '', response_output_dir: '', agents: [], prompt_ids: [], skill_ids: [], model_ids: [], allowed_mcp_ids: [], mcp_tools_json: {},
 };
 
 export function ProjectsPanel() {
@@ -40,6 +41,7 @@ export function ProjectsPanel() {
   const [success, setSuccess] = useState('');
   const [effective, setEffective] = useState<ProjectAgentEffective>();
   const [assigning, setAssigning] = useState<Project>();
+  const [workflowProject, setWorkflowProject] = useState<Project>();
   const [assignments, setAssignments] = useState<ProjectAssignments>();
   const [assignError, setAssignError] = useState('');
   const resourceError = agents.error || prompts.error || skills.error || models.error || servers.error;
@@ -63,6 +65,7 @@ export function ProjectsPanel() {
     setEditing(project?.id ?? null);
     setForm(project ? structuredClone({
       name: project.name, description: project.description, agents: project.agents,
+      response_output_dir: project.response_output_dir ?? '',
       prompt_ids: project.prompt_ids, skill_ids: project.skill_ids, model_ids: project.model_ids,
       allowed_mcp_ids: project.allowed_mcp_ids, mcp_tools_json: project.mcp_tools_json,
     }) : structuredClone(empty));
@@ -153,10 +156,12 @@ export function ProjectsPanel() {
         </div>)}
         <div className="flex gap-2">
           <Button variant="outline" disabled={busy} onClick={() => edit(project)}>Modificar</Button>
+          <Button variant="outline" disabled={busy} onClick={() => setWorkflowProject(project)}>Flujos</Button>
           <Button variant="outline" disabled={busy} onClick={() => void openAssign(project)}>Usuarios y grupos</Button>
           <Button variant="destructive" disabled={busy} onClick={() => void remove(project)}>Eliminar</Button>
         </div>
       </CardContent></Card>)}
+    {workflowProject && <ProjectWorkflows project={workflowProject} agentName={agentName} onClose={() => setWorkflowProject(undefined)} />}
     <Dialog open={open} onOpenChange={(value) => { if (!busy) setOpen(value); }}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader><DialogTitle>{editing ? 'Modificar proyecto' : 'Nuevo proyecto'}</DialogTitle>
@@ -165,6 +170,9 @@ export function ProjectsPanel() {
           <fieldset disabled={busy || resourcesLoading || Boolean(resourceError)} className="space-y-5">
             <Field label="Nombre"><Input required maxLength={200} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>
             <Field label="Descripción"><Textarea maxLength={10000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field>
+            <Field label="Carpeta para respuestas Markdown"><Input maxLength={260} value={form.response_output_dir}
+              placeholder="documentacion/respuestas" onChange={(event) => setForm({ ...form, response_output_dir: event.target.value })} /></Field>
+            <p className="text-xs text-slate-500">Ruta relativa al proyecto; también puedes cambiarla localmente en VS Code.</p>
             <Choices label="Agentes del proyecto" items={publishedAgents} ids={form.agents.map((agent) => agent.agent_id)}
               onChange={(ids) => setForm({ ...form, agents: ids.map((id) => form.agents.find((agent) => agent.agent_id === id) ?? {
                 agent_id: id, prompt_id: null, skill_ids: [], allowed_mcp_ids: [], mcp_tools_json: {},

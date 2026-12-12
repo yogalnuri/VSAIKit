@@ -27,6 +27,8 @@ class AgentConfig(ResourceLifecycle, Base):
     tools: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     agent_sections: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict, server_default="{}")
     routing_instructions: Mapped[str] = mapped_column(Text, default="", server_default="")
+    response_template: Mapped[str] = mapped_column(Text, default="", server_default="")
+    response_template_name: Mapped[str] = mapped_column(String(255), default="", server_default="")
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
 

@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,7 +17,7 @@ from app.identity.grants import authorize_resource, granted_resource_ids
 from app.identity.models import IdentityUser
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
 from app.models import AgentConfig, LLMModelConfig, MCPServerConfig, PromptTemplate, SkillPackage
-from app.models.project import Project
+from app.models.project import Project, ProjectAgent, ProjectWorkflow
 from app.schemas.project import (
     ProjectAgentEffective, ProjectBundle, ProjectBundleAgent, ProjectBundleMCP, ProjectBundleModel,
     ProjectBundlePrompt, ProjectBundleSkill, ProjectRead, ProjectWrite,
@@ -24,6 +25,7 @@ from app.schemas.project import (
 from app.services.projects import (
     Authorize, effective_schema, project_read_schema, project_write_data,
 )
+from app.schemas.project_workflow import ProjectWorkflowDefinition, ProjectWorkflowRead, ProjectWorkflowUpdate
 
 router = APIRouter(prefix="/projects", tags=["projects"], route_class=IdentityRoute)
 DB = Annotated[AsyncSession, Depends(get_db)]
@@ -65,6 +67,106 @@ def resource_authorizer(identity: AsyncSession, actor: IdentityUser) -> Authoriz
     return authorize
 
 
+def workflow_schema(workflow: ProjectWorkflow) -> ProjectWorkflowRead:
+    return ProjectWorkflowRead.model_validate({
+        **workflow.definition_json, "id": workflow.id,
+        "project_id": workflow.project_id, "version": workflow.version,
+    })
+
+
+async def validate_workflow_agents(
+    session: AsyncSession, identity: AsyncSession, actor: IdentityUser,
+    project_id: UUID, definition: ProjectWorkflowDefinition,
+) -> None:
+    assigned = set((await session.scalars(
+        select(ProjectAgent.agent_id).where(ProjectAgent.project_id == project_id)
+    )).all())
+    if not definition.agent_ids().issubset(assigned):
+        raise HTTPException(status_code=422, detail="Todos los agentes del flujo deben estar asignados al proyecto.")
+    assignments = project_assignment_service(session, resource_authorizer(identity, actor))
+    for agent_id in definition.agent_ids():
+        try:
+            await assignments.require_published(ResourceType.AGENT, agent_id)
+        except ProjectAssignmentError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+async def require_workflow_agents_preserved(session: AsyncSession, project_id: UUID, payload: ProjectWrite) -> None:
+    assigned = {item.agent_id for item in payload.agents}
+    workflows = (await session.scalars(
+        select(ProjectWorkflow).where(ProjectWorkflow.project_id == project_id)
+    )).all()
+    for workflow in workflows:
+        definition = ProjectWorkflowDefinition.model_validate(workflow.definition_json)
+        if not definition.agent_ids().issubset(assigned):
+            raise HTTPException(
+                status_code=409,
+                detail="Modifica o elimina los flujos que usan un agente antes de quitarlo del proyecto.",
+            )
+
+
+@router.get("/{item_id}/workflows", response_model=list[ProjectWorkflowRead])
+async def list_project_workflows(item_id: UUID, session: DB, identity: Session, actor: CurrentUser):
+    if UserRole(actor.role) != UserRole.ADMINISTRATOR and item_id not in await granted_resource_ids(
+        identity, actor, ResourceType.PROJECT
+    ):
+        await permitted_project(session, actor, item_id)
+    elif await session.get(Project, item_id) is None:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+    workflows = (await session.scalars(
+        select(ProjectWorkflow).where(ProjectWorkflow.project_id == item_id).order_by(ProjectWorkflow.created_at)
+    )).all()
+    return [workflow_schema(workflow) for workflow in workflows]
+
+
+@router.post("/{item_id}/workflows", response_model=ProjectWorkflowRead, status_code=status.HTTP_201_CREATED)
+async def create_project_workflow(
+    item_id: UUID, payload: ProjectWorkflowDefinition, session: DB, identity: Session, actor: CurrentUser,
+):
+    await permitted_project(session, actor, item_id, lock=True)
+    await validate_workflow_agents(session, identity, actor, item_id, payload)
+    workflow = ProjectWorkflow(project_id=item_id, definition_json=payload.model_dump(mode="json"), version=1)
+    session.add(workflow)
+    await session.commit()
+    await session.refresh(workflow)
+    return workflow_schema(workflow)
+
+
+@router.put("/{item_id}/workflows/{workflow_id}", response_model=ProjectWorkflowRead)
+async def update_project_workflow(
+    item_id: UUID, workflow_id: UUID, payload: ProjectWorkflowUpdate,
+    session: DB, identity: Session, actor: CurrentUser,
+):
+    await permitted_project(session, actor, item_id, lock=True)
+    workflow = await session.scalar(
+        select(ProjectWorkflow).where(
+            ProjectWorkflow.id == workflow_id, ProjectWorkflow.project_id == item_id,
+        ).with_for_update().execution_options(populate_existing=True)
+    )
+    if workflow is None:
+        raise HTTPException(status_code=404, detail="Flujo no encontrado.")
+    if workflow.version != payload.expected_version:
+        raise HTTPException(status_code=409, detail="El flujo ha cambiado; recarga antes de guardar.")
+    await validate_workflow_agents(session, identity, actor, item_id, payload)
+    workflow.definition_json = payload.model_dump(mode="json", exclude={"expected_version"})
+    workflow.version += 1
+    await session.commit()
+    return workflow_schema(workflow)
+
+
+@router.delete("/{item_id}/workflows/{workflow_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_project_workflow(item_id: UUID, workflow_id: UUID, session: DB, actor: CurrentUser):
+    await permitted_project(session, actor, item_id, lock=True)
+    workflow = await session.scalar(select(ProjectWorkflow).where(
+        ProjectWorkflow.id == workflow_id, ProjectWorkflow.project_id == item_id,
+    ))
+    if workflow is None:
+        raise HTTPException(status_code=404, detail="Flujo no encontrado.")
+    await session.delete(workflow)
+    await session.commit()
+    return Response(status_code=204)
+
+
 @router.get("", response_model=list[ProjectRead])
 async def list_projects(session: DB, actor: CurrentUser):
     try:
@@ -85,6 +187,8 @@ async def persist(
     session: AsyncSession, identity: AsyncSession, actor: IdentityUser, project: Project, payload: ProjectWrite,
 ) -> ProjectRead:
     try:
+        await permitted_project(session, actor, project.id, lock=True)
+        await require_workflow_agents_preserved(session, project.id, payload)
         result = await project_service(session, resource_authorizer(identity, actor)).update(
             _actor(actor), project.id, project_write_data(payload)
         )
@@ -130,6 +234,8 @@ async def get_project(item_id: UUID, session: DB, actor: CurrentUser):
 @router.put("/{item_id}", response_model=ProjectRead)
 async def update_project(item_id: UUID, payload: ProjectWrite, session: DB, identity: Session, actor: CurrentUser):
     try:
+        await permitted_project(session, actor, item_id, lock=True)
+        await require_workflow_agents_preserved(session, item_id, payload)
         result = await project_service(session, resource_authorizer(identity, actor)).update(
             _actor(actor), item_id, project_write_data(payload)
         )
@@ -199,6 +305,7 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
             tools=list(agent.tools), requires_approval=agent.requires_approval,
             routing_instructions=agent.routing_instructions,
             agent_sections=dict(agent.agent_sections), llm_model_id=agent.llm_model_id,
+            response_template=agent.response_template,
         ))
     model_ids = {agent.llm_model_id for agent in agents if agent.llm_model_id is not None}
     models = []

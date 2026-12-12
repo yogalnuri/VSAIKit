@@ -8,6 +8,7 @@ import {
   downloadFiles,
   effectivePrompt,
   installFiles,
+  responseDirectory,
 } from '../domain/projects';
 
 export interface ProjectsBackend {
@@ -23,6 +24,7 @@ export interface StoredProject {
 export interface ProjectStore {
   load(): Promise<StoredProject | undefined>;
   write(files: Record<string, string>): Promise<void>;
+  writeResponse(directory: string, agentId: string, content: string): Promise<string>;
   clear(): Promise<void>;
 }
 
@@ -66,6 +68,7 @@ export class ProjectsService {
       project_id: current.bundle.project.id,
       selected_agent_ids: [],
       prompt_overrides: {},
+      response_output_dir: current.bundle.project.response_output_dir ?? '',
     };
     await this.store.write(installFiles(current.bundle, manifest));
     return { kind: 'installed', bundle: current.bundle, manifest };
@@ -106,6 +109,14 @@ export class ProjectsService {
     return { kind: 'installed', bundle: current.bundle, manifest };
   }
 
+  async saveResponseDirectory(directory: string): Promise<ProjectStatus> {
+    const current = await this.requireInstalled();
+    const normalized = responseDirectory(directory);
+    const manifest = { ...current.manifest, response_output_dir: normalized };
+    await this.store.write(installFiles(current.bundle, manifest));
+    return { kind: 'installed', bundle: current.bundle, manifest };
+  }
+
   async chatWithAgent(agentId: string, messages: ChatMessage[]): Promise<string> {
     const current = await this.requireInstalled();
     const agent = current.bundle.agents.find((item) => item.id === agentId);
@@ -113,12 +124,21 @@ export class ProjectsService {
     if (!current.manifest.selected_agent_ids.includes(agentId)) {
       throw new Error('Selecciona el agente antes de usarlo en el chat.');
     }
-    if (!agent.prompt_id) throw new Error('El agente no tiene prompt configurado.');
+    const template = agent.role === 'subagente_tipo_1' ? agent.response_template : '';
+    if (!agent.prompt_id && !template) throw new Error('El agente no tiene prompt configurado.');
     if (messages.length === 0 || messages[messages.length - 1].role !== 'user') {
       throw new Error('El chat debe terminar con un mensaje del usuario.');
     }
-    const system = effectivePrompt(current.bundle, current.manifest, agent.prompt_id);
-    return this.chat.chat(system, messages);
+    let system = agent.prompt_id ? effectivePrompt(current.bundle, current.manifest, agent.prompt_id) : '';
+    let directory = '';
+    if (template) {
+      directory = responseDirectory(current.manifest.response_output_dir ?? current.bundle.project.response_output_dir ?? '');
+      if (!directory) throw new Error('Configura la carpeta de respuestas Markdown antes de usar este agente.');
+      system += `\n\nUtiliza la siguiente plantilla como formato de respuesta. Devuelve únicamente Markdown, sin un bloque de código envolvente:\n\n${template}`;
+    }
+    const response = await this.chat.chat(system, messages);
+    if (template) await this.store.writeResponse(directory, agent.id, response);
+    return response;
   }
 
   async leave(): Promise<ProjectStatus> {

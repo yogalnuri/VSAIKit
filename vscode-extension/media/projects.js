@@ -57,6 +57,10 @@
         ? 'Estado: instalado'
         : 'Estado: descargado, pendiente de instalar';
     byId('install').hidden = state.status !== 'downloaded';
+    byId('response-settings').hidden = state.status !== 'installed';
+    if (state.status === 'installed' && document.activeElement !== byId('response-directory')) {
+      byId('response-directory').value = state.responseDirectory;
+    }
   };
 
   const buildAgentCard = (agent, prompt) => {
@@ -125,7 +129,7 @@
   };
 
   const renderChat = (state) => {
-    const usable = state.agents.filter((agent) => agent.selected && agent.promptId);
+    const usable = state.agents.filter((agent) => agent.selected && (agent.promptId || agent.hasResponseTemplate));
     const select = byId('chat-agent');
     const previous = select.value;
     select.replaceChildren(
@@ -177,6 +181,8 @@
   };
   byId('install').onclick = () => send('install');
   byId('leave').onclick = () => send('leave');
+  byId('save-response-directory').onclick = () =>
+    send('saveResponseDirectory', { directory: byId('response-directory').value });
   byId('chat-agent').onchange = () => {
     if (lastState) renderChat(lastState);
   };

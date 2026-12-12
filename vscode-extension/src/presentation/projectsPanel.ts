@@ -96,6 +96,12 @@ export class ProjectsPanel {
         <p id="project-state" class="notice"></p>
         <button id="install" type="button" hidden>Instalar proyecto</button>
         <button id="leave" type="button" class="secondary">Eliminar proyecto local</button>
+        <div id="response-settings" hidden>
+          <label for="response-directory">Carpeta para respuestas Markdown (relativa al proyecto)</label>
+          <input id="response-directory" type="text" maxlength="260" placeholder="documentacion/respuestas">
+          <button id="save-response-directory" type="button">Guardar carpeta local</button>
+          <p class="hint">Los agentes con plantilla guardan una nueva versión en esta carpeta.</p>
+        </div>
       </section>
       <section id="agents" class="box" hidden>
         <h3>Agentes y prompts</h3>
@@ -144,6 +150,9 @@ export class ProjectsPanel {
         break;
       case 'resetPrompt':
         await this.service.resetPrompt(requireString(message, 'promptId'));
+        break;
+      case 'saveResponseDirectory':
+        await this.service.saveResponseDirectory(requireString(message, 'directory'));
         break;
       case 'chat':
         await this.chat(requireString(message, 'agentId'), requireString(message, 'content'));
@@ -209,12 +218,14 @@ export class ProjectsPanel {
     const selected = new Set(manifest.selected_agent_ids);
     return {
       ...base,
+      responseDirectory: manifest.response_output_dir ?? bundle.project.response_output_dir ?? '',
       agents: bundle.agents.map((agent) => ({
         id: agent.id,
         name: agent.name,
         role: agent.role,
         description: agent.description,
         promptId: agent.prompt_id,
+        hasResponseTemplate: agent.role === 'subagente_tipo_1' && Boolean(agent.response_template),
         selected: selected.has(agent.id),
       })),
       prompts: bundle.prompts.map((prompt) => ({

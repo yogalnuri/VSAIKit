@@ -33,6 +33,8 @@ class Agent:
     deleted_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    response_template: str = ""
+    response_template_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -121,6 +123,9 @@ class AgentService:
 
     async def create(self, values: dict[str, Any], fields_set: set[str]) -> Agent:
         values = dict(values)
+        self._validate_response_template(
+            values["role"], values.get("response_template", ""), values.get("response_template_name", ""),
+        )
         await self.validate_references(values["llm_model_id"], values["prompt_id"], values["is_draft"])
         ids = values["allowed_mcp_ids"]
         values["mcp_tools_json"] = await normalize_bindings(
@@ -137,6 +142,10 @@ class AgentService:
     async def update(self, item_id: UUID, changes: dict[str, Any]) -> Agent:
         agent = await self.get(item_id, lock=True)
         changes = dict(changes)
+        self._validate_response_template(
+            changes.get("role", agent.role), changes.get("response_template", agent.response_template),
+            changes.get("response_template_name", agent.response_template_name),
+        )
         expected = changes.pop("expected_version", None)
         source = changes.pop("source_version", agent.version)
         if expected is not None and expected != agent.version:
@@ -169,6 +178,17 @@ class AgentService:
         changes["agent_sections"] = rendered["agent_sections"]
         changes["template_content"] = rendered["template_content"]
         return await self._repository.update(item_id, changes, agent.version + 1, source)
+
+    @staticmethod
+    def _validate_response_template(role: str, template: str, name: str) -> None:
+        if template and role != "subagente_tipo_1":
+            raise AgentInvalid("La plantilla de respuesta solo se admite en subagentes de tipo 1.")
+        if template and (not template.strip() or "\0" in template):
+            raise AgentInvalid("La plantilla Markdown no puede estar vacía ni contener caracteres nulos.")
+        if bool(template) != bool(name) or (name and (
+            not name.lower().endswith(".md") or any(char in name for char in ("/", "\\", "\0"))
+        )):
+            raise AgentInvalid("La plantilla debe tener un nombre de archivo .md válido.")
 
     async def versions(self, item_id: UUID) -> list[AgentVersion]:
         await self.get(item_id)

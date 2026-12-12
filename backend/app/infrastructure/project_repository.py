@@ -50,6 +50,7 @@ class SqlAlchemyProjectRepository:
         return ProjectData(
             project.id, project.owner_id, project.name, project.description,
             project.created_at, project.updated_at, assignments, project.execution_target,
+            project.response_output_dir,
         )
 
     async def list_projects(self, owner_id: UUID | None) -> list[ProjectData]:
@@ -93,6 +94,8 @@ class SqlAlchemyProjectRepository:
         project.name = data.name
         project.description = data.description
         project.execution_target = data.execution_target
+        if data.response_output_dir is not None:
+            project.response_output_dir = data.response_output_dir
         project.updated_at = datetime.now(timezone.utc)
         assignments = data.assignments
         self._session.add_all([

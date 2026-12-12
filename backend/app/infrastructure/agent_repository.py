@@ -22,6 +22,8 @@ def _snapshot(agent: AgentConfig) -> Agent:
         agent.routing_instructions, list(agent.tools),
         dict(agent.agent_sections), agent.version, agent.is_draft, agent.template_content,
         agent.deleted_at, agent.created_at, agent.updated_at,
+        agent.response_template,
+        agent.response_template_name,
     )
 
 

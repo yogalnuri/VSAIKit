@@ -33,6 +33,7 @@ def project_write_data(value: ProjectWrite) -> ProjectWriteData:
             model_ids=list(value.model_ids),
         ),
         value.execution_target,
+        value.response_output_dir,
     )
 
 
@@ -41,6 +42,7 @@ def project_read_schema(data: ProjectData) -> ProjectRead:
     return ProjectRead(
         id=data.id, owner_id=data.owner_id, name=data.name, description=data.description,
         execution_target=data.execution_target,
+        response_output_dir=data.response_output_dir,
         created_at=data.created_at, updated_at=data.updated_at,
         prompt_ids=assignments.prompt_ids, skill_ids=assignments.skill_ids,
         model_ids=assignments.model_ids,

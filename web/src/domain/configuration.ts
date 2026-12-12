@@ -39,6 +39,7 @@ export type Agent = {
   id: string; name: string; role: string; description: string | null; llm_model_id: string | null;
   prompt_id: string | null; allowed_mcp_ids: string[]; requires_approval: boolean;
   routing_instructions?: string;
+  response_template?: string; response_template_name?: string;
   is_draft?: boolean; template_content?: string;
   tools?: string[]; agent_sections?: AgentSections;
   mcp_tools_json?: Record<string, string[]>;

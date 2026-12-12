@@ -294,6 +294,8 @@ class AgentCreate(Schema):
     mcp_tools_json: dict[str, list[str]] = Field(default_factory=dict)
     requires_approval: bool = False
     routing_instructions: str = Field(default="", max_length=20000)
+    response_template: str = Field(default="", max_length=100000)
+    response_template_name: str = Field(default="", max_length=255)
 
 
 class AgentUpdate(UpdateSchema):
@@ -313,6 +315,8 @@ class AgentUpdate(UpdateSchema):
     mcp_tools_json: dict[str, list[str]] | None = None
     requires_approval: bool | None = None
     routing_instructions: str | None = Field(default=None, max_length=20000)
+    response_template: str | None = Field(default=None, max_length=100000)
+    response_template_name: str | None = Field(default=None, max_length=255)
 
 
 class AgentRead(AgentCreate, ReadSchema):

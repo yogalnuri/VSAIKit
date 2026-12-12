@@ -15,6 +15,10 @@ function allowed(method: string, parts: string[]): boolean {
     if (parts.length === 1) return ['GET', 'POST'].includes(method);
     if (!uuid.test(id)) return false;
     if (parts.length === 2) return ['GET', 'PUT', 'DELETE'].includes(method);
+    if (action === 'workflows') {
+      if (parts.length === 3) return ['GET', 'POST'].includes(method);
+      return parts.length === 4 && uuid.test(parts[3]) && ['PUT', 'DELETE'].includes(method);
+    }
     return parts.length === 5 && action === 'agents' && uuid.test(parts[3]) &&
       parts[4] === 'effective' && method === 'GET';
   }

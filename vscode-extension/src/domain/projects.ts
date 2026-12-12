@@ -4,6 +4,7 @@ export interface ProjectSummary {
   id: string;
   name: string;
   description: string;
+  response_output_dir?: string;
 }
 
 export interface BundleAgent {
@@ -13,6 +14,7 @@ export interface BundleAgent {
   description: string;
   prompt_id: string | null;
   skill_ids: string[];
+  response_template?: string;
 }
 
 export interface BundlePrompt {
@@ -32,8 +34,6 @@ export interface BundleMcpServer {
   id: string;
   name: string;
   transport_type: string;
-  command_or_url: string;
-  args: string[];
   enabled_tools: string[];
 }
 
@@ -49,6 +49,7 @@ export interface InstallManifest {
   project_id: string;
   selected_agent_ids: string[];
   prompt_overrides: Record<string, string>;
+  response_output_dir?: string;
 }
 
 export interface ChatMessage {
@@ -78,6 +79,16 @@ export function safeRelativePath(value: string): string {
   return value;
 }
 
+export function responseDirectory(value: string): string {
+  const normalized = value.trim().replace(/\\/g, '/');
+  if (!normalized) return '';
+  safeRelativePath(normalized);
+  if (normalized.split('/')[0].toLowerCase() === '.argos') {
+    throw new Error('La carpeta de respuestas no puede estar dentro de .argos.');
+  }
+  return normalized;
+}
+
 function text(item: Record<string, unknown> | null, key: string): string {
   const value = item?.[key];
   if (typeof value !== 'string') throw new Error(INVALID);
@@ -87,6 +98,13 @@ function text(item: Record<string, unknown> | null, key: string): string {
 function optionalText(item: Record<string, unknown> | null, key: string): string {
   const value = item?.[key];
   return typeof value === 'string' ? value : '';
+}
+
+function compatibleText(item: Record<string, unknown> | null, key: string): string {
+  const value = item?.[key];
+  if (value === undefined) return '';
+  if (typeof value !== 'string') throw new Error(INVALID);
+  return value;
 }
 
 function nullableText(item: Record<string, unknown> | null, key: string): string | null {
@@ -121,6 +139,7 @@ function parseProject(value: unknown): ProjectSummary {
     id: text(item, 'id'),
     name: text(item, 'name'),
     description: optionalText(item, 'description'),
+    response_output_dir: compatibleText(item, 'response_output_dir'),
   };
 }
 
@@ -137,6 +156,7 @@ function parseAgent(value: unknown): BundleAgent {
     description: optionalText(item, 'description'),
     prompt_id: nullableText(item, 'prompt_id'),
     skill_ids: textList(item, 'skill_ids'),
+    response_template: compatibleText(item, 'response_template'),
   };
 }
 
@@ -165,8 +185,6 @@ function parseMcpServer(value: unknown): BundleMcpServer {
     id: text(item, 'id'),
     name: text(item, 'name'),
     transport_type: text(item, 'transport_type'),
-    command_or_url: text(item, 'command_or_url'),
-    args: textList(item, 'args'),
     enabled_tools: textList(item, 'enabled_tools'),
   };
 }
@@ -192,6 +210,7 @@ export function parseInstallManifest(value: unknown): InstallManifest {
     project_id: text(item, 'project_id'),
     selected_agent_ids: textList(item, 'selected_agent_ids'),
     prompt_overrides: overrides as Record<string, string>,
+    response_output_dir: item?.response_output_dir === undefined ? undefined : compatibleText(item, 'response_output_dir'),
   };
 }
 

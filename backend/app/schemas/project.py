@@ -32,6 +32,7 @@ class ProjectWrite(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=10000)
     execution_target: ExecutionTarget = "client"
+    response_output_dir: str | None = Field(default=None, max_length=260)
     agents: list[ProjectAgentAssignment] = Field(default_factory=list, max_length=100)
     prompt_ids: list[UUID] = Field(default_factory=list, max_length=100)
     skill_ids: list[UUID] = Field(default_factory=list, max_length=100)
@@ -45,6 +46,18 @@ class ProjectWrite(BaseModel):
         if not value.strip():
             raise ValueError("El nombre del proyecto no puede estar vacío.")
         return value.strip()
+
+    @field_validator("response_output_dir")
+    @classmethod
+    def validate_output_dir(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return value
+        value = value.replace("\\", "/")
+        if value.split("/")[0].lower() == ".argos" or value.startswith("/") or ":" in value or "\0" in value or any(
+            part in ("", ".", "..") for part in value.split("/")
+        ):
+            raise ValueError("La carpeta de salida debe ser una ruta relativa dentro del proyecto.")
+        return value
 
     @model_validator(mode="after")
     def validate_assignments(self):
@@ -68,6 +81,7 @@ class ProjectRead(ProjectWrite):
     owner_id: UUID
     created_at: datetime
     updated_at: datetime
+    response_output_dir: str = ""
 
 
 class ProjectAgentEffective(BaseModel):
@@ -93,6 +107,7 @@ class ProjectBundleAgent(BaseModel):
     routing_instructions: str
     agent_sections: dict[str, str]
     llm_model_id: UUID | None
+    response_template: str = ""
 
 
 class ProjectBundleModel(BaseModel):

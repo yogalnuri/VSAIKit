@@ -71,6 +71,7 @@ class ProjectWrite:
     description: str
     assignments: ProjectAssignments
     execution_target: str = "client"
+    response_output_dir: str | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,7 @@ class Project:
     updated_at: datetime
     assignments: ProjectAssignments
     execution_target: str = "client"
+    response_output_dir: str = ""
 
 
 class ProjectForbidden(Exception):

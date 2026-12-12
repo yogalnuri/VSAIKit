@@ -156,6 +156,37 @@ cuando el flujo carga cada agente; no es una selección privada por ejecución.
 Por defecto, el arquitecto y el developer requieren aprobaciones separadas. Si
 eliminas un agente, los flujos que necesiten su rol pueden fallar.
 
+#### Plantilla de respuesta Markdown
+
+En un agente de tipo **Subagente tipo 1** puedes subir una plantilla opcional
+`.md`, en UTF-8 y de hasta 100000 bytes, desde **Configuración de ejecución**.
+El nombre y el contenido se guardan en la versión del agente; puedes sustituir
+o quitar la plantilla y publicar una nueva versión.
+
+En **Proyectos**, configura **Carpeta para respuestas Markdown** con una ruta
+relativa al proyecto, por ejemplo `docs/respuestas` (no se admite `.argos`).
+Descarga e instala de nuevo el proyecto en VS Code después de cambiar la
+plantilla o la configuración compartida. En el panel de proyectos de la
+extensión también puedes cambiar la carpeta localmente.
+
+En el chat local de la extensión, los subagentes tipo 1 con plantilla reciben
+su contenido como formato y cada respuesta se guarda en esa carpeta como
+`respuesta-<id-del-agente>.v1.md`, `.v2.md`, etc., sin sobrescribir respuestas
+anteriores. El modelo genera el contenido, por lo que debes revisar que respete
+la plantilla. Sin plantilla, el chat conserva su comportamiento anterior.
+
+### Flujos de proyecto
+
+En **Proyectos**, asigna primero los agentes al proyecto y pulsa **Flujos**.
+Puedes crear pasos, elegir uno o varios agentes por paso y definir transiciones
+con condiciones en lenguaje natural. Elige también el agente principal y el
+paso inicial. Los cambios se guardan por proyecto; si otra persona modifica el
+flujo al mismo tiempo, vuelve a cargarlo antes de guardar.
+
+Esta pantalla guarda únicamente la definición. **La ejecución de estos flujos
+en VS Code, la reanudación, las aprobaciones y los agentes en paralelo todavía
+no están implementados.**
+
 ### 2.6. Documentación y búsqueda
 
 En **Knowledge (RAG)**:

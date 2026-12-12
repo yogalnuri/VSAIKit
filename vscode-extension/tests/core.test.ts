@@ -1,6 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { createServer, Server } from 'node:http';
 import { AddressInfo } from 'node:net';
+import { mkdtemp, mkdir, readFile, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { after, before, test } from 'node:test';
 import * as path from 'node:path';
 import {
@@ -19,8 +21,10 @@ import {
   ProjectBundle,
   effectivePrompt,
   installFiles,
+  parseProjectBundle,
   safeRelativePath,
 } from '../src/domain/projects';
+import { WorkspaceProjectStore } from '../src/infrastructure/workspaceProjectStore';
 
 let server: Server;
 let origin: string;
@@ -216,6 +220,7 @@ function memoryStore() {
       if (files['manifest.json']) manifestCache = JSON.parse(files['manifest.json']);
       stored = bundleCache ? { bundle: bundleCache, manifest: manifestCache } : undefined;
     },
+    writeResponse: async (_directory: string, _agentId: string, _content: string) => 'respuesta.md',
     clear: async () => {
       bundleCache = undefined;
       manifestCache = undefined;
@@ -255,4 +260,94 @@ test('ProjectsService requires download before install and selection before chat
   assert.deepEqual(replies, ['mi prompt']);
   await service.leave();
   assert.equal(store.current, undefined);
+});
+
+test('templated subagents require a directory and pass the template to the local model', async () => {
+  const project = {
+    ...bundle,
+    agents: [{ ...bundle.agents[0], role: 'subagente_tipo_1', response_template: '# Resultado' }],
+  };
+  const store = memoryStore();
+  const written: string[] = [];
+  store.writeResponse = async (directory: string, agentId: string, content: string) => {
+    written.push(`${directory}:${agentId}:${content}`);
+    return 'respuesta.md';
+  };
+  const systems: string[] = [];
+  const service = new ProjectsService(
+    { listAccessible: async () => [], projectBundle: async () => project },
+    store,
+    { chat: async (system) => { systems.push(system); return '# Hecho'; } }
+  );
+  await service.download('p1');
+  await service.install();
+  await service.selectAgents(['a1']);
+  await assert.rejects(service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), /carpeta/);
+  assert.equal(systems.length, 0);
+  await assert.rejects(service.saveResponseDirectory('../fuera'), /Ruta no permitida/);
+  await assert.rejects(service.saveResponseDirectory('.argos/salidas'), /no puede estar dentro/);
+  await service.saveResponseDirectory('docs\\salidas');
+  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), '# Hecho');
+  assert.match(systems[0], /# Resultado/);
+  assert.deepEqual(written, ['docs/salidas:a1:# Hecho']);
+  store.writeResponse = async () => { throw new Error('Disco lleno'); };
+  await assert.rejects(service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), /Disco lleno/);
+});
+
+test('a templated subagent can chat without an associated prompt', async () => {
+  const project = {
+    ...bundle,
+    project: { ...bundle.project, response_output_dir: 'docs' },
+    agents: [{ ...bundle.agents[0], role: 'subagente_tipo_1', prompt_id: null, response_template: '# Resumen' }],
+  };
+  const service = new ProjectsService(
+    { listAccessible: async () => [], projectBundle: async () => project },
+    memoryStore(),
+    { chat: async (system) => { assert.match(system, /# Resumen/); return '# Hecho'; } }
+  );
+  await service.download('p1');
+  await service.install();
+  await service.selectAgents(['a1']);
+  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), '# Hecho');
+});
+
+test('response files are numbered without overwriting even when created concurrently', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'argos-responses-'));
+  try {
+    const store = new WorkspaceProjectStore(() => root);
+    const files = await Promise.all([
+      store.writeResponse('docs/salidas', 'a1', 'primera'),
+      store.writeResponse('docs/salidas', 'a1', 'segunda'),
+    ]);
+    assert.deepEqual(files.map((file) => path.basename(file)).sort(), [
+      'respuesta-a1.v1.md', 'respuesta-a1.v2.md',
+    ]);
+    const contents = await Promise.all(files.map((file) => readFile(path.join(root, file), 'utf8')));
+    assert.deepEqual(contents.sort(), ['primera', 'segunda']);
+    await assert.rejects(store.writeResponse('../fuera', 'a1', 'x'), /Ruta no permitida/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('response output does not follow directory links outside the project', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'argos-links-'));
+  const outside = await mkdtemp(path.join(tmpdir(), 'argos-outside-'));
+  try {
+    await mkdir(path.join(root, 'docs'));
+    await symlink(outside, path.join(root, 'docs', 'link'), 'junction');
+    const store = new WorkspaceProjectStore(() => root);
+    await assert.rejects(store.writeResponse('docs/link', 'a1', 'x'), /enlaces simbólicos/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test('project bundle accepts server MCP metadata without commands or credentials', () => {
+  const parsed = parseProjectBundle({
+    ...bundle,
+    mcp_servers: [{ id: 'm1', name: 'MCP', transport_type: 'stdio', enabled_tools: [] }],
+  });
+  assert.equal(parsed.mcp_servers[0].name, 'MCP');
 });

@@ -1,6 +1,7 @@
 import uuid
+from typing import Any
 
-from sqlalchemy import ForeignKey, ForeignKeyConstraint, String, Text, UniqueConstraint
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -14,6 +15,15 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="", server_default="")
     execution_target: Mapped[str] = mapped_column(String(20), default="client", server_default="client")
+    response_output_dir: Mapped[str] = mapped_column(String(260), default="", server_default="")
+
+
+class ProjectWorkflow(Base):
+    __tablename__ = "project_workflows"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    definition_json: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
 
 class ProjectPrompt(Base):

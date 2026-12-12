@@ -26,6 +26,7 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
   let createdUser;
   let memberAssignment;
   let createdSkill;
+  const workflowRequests = [];
   const backend = http.createServer(async (request, response) => {
     if (request.url === '/api/v1/auth/identify' && request.method === 'POST') {
       let raw = '';
@@ -124,6 +125,14 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
       for await (const chunk of request) raw += chunk;
       memberAssignment = JSON.parse(raw);
       response.writeHead(204).end();
+    } else if (request.url === '/api/v1/projects/12345678-1234-1234-1234-123456789abc/workflows' ||
+        request.url === '/api/v1/projects/12345678-1234-1234-1234-123456789abc/workflows/abcdefab-abcd-abcd-abcd-abcdefabcdef') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      workflowRequests.push({ method: request.method, url: request.url, authorization: request.headers.authorization,
+        body: raw ? JSON.parse(raw) : null });
+      if (request.method === 'DELETE') response.writeHead(204).end();
+      else response.writeHead(request.method === 'POST' ? 201 : 200, { 'content-type': 'application/json' }).end('{}');
     } else if (request.url === '/api/v1/skills' && request.method === 'GET') {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify(createdSkill ? [{
@@ -293,6 +302,30 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
   assert.doesNotMatch(await developerSkills.text(), /Crear nuevo (?:<!-- -->)?skill/);
   const adminLogin = await login(origin, { email: 'admin@example.invalid', password: 'test-password' });
   const adminCookie = adminLogin.headers.getSetCookie().find((item) => item.startsWith('argos_session=')).split(';')[0];
+  const workflowPath = '/projects/12345678-1234-1234-1234-123456789abc/workflows';
+  const workflowItem = `${workflowPath}/abcdefab-abcd-abcd-abcd-abcdefabcdef`;
+  const workflowRequest = (method, path, cookie = adminCookie, site = origin) => fetch(`${origin}/api/backend${path}`, {
+    method, headers: { origin: site, ...(cookie ? { cookie } : {}), 'content-type': 'application/json' },
+    ...(['POST', 'PUT', 'PATCH'].includes(method) ? { body: JSON.stringify({ name: 'Flujo' }) } : {}),
+  });
+  assert.equal((await workflowRequest('GET', workflowPath, '')).status, 401);
+  assert.equal((await workflowRequest('POST', workflowPath, adminCookie, 'https://attacker.invalid')).status, 403);
+  for (const [method, path] of [['GET', workflowPath], ['POST', workflowPath], ['PUT', workflowItem], ['DELETE', workflowItem]]) {
+    assert.equal((await workflowRequest(method, path)).status, method === 'POST' ? 201 : method === 'DELETE' ? 204 : 200);
+  }
+  assert.deepEqual(workflowRequests.map(({ method, authorization, body }) => ({ method, authorization, body })), [
+    { method: 'GET', authorization: `Bearer ${adminToken}`, body: null },
+    { method: 'POST', authorization: `Bearer ${adminToken}`, body: { name: 'Flujo' } },
+    { method: 'PUT', authorization: `Bearer ${adminToken}`, body: { name: 'Flujo' } },
+    { method: 'DELETE', authorization: `Bearer ${adminToken}`, body: null },
+  ]);
+  for (const [method, path] of [
+    ['DELETE', workflowPath], ['PATCH', workflowItem], ['GET', workflowItem],
+    ['PUT', `${workflowPath}/invalid`], ['DELETE', `${workflowItem}/extra`],
+  ]) {
+    assert.equal((await workflowRequest(method, path)).status, 404, `${method} ${path}`);
+  }
+  assert.equal(workflowRequests.length, 4);
   const usersPage = await fetch(`${origin}/users`, { headers: { cookie: adminCookie } });
   assert.equal(usersPage.status, 200);
   assert.match(await usersPage.text(), /Crear usuario/);
