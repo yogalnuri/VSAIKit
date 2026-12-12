@@ -8,8 +8,8 @@ from typing import Any, Literal
 from uuid import UUID
 
 from app.application.workflow_ports import (
-    OutputValidationError, WorkflowAgent, WorkflowGateway, WorkflowKnowledge, WorkflowMCP,
-    WorkflowMCPServer, WorkflowModel, WorkflowOutputs, WorkflowPrompt, WorkflowRepository, WorkflowRunner,
+    WorkflowAgent, WorkflowGateway, WorkflowKnowledge, WorkflowMCP,
+    WorkflowMCPServer, WorkflowModel, WorkflowPrompt, WorkflowRepository, WorkflowRunner,
 )
 from app.application.workflow_state import AgentWorkflowState
 from app.domain.authorization import ResourceType, WorkflowAccess
@@ -30,6 +30,10 @@ def _render_template(template: str, values: dict[str, str]) -> str:
     return template.format_map(values)
 
 
+# Used when the agent has no prompt assigned; its instructions come from the agent sections.
+DEFAULT_USER_TEMPLATE = "{ticket}"
+
+
 class AgentWorkflow:
     def __init__(
         self,
@@ -37,7 +41,6 @@ class AgentWorkflow:
         gateway: WorkflowGateway,
         rag: WorkflowKnowledge,
         mcp: WorkflowMCP,
-        outputs: WorkflowOutputs,
         runner_factory: Callable[["AgentWorkflow"], WorkflowRunner],
         on_event: Callable[[dict[str, Any], AgentWorkflowState], Awaitable[None]] | None = None,
         skill_provider: Callable[[UUID], Awaitable[list[tuple[UUID, str]]]] | None = None,
@@ -48,7 +51,6 @@ class AgentWorkflow:
         self.gateway = gateway
         self.rag = rag
         self.mcp = mcp
-        self.outputs = outputs
         self.clock = clock
         self.on_event = on_event
         self.skill_provider = skill_provider
@@ -77,31 +79,37 @@ class AgentWorkflow:
     def _gate_route(state: AgentWorkflowState) -> Literal["review", "continue"]:
         return "review" if state["pending_role"] else "continue"
 
-    @staticmethod
-    def _after_knowledge(state: AgentWorkflowState) -> Literal["complete", "architect"]:
-        if state["route_decision"] is None:
-            raise WorkflowError("Router decision is missing")
-        return "complete" if state["route_decision"]["ticket_type"] == "CONSULTA" else "architect"
-
-    async def _configuration(
-        self, role: str
-    ) -> tuple[WorkflowAgent, WorkflowModel, WorkflowPrompt]:
-        agents = await self.repository.agents_for_role(role)
+    async def _router_agent(self) -> WorkflowAgent:
+        agents = await self.repository.agents_for_role("router")
         if len(agents) != 1:
-            raise WorkflowError(f"Expected exactly one agent for role {role}")
-        agent = agents[0]
-        if agent.llm_model_id is None or agent.prompt_id is None:
-            raise WorkflowError(f"Missing model or active prompt for role {role}")
+            raise WorkflowError("Expected exactly one agent for role router")
+        return agents[0]
+
+    async def _child_agents(self, role: str) -> dict[str, WorkflowAgent]:
+        children = {
+            "router": "subagente_tipo_1", "subagente_tipo_1": "subagente_tipo_2",
+        }.get(role)
+        if children is None:
+            return {}
+        return {str(agent.id): agent for agent in await self.repository.agents_for_role(children)}
+
+    async def _configuration(self, agent: WorkflowAgent) -> tuple[WorkflowAgent, WorkflowModel, WorkflowPrompt | None]:
+        role = agent.role
+        if agent.llm_model_id is None:
+            raise WorkflowError(f"Missing model for role {role}")
         model = await self.repository.model(agent.llm_model_id)
-        prompt = await self.repository.prompt(agent.prompt_id)
-        if model is None or prompt is None or not prompt.is_active or prompt.is_draft or prompt.is_deleted:
-            raise WorkflowError(f"Missing model or active prompt for role {role}")
+        if model is None:
+            raise WorkflowError(f"Missing model for role {role}")
+        prompt = None
+        if agent.prompt_id is not None:
+            prompt = await self.repository.prompt(agent.prompt_id)
+            if prompt is None or not prompt.is_active or prompt.is_draft or prompt.is_deleted:
+                raise WorkflowError(f"Assigned prompt is not active for role {role}")
         if self.access:
-            await self.access.require([
-                (ResourceType.AGENT, agent.id),
-                (ResourceType.MODEL, model.id),
-                (ResourceType.PROMPT, prompt.id),
-            ])
+            resources = [(ResourceType.AGENT, agent.id), (ResourceType.MODEL, model.id)]
+            if prompt is not None:
+                resources.append((ResourceType.PROMPT, prompt.id))
+            await self.access.require(resources)
         return agent, model, prompt
 
     async def _save(
@@ -109,19 +117,8 @@ class AgentWorkflow:
     ) -> AgentWorkflowState:
         await self._check_trace(state["events_log"])
         event = dict(event)
-        if event["event"] == "node_completed":
-            output_keys = {
-                "router": "route_decision", "knowledge": "knowledge_summary",
-                "architect": "architect_proposal", "developer": "developer_proposal",
-            }
-            event["output"] = state[output_keys[event["node"]]]
-        elif event["event"] == "approval_required":
-            event["architect_proposal"] = state["architect_proposal"]
-        elif event["event"] == "workflow_completed":
-            event["output"] = {
-                key: state[key] for key in
-                ("route_decision", "knowledge_summary", "architect_proposal", "developer_proposal")
-            }
+        if event["event"] == "workflow_completed":
+            event["output"] = state["final_output"]
         event["total_tokens"] = state["total_tokens"]
         event["total_cost"] = state["total_cost"]
         updated = dict(state)
@@ -150,8 +147,8 @@ class AgentWorkflow:
             raise WorkflowError("Ticket must not be empty")
         state: AgentWorkflowState = {
             "execution_id": str(execution_id), "ticket_text": execution.input_ticket,
-            "workspace_context": workspace_context or {}, "route_decision": None,
-            "knowledge_summary": None, "architect_proposal": None, "developer_proposal": None,
+            "workspace_context": workspace_context or {}, "knowledge_summary": None,
+            "agent_outputs": [], "final_output": None,
             "approval_status": None, "human_feedback": None,
             "events_log": list(execution.trace_json) if self.access else [],
             "total_tokens": 0, "total_cost": 0.0, "entry_node": "router_gate", "pending_role": None,
@@ -185,7 +182,7 @@ class AgentWorkflow:
         if self.access and state.get("events_log") != execution.trace_json:
             raise WorkflowError("Execution trace does not match the saved state")
         pending = state["pending_role"]
-        if pending not in ("router", "knowledge", "architect", "developer"):
+        if pending != "router":
             raise WorkflowError("Execution has invalid approval state")
         if self.access:
             options = state.get("run_options", {})
@@ -199,19 +196,16 @@ class AgentWorkflow:
             except (TypeError, ValueError, AttributeError) as exc:
                 raise WorkflowError("Invalid execution resource selection") from exc
             await self.access.require(selected_resources)
-            await self._configuration(pending)
+            await self._configuration(await self._router_agent())
         state["approval_status"] = "approved" if approved else "rejected"
         state["human_feedback"] = feedback
         state["pending_role"] = None
-        if approved:
-            state["entry_node"] = "developer_gate" if pending == "architect" else pending
-        elif pending in ("router", "knowledge"):
+        if not approved:
             state = await self._save(state, "failed", {
                 "event": "approval_rejected", "role": pending, "feedback": feedback,
             })
             return state, False
-        else:
-            state["entry_node"] = "architect"
+        state["entry_node"] = "router"
         state = await self._save(
             state, "running", {"event": "approval_approved" if approved else "approval_rejected",
                                "role": pending, "feedback": feedback}
@@ -231,10 +225,11 @@ class AgentWorkflow:
             raise
 
     async def _generate(
-        self, state: AgentWorkflowState, role: str, output: str | None = None,
+        self, state: AgentWorkflowState, agent: WorkflowAgent, task: str | None = None,
         messages: list[dict[str, Any]] | None = None, tools: list[dict[str, Any]] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]], AgentWorkflowState]:
-        agent, model, prompt = await self._configuration(role)
+        role = agent.role
+        agent, model, prompt = await self._configuration(agent)
         model_id = state.get("run_options", {}).get("model_id")
         if model_id is not None:
             selected = await self.repository.model(UUID(model_id))
@@ -246,6 +241,13 @@ class AgentWorkflow:
                 agent.name, agent.description, model.model_identifier,
                 agent.tools or [], agent.agent_sections,
             ) if agent.agent_sections else agent.template_content
+            children = await self._child_agents(role)
+            if children and agent.routing_instructions.strip():
+                agent_instructions = "\n\n".join((
+                    agent_instructions,
+                    "## Agent Routing\n" + agent.routing_instructions.strip(),
+                    "Agentes hijos permitidos: " + ", ".join(child.name for child in children.values()),
+                ))
             documentation = state["knowledge_summary"] or ""
             values = {
                 "ticket": state["ticket_text"], "documentation": documentation,
@@ -259,25 +261,21 @@ class AgentWorkflow:
             }
             messages = [
                 {"role": "system", "content": "\n\n".join(
-                    content for content in (prompt.system_prompt, agent_instructions) if content.strip()
+                    content for content in ((prompt.system_prompt if prompt else ""), agent_instructions)
+                    if content.strip()
                 )},
-                {"role": "user", "content": _render_template(prompt.user_prompt_template, values)},
+                {"role": "user", "content": _render_template(
+                    prompt.user_prompt_template if prompt else DEFAULT_USER_TEMPLATE, values,
+                )},
                 {"role": "user", "content": json.dumps({
                     "workspace_context": state["workspace_context"],
-                    "route_decision": state["route_decision"],
                     "knowledge_summary": state["knowledge_summary"],
-                    "architect_proposal": state["architect_proposal"],
+                    "agent_outputs": state["agent_outputs"],
                     "human_feedback": state["human_feedback"],
+                    "task": task,
                 }, ensure_ascii=False)},
             ]
-            if output:
-                messages.append({"role": "user", "content": (
-                    "Return only JSON matching this schema: "
-                    + json.dumps(self.outputs.schema(output), ensure_ascii=False)
-                )})
         kwargs: dict[str, Any] = {"execution_id": UUID(state["execution_id"]), "role": role}
-        if output:
-            kwargs["response_format"] = {"type": "json_object"}
         if tools:
             kwargs["tools"] = tools
         started = self.clock()
@@ -296,10 +294,10 @@ class AgentWorkflow:
                 ):
                     raise WorkflowError("Skill requires MCP tools not granted to this agent")
                 skill_mcp_resources.append((ResourceType.MCP, UUID(server_id)))
-        resources = [
-            (ResourceType.AGENT, agent.id),
-            (ResourceType.MODEL, model.id),
-            (ResourceType.PROMPT, prompt.id),
+        resources = [(ResourceType.AGENT, agent.id), (ResourceType.MODEL, model.id)]
+        if prompt is not None:
+            resources.append((ResourceType.PROMPT, prompt.id))
+        resources += [
             *((ResourceType.SKILL, skill_id) for skill_id, _ in instructions),
             *skill_mcp_resources,
         ]
@@ -324,38 +322,119 @@ class AgentWorkflow:
         })
         return result, messages, updated
 
-    async def _structured(self, state: AgentWorkflowState, role: str, schema: str):
-        result, _, state = await self._generate(state, role, schema)
-        try:
-            output = self.outputs.validate(schema, result["content"])
-        except (OutputValidationError, TypeError) as exc:
-            raise WorkflowError(f"Invalid structured output from {role}") from exc
-        return output, state
-
     async def _router_gate(self, state: AgentWorkflowState) -> AgentWorkflowState:
-        agent, _, _ = await self._configuration("router")
+        agent = await self._router_agent()
         state["pending_role"] = "router" if agent.requires_approval else None
+        return state
+
+    @staticmethod
+    def _subagent_tool(children: dict[str, WorkflowAgent]) -> dict[str, Any]:
+        return {"type": "function", "function": {
+            "name": "call_subagent",
+            "description": "Delegate a task to one of the allowed subagents. Use it as many times as needed.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "agent_id": {"type": "string", "enum": list(children), "description": "ID of the subagent"},
+                    "task": {"type": "string", "description": "Concrete task for the subagent"},
+                },
+                "required": ["agent_id", "task"],
+            },
+        }}
+
+    async def _run_agent(
+        self, state: AgentWorkflowState, agent: WorkflowAgent, task: str | None = None,
+    ) -> tuple[str, AgentWorkflowState]:
+        available, tools = await self._mcp_tools(agent, state)
+        children = await self._child_agents(agent.role)
+        if children:
+            tools.append(self._subagent_tool(children))
+        messages = None
+        total_tool_calls = 0
+        for turn in range(6):
+            result, messages, state = await self._generate(
+                state, agent, task=task, messages=messages, tools=tools or None,
+            )
+            calls = result.get("tool_calls", [])
+            if not calls:
+                if not isinstance(result["content"], str):
+                    raise WorkflowError(f"Agent {agent.role} returned no output")
+                return result["content"], state
+            if turn == 5:
+                raise WorkflowError(f"Agent {agent.role} exceeded the tool call limit")
+            total_tool_calls += len(calls)
+            if total_tool_calls > 10:
+                raise WorkflowError(f"Agent {agent.role} exceeded the tool call limit")
+            messages.append({"role": "assistant", "content": result["content"], "tool_calls": calls})
+            for call in calls:
+                if call.get("function", {}).get("name") == "call_subagent":
+                    state = await self._call_subagent(state, call, children, messages)
+                else:
+                    state = await self._mcp_call(state, call, agent, available, messages)
+        raise WorkflowError(f"Agent {agent.role} did not complete")
+
+    async def _call_subagent(
+        self, state: AgentWorkflowState, call: dict[str, Any],
+        children: dict[str, WorkflowAgent], messages: list[dict[str, Any]],
+    ) -> AgentWorkflowState:
+        if not call.get("id"):
+            raise WorkflowError("Subagent call is missing its ID")
+        try:
+            arguments = json.loads(call["function"].get("arguments", ""))
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise WorkflowError("Invalid subagent arguments") from exc
+        if not isinstance(arguments, dict):
+            raise WorkflowError("Subagent arguments must be an object")
+        child = children.get(str(arguments.get("agent_id")))
+        task = arguments.get("task")
+        if child is None or not isinstance(task, str) or not task.strip():
+            raise WorkflowError("Agent requested an unauthorized subagent")
+        state = await self._save(state, "running", {
+            "event": "node_started", "node": child.role, "agent_id": str(child.id),
+        })
+        output, state = await self._run_agent(state, child, task=task)
+        state["agent_outputs"] = [*state["agent_outputs"], {
+            "agent_id": str(child.id), "role": child.role, "task": task, "output": output,
+        }]
+        messages.append({"role": "tool", "tool_call_id": call["id"], "content": output})
+        return await self._save(state, "running", {
+            "event": "node_completed", "node": child.role, "agent_id": str(child.id), "output": output,
+        })
+
+    async def _retrieve(self, state: AgentWorkflowState) -> AgentWorkflowState:
+        # Sin ACL por documento, los roles no administradores no consultan el corpus global.
+        use_global = self.access is None or getattr(self.access, "knowledge_scope", "global") != "none"
+        if self.access and getattr(self.access, "require_trace", None) is not None:
+            if getattr(self.access, "knowledge_scope", None) is None:
+                raise WorkflowError("Execution knowledge policy is missing")
+        project_id = getattr(self.access, "project_id", None)
+        if getattr(self.access, "knowledge_scope", None) == "project" and project_id is None:
+            raise WorkflowError("Execution project knowledge scope is missing")
+        if project_id is not None:
+            from app.domain.knowledge import KnowledgeScope
+            project_access = getattr(self.access, "require_project", None)
+            if not callable(project_access):
+                raise WorkflowError("Project knowledge authorization is unavailable")
+            async def authorize_knowledge():
+                await project_access(project_id)
+            chunks = await self.rag.search_similar(
+                state["ticket_text"], scope=KnowledgeScope(project_id), authorize=authorize_knowledge,
+            )
+        else:
+            chunks = await self.rag.search_similar(state["ticket_text"]) if use_global else []
+        state["knowledge_summary"] = json.dumps(chunks, ensure_ascii=False, default=str)
         return state
 
     async def _router(self, state: AgentWorkflowState) -> AgentWorkflowState:
         state = await self._save(state, "running", {"event": "node_started", "node": "router"})
-        output, state = await self._structured(state, "router", "router")
-        selected_type = state.get("run_options", {}).get("workflow_type", "auto")
-        if selected_type != "auto":
-            output["router_classification"] = output["ticket_type"]
-            output["classification_source"] = "user"
-            output["ticket_type"] = selected_type.upper()
-            output["next_agents"] = (
-                ["knowledge"] if selected_type == "consulta"
-                else ["knowledge", "architect", "developer"]
-            )
-        state["route_decision"] = output
-        return await self._save(state, "running", {"event": "node_completed", "node": "router"})
-
-    async def _knowledge_gate(self, state: AgentWorkflowState) -> AgentWorkflowState:
-        agent, _, _ = await self._configuration("knowledge")
-        state["pending_role"] = "knowledge" if agent.requires_approval else None
-        return state
+        await self._check_trace(state["events_log"])
+        state = await self._retrieve(state)
+        agent = await self._router_agent()
+        output, state = await self._run_agent(state, agent)
+        state["final_output"] = output
+        return await self._save(state, "running", {
+            "event": "node_completed", "node": "router", "output": output,
+        })
 
     @staticmethod
     def _add_knowledge_tool(
@@ -380,7 +459,7 @@ class AgentWorkflow:
             "parameters": tool["inputSchema"],
         }})
 
-    async def _knowledge_tools(
+    async def _mcp_tools(
         self, agent: WorkflowAgent, state: AgentWorkflowState
     ) -> tuple[dict[str, tuple[UUID, str, tuple[Any, ...]]], list[dict[str, Any]]]:
         available: dict[str, tuple[UUID, str, tuple[Any, ...]]] = {}
@@ -414,14 +493,15 @@ class AgentWorkflow:
                     self._add_knowledge_tool(server, tool, available, tools)
         return available, tools
 
-    async def _knowledge_call(
+    async def _mcp_call(
         self, state: AgentWorkflowState, call: dict[str, Any],
+        agent: WorkflowAgent,
         available: dict[str, tuple[UUID, str, tuple[Any, ...]]], messages: list[dict[str, Any]],
     ) -> AgentWorkflowState:
         function = call.get("function", {})
         alias = function.get("name")
         if alias not in available or not call.get("id"):
-            raise WorkflowError("Knowledge agent requested an unauthorized MCP tool")
+            raise WorkflowError("Agent requested an unauthorized MCP tool")
         try:
             arguments = json.loads(function.get("arguments", ""))
         except (TypeError, json.JSONDecodeError) as exc:
@@ -429,7 +509,12 @@ class AgentWorkflow:
         if not isinstance(arguments, dict):
             raise WorkflowError("MCP tool arguments must be an object")
         server_id, name, snapshot = available[alias]
-        current_agent, _, _ = await self._configuration("knowledge")
+        current_agent = next(
+            (item for item in await self.repository.agents_for_role(agent.role) if item.id == agent.id),
+            None,
+        )
+        if current_agent is None:
+            raise WorkflowError("Agent authorization changed during execution")
         server = await self.repository.mcp_server(server_id)
         if server is None or str(server_id) not in current_agent.allowed_mcp_ids or name not in current_agent.mcp_tools_json.get(str(server_id), []):
             raise WorkflowError("MCP server authorization changed during execution")
@@ -456,76 +541,11 @@ class AgentWorkflow:
             "event": "tool_called", "server_id": str(server.id), "tool": name,
         })
 
-    async def _knowledge(self, state: AgentWorkflowState) -> AgentWorkflowState:
-        state = await self._save(state, "running", {"event": "node_started", "node": "knowledge"})
-        agent, _, _ = await self._configuration("knowledge")
-        await self._check_trace(state["events_log"])
-        # Sin ACL por documento, los roles no administradores no consultan el corpus global.
-        use_global = self.access is None or getattr(self.access, "knowledge_scope", "global") != "none"
-        if self.access and getattr(self.access, "require_trace", None) is not None:
-            if getattr(self.access, "knowledge_scope", None) is None:
-                raise WorkflowError("Execution knowledge policy is missing")
-        project_id = getattr(self.access, "project_id", None)
-        if getattr(self.access, "knowledge_scope", None) == "project" and project_id is None:
-            raise WorkflowError("Execution project knowledge scope is missing")
-        if project_id is not None:
-            from app.domain.knowledge import KnowledgeScope
-            project_access = getattr(self.access, "require_project", None)
-            if not callable(project_access):
-                raise WorkflowError("Project knowledge authorization is unavailable")
-            async def authorize_knowledge():
-                await project_access(project_id, agent.id)
-            chunks = await self.rag.search_similar(
-                state["ticket_text"], scope=KnowledgeScope(project_id, agent.id), authorize=authorize_knowledge,
-            )
-        else:
-            chunks = await self.rag.search_similar(state["ticket_text"]) if use_global else []
-        state["knowledge_summary"] = json.dumps(chunks, ensure_ascii=False, default=str)
-        available, tools = await self._knowledge_tools(agent, state)
-        messages = None
-        total_tool_calls = 0
-        for _ in range(6):
-            result, messages, state = await self._generate(state, "knowledge", messages=messages, tools=tools)
-            calls = result.get("tool_calls", [])
-            if not calls:
-                if not isinstance(result["content"], str):
-                    raise WorkflowError("Knowledge agent returned no summary")
-                state["knowledge_summary"] = result["content"]
-                return await self._save(state, "running", {"event": "node_completed", "node": "knowledge"})
-            if _ == 5:
-                raise WorkflowError("Knowledge agent exceeded the MCP tool call limit")
-            total_tool_calls += len(calls)
-            if total_tool_calls > 10:
-                raise WorkflowError("Knowledge agent exceeded the MCP tool call limit")
-            messages.append({"role": "assistant", "content": result["content"], "tool_calls": calls})
-            for call in calls:
-                state = await self._knowledge_call(state, call, available, messages)
-        raise WorkflowError("Knowledge agent did not complete")
-
-    async def _architect(self, state: AgentWorkflowState) -> AgentWorkflowState:
-        state = await self._save(state, "running", {"event": "node_started", "node": "architect"})
-        output, state = await self._structured(state, "architect", "architect")
-        state["architect_proposal"] = output
-        agent, _, _ = await self._configuration("architect")
-        state["pending_role"] = "architect" if agent.requires_approval else None
-        return await self._save(state, "running", {"event": "node_completed", "node": "architect"})
-
     async def _human_review(self, state: AgentWorkflowState) -> AgentWorkflowState:
         state["approval_status"] = "pending"
         return await self._save(state, "waiting_approval", {
             "event": "approval_required", "role": state["pending_role"],
         })
-
-    async def _developer_gate(self, state: AgentWorkflowState) -> AgentWorkflowState:
-        agent, _, _ = await self._configuration("developer")
-        state["pending_role"] = "developer" if agent.requires_approval else None
-        return state
-
-    async def _developer(self, state: AgentWorkflowState) -> AgentWorkflowState:
-        state = await self._save(state, "running", {"event": "node_started", "node": "developer"})
-        output, state = await self._structured(state, "developer", "developer")
-        state["developer_proposal"] = output
-        return await self._save(state, "running", {"event": "node_completed", "node": "developer"})
 
     async def _complete(self, state: AgentWorkflowState) -> AgentWorkflowState:
         state["pending_role"] = None

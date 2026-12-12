@@ -3,7 +3,7 @@
   "displayName": "AI Delivery Control Plane",
   "description": "Cliente para descargar e instalar proyectos de agentes en el proyecto local.",
   "version": "0.1.0",
-  "publisher": "tfm-local",
+  "publisher": "argos-local",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -16,24 +16,25 @@
     "AI",
     "Other"
   ],
+  "icon": "media/marketplace.png",
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onView:tfmAgents.sidebar"
+    "onView:argosAgents.sidebar"
   ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "tfmAgents",
+          "id": "argosAgents",
           "title": "AI Delivery",
-          "icon": "media/icon.svg"
+          "icon": "media/activitybar.png"
         }
       ]
     },
     "views": {
-      "tfmAgents": [
+      "argosAgents": [
         {
-          "id": "tfmAgents.sidebar",
+          "id": "argosAgents.sidebar",
           "name": "AI Delivery",
           "type": "webview"
         }
@@ -41,45 +42,45 @@
     },
     "commands": [
       {
-        "command": "tfmAgents.openProjects",
+        "command": "argosAgents.openProjects",
         "title": "AI Delivery: Abrir proyectos"
       },
       {
-        "command": "tfmAgents.openSettings",
+        "command": "argosAgents.openSettings",
         "title": "AI Delivery: Abrir configuración"
       },
       {
-        "command": "tfmAgents.login",
+        "command": "argosAgents.login",
         "title": "AI Delivery: Iniciar sesión"
       },
       {
-        "command": "tfmAgents.activateAccount",
+        "command": "argosAgents.activateAccount",
         "title": "AI Delivery: Activar cuenta"
       },
       {
-        "command": "tfmAgents.changePassword",
+        "command": "argosAgents.changePassword",
         "title": "AI Delivery: Cambiar contraseña"
       },
       {
-        "command": "tfmAgents.logout",
+        "command": "argosAgents.logout",
         "title": "AI Delivery: Cerrar sesión"
       }
     ],
     "configuration": {
       "title": "AI Delivery Control Plane",
       "properties": {
-        "tfmAgents.backendUrl": {
+        "argosAgents.backendUrl": {
           "type": "string",
           "scope": "machine",
           "default": "http://127.0.0.1:8000",
           "description": "Origen del backend FastAPI. HTTPS es obligatorio fuera de localhost."
         },
-        "tfmAgents.localOllamaModel": {
+        "argosAgents.localOllamaModel": {
           "type": "string",
           "default": "qwen2.5-coder:7b",
           "description": "Modelo instalado en Ollama para el modo local."
         },
-        "tfmAgents.ollamaUrl": {
+        "argosAgents.ollamaUrl": {
           "type": "string",
           "scope": "machine",
           "default": "http://127.0.0.1:11434",

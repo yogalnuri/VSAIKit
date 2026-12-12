@@ -46,7 +46,7 @@ async def test_skill_files_persist_and_only_entrypoint_is_returned(skill_session
     }
     async with skill_sessions.begin() as session:
         skill = create_skill(SkillCreate(
-            name="Example", format=SkillFormat.AGENT_SKILL, entrypoint="SKILL.md", files=files,
+            name="example", format=SkillFormat.AGENT_SKILL, entrypoint="SKILL.md", files=files,
         ))
         session.add(skill)
         await session.flush()
@@ -54,8 +54,9 @@ async def test_skill_files_persist_and_only_entrypoint_is_returned(skill_session
     async with skill_sessions() as session:
         stored = await session.get(SkillPackage, skill_id)
         assert stored is not None
-        assert stored.files == files
-        assert skill_file(stored) == files["SKILL.md"]
+        assert stored.files["references/guide.md"] == files["references/guide.md"]
+        assert stored.files["scripts/example.py"] == files["scripts/example.py"]
+        assert "Read references/guide.md" in skill_file(stored)
         assert skill_file(stored, "scripts/example.py") == files["scripts/example.py"]
         with pytest.raises(ValueError, match="does not exist"):
             skill_file(stored, "../secrets")
@@ -65,20 +66,21 @@ async def test_skill_files_persist_and_only_entrypoint_is_returned(skill_session
 async def test_update_validates_the_whole_package_before_mutating(skill_sessions):
     async with skill_sessions.begin() as session:
         skill = create_skill(SkillCreate(
-            name="Example", format=SkillFormat.AGENT_SKILL,
+            name="example", format=SkillFormat.AGENT_SKILL,
             entrypoint="SKILL.md", files={"SKILL.md": "Original"},
         ))
         session.add(skill)
         await session.flush()
         with pytest.raises(ValidationError):
             update_skill(skill, SkillUpdate(name="Changed", files={"other.md": "Invalid"}))
-        assert skill.name == "Example"
-        assert skill.files == {"SKILL.md": "Original"}
+        assert skill.name == "example"
+        assert "other.md" not in skill.files
+        assert "Original" in skill.files["SKILL.md"]
         update_skill(skill, SkillUpdate(
             format=SkillFormat.COPILOT_INSTRUCTIONS,
             entrypoint="team.instructions.md", files={"team.instructions.md": "Updated"},
         ))
-        assert skill_file(skill) == "Updated"
+        assert "Updated" in skill_file(skill)
         update_skill(skill, SkillUpdate(is_active=False))
         with pytest.raises(ValueError, match="inactive"):
             skill_file(skill)

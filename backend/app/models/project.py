@@ -13,6 +13,7 @@ class Project(Base):
     owner_id: Mapped[uuid.UUID] = mapped_column(index=True)
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="", server_default="")
+    execution_target: Mapped[str] = mapped_column(String(20), default="client", server_default="client")
 
 
 class ProjectPrompt(Base):

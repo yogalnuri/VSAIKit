@@ -47,7 +47,7 @@ def project_service(session: AsyncSession, authorize: Authorize) -> ProjectServi
 
 def workflow_components(session: AsyncSession, gateway=None, rag=None, mcp=None):
     """Construct workflow adapters; imports are deferred to avoid compatibility cycles."""
-    from app.infrastructure.workflow_graph import LangGraphWorkflowRunner, PydanticWorkflowOutputs
+    from app.infrastructure.workflow_graph import LangGraphWorkflowRunner
     from app.infrastructure.workflow_repository import SqlAlchemyWorkflowRepository
     from app.services.llm_gateway import LLMGateway
     from app.services.mcp_manager import MCPManager
@@ -58,7 +58,6 @@ def workflow_components(session: AsyncSession, gateway=None, rag=None, mcp=None)
         gateway if gateway is not None else LLMGateway(),
         rag if rag is not None else RAGService(session),
         mcp if mcp is not None else MCPManager(),
-        PydanticWorkflowOutputs(),
         LangGraphWorkflowRunner,
     )
 

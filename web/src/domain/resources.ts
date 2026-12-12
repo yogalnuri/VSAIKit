@@ -7,7 +7,7 @@ export type Resource = {
   version?: number; system_prompt?: string; user_prompt_template?: string;
   output_schema_json?: Record<string, unknown> | null; is_active?: boolean;
   llm_model_id?: string | null; prompt_id?: string | null; allowed_mcp_ids?: string[];
-  requires_approval?: boolean; format?: SkillFormat; entrypoint?: string; files?: Record<string, string>;
+  requires_approval?: boolean; routing_instructions?: string; format?: SkillFormat; entrypoint?: string; files?: Record<string, string>;
   is_draft: boolean; template_content: string; can_modify?: boolean;
   tools?: string[]; agent_sections?: AgentSections;
   current_version?: number;

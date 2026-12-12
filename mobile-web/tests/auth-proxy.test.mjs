@@ -150,12 +150,12 @@ test("auth, restrictive proxy, health and unbuffered SSE", { timeout: 60000 }, a
   }
   assert.ok(ready, `Next did not start: ${output}`);
 
-  const health = await fetch(`${origin}/api/health`, { headers: { cookie: `tfm_mobile_session=${token}` } });
+  const health = await fetch(`${origin}/api/health`, { headers: { cookie: `argos_mobile_session=${token}` } });
   assert.deepEqual(await health.json(), { status: "ok", database: "ok" });
   assert.equal(healthAuthorization, undefined);
   assert.match(health.headers.get("cache-control"), /no-store/);
   assert.equal((await fetch(`${origin}/api/auth/me`)).status, 401);
-  assert.equal((await fetch(`${origin}/api/auth/me`, { headers: { cookie: "tfm_mobile_session=x.y.z" } })).status, 401);
+  assert.equal((await fetch(`${origin}/api/auth/me`, { headers: { cookie: "argos_mobile_session=x.y.z" } })).status, 401);
 
   const credentials = { email: "test@example.invalid", password: "test-password" };
   const identify = (site, email) => fetch(`${origin}/api/auth/identify`, {
@@ -189,7 +189,7 @@ test("auth, restrictive proxy, health and unbuffered SSE", { timeout: 60000 }, a
   const expired = await login(origin, { email: "expired@example.invalid", password: "test-password" });
   assert.equal(expired.status, 200);
   assert.deepEqual(await expired.json(), { password_change_required: true });
-  const changeCookie = expired.headers.getSetCookie().find((item) => item.startsWith("tfm_mobile_password_change="));
+  const changeCookie = expired.headers.getSetCookie().find((item) => item.startsWith("argos_mobile_password_change="));
   assert.match(changeCookie, /HttpOnly/i);
   assert.match(changeCookie, /Max-Age=600/i);
   const changeCookieHeader = changeCookie.split(";")[0];
@@ -210,7 +210,7 @@ test("auth, restrictive proxy, health and unbuffered SSE", { timeout: 60000 }, a
   assert.match(changed.headers.get("set-cookie"), /Max-Age=0/i);
   assert.equal((await changePassword(origin, changeCookieHeader)).status, 401);
   const identityLogin = await login(origin, { email: "identity@example.invalid", password: "test-password" });
-  const identityCookie = identityLogin.headers.getSetCookie().find((item) => item.startsWith("tfm_mobile_session=")).split(";")[0];
+  const identityCookie = identityLogin.headers.getSetCookie().find((item) => item.startsWith("argos_mobile_session=")).split(";")[0];
   const identityMe = await fetch(`${origin}/api/auth/me`, { headers: { cookie: identityCookie } });
   assert.equal((await identityMe.json()).role, "developer");
   assert.equal((await changePassword(origin, identityCookie)).status, 200);
@@ -351,7 +351,7 @@ test("SSO start and return use the native exchange without exposing secrets", { 
   assert.equal(returnUri.port, String(port));
   assert.equal(returnUri.pathname, "/api/auth/sso/return");
   const verifierCookie = start.headers.get("set-cookie").split(";")[0];
-  assert.match(verifierCookie, /^tfm_mobile_sso_verifier=/);
+  assert.match(verifierCookie, /^argos_mobile_sso_verifier=/);
 
   const callback = await fetch(`${origin}/api/auth/sso/return?code=header.payload.signature`, {
     redirect: "manual",
@@ -363,7 +363,7 @@ test("SSO start and return use the native exchange without exposing secrets", { 
   assert.equal(landing.pathname, "/new");
   assert.equal(seen.exchange.code, "header.payload.signature");
   assert.equal(seen.exchange.code_verifier, decodeURIComponent(verifierCookie.split("=")[1]));
-  assert.match(callback.headers.get("set-cookie"), /tfm_mobile_session=native\.payload\.signature/);
+  assert.match(callback.headers.get("set-cookie"), /argos_mobile_session=native\.payload\.signature/);
 
   const rejected = await fetch(`${origin}/api/auth/sso/return?code=header.payload.signature`, { redirect: "manual" });
   const failed = new URL(rejected.headers.get("location"));

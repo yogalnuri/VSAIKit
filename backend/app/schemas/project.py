@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -23,11 +23,15 @@ class ProjectAgentAssignment(BaseModel):
         return self
 
 
+ExecutionTarget = Literal["client", "backend"]
+
+
 class ProjectWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=10000)
+    execution_target: ExecutionTarget = "client"
     agents: list[ProjectAgentAssignment] = Field(default_factory=list, max_length=100)
     prompt_ids: list[UUID] = Field(default_factory=list, max_length=100)
     skill_ids: list[UUID] = Field(default_factory=list, max_length=100)
@@ -86,7 +90,18 @@ class ProjectBundleAgent(BaseModel):
     mcp_tools_json: dict[str, list[str]]
     tools: list[str]
     requires_approval: bool
+    routing_instructions: str
     agent_sections: dict[str, str]
+    llm_model_id: UUID | None
+
+
+class ProjectBundleModel(BaseModel):
+    """Model reference only: the developer supplies their own provider credentials locally."""
+
+    id: UUID
+    name: str
+    provider: str
+    model_identifier: str
 
 
 class ProjectBundlePrompt(BaseModel):
@@ -118,16 +133,15 @@ class ProjectBundleMCP(BaseModel):
     name: str
     description: str
     transport_type: str
-    command_or_url: str
-    args: list[str]
     enabled_tools: list[str]
 
 
 class ProjectBundle(BaseModel):
-    """Installable snapshot of a project. Secrets (env vars and headers) are never included."""
+    """Installable snapshot of a project. Secrets, API keys and connection commands/URLs are never included."""
 
     project: ProjectRead
     agents: list[ProjectBundleAgent]
     prompts: list[ProjectBundlePrompt]
     skills: list[ProjectBundleSkill]
     mcp_servers: list[ProjectBundleMCP]
+    models: list[ProjectBundleModel]

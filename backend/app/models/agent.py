@@ -26,6 +26,7 @@ class AgentConfig(ResourceLifecycle, Base):
     requires_approval: Mapped[bool] = mapped_column(Boolean, default=False)
     tools: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     agent_sections: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict, server_default="{}")
+    routing_instructions: Mapped[str] = mapped_column(Text, default="", server_default="")
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
 

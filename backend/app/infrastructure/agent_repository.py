@@ -18,7 +18,8 @@ from app.models import AgentConfig, AgentVersion, LLMModelConfig, PromptTemplate
 def _snapshot(agent: AgentConfig) -> Agent:
     return Agent(
         agent.id, agent.name, agent.role, agent.description, agent.llm_model_id, agent.prompt_id,
-        list(agent.allowed_mcp_ids), dict(agent.mcp_tools_json), agent.requires_approval, list(agent.tools),
+        list(agent.allowed_mcp_ids), dict(agent.mcp_tools_json), agent.requires_approval,
+        agent.routing_instructions, list(agent.tools),
         dict(agent.agent_sections), agent.version, agent.is_draft, agent.template_content,
         agent.deleted_at, agent.created_at, agent.updated_at,
     )

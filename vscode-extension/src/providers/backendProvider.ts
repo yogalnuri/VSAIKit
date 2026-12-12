@@ -34,7 +34,7 @@ export function backendOrigin(value: string): string {
 }
 
 export function tokenKey(origin: string): string {
-  return `tfmAgents.jwt.${createHash('sha256').update(origin).digest('hex')}`;
+  return `argosAgents.jwt.${createHash('sha256').update(origin).digest('hex')}`;
 }
 
 export class BackendProvider {

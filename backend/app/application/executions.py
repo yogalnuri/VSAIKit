@@ -41,7 +41,7 @@ class ExecutionInput:
 
 
 @dataclass(frozen=True)
-class KnowledgeAgent:
+class ExecutableAgent:
     id: UUID
     allowed_mcp_ids: list[str]
 
@@ -62,7 +62,8 @@ class ExecutionRepository(Protocol):
     async def owned(self, execution_id: UUID, owner_id: UUID, *, lock: bool = False) -> Execution | None: ...
     async def list_owned(self, owner_id: UUID, limit: int, offset: int) -> list[Execution]: ...
     async def model_exists(self, model_id: UUID) -> bool: ...
-    async def knowledge_agents(self) -> list[KnowledgeAgent]: ...
+    async def project_execution_target(self, project_id: UUID) -> str | None: ...
+    async def executable_agents(self) -> list[ExecutableAgent]: ...
     async def mcp_active(self, server_id: UUID) -> bool: ...
     async def create(self, owner_id: UUID, data: ExecutionInput, trace: list[dict[str, Any]]) -> UUID: ...
     async def rollback(self) -> None: ...
@@ -125,23 +126,22 @@ class ExecutionService:
                       "knowledge": "global" if role == UserRole.ADMINISTRATOR else "none"}
             if data.project_id is not None:
                 await access.require_project(data.project_id)
-                knowledge_agents = await self._repository.knowledge_agents()
-                if len(knowledge_agents) != 1:
-                    raise ExecutionInvalid("Knowledge agent configuration is invalid")
-                await access.require_project(data.project_id, knowledge_agents[0].id)
                 marker = {"event": "identity_access_policy", "version": 2,
                           "knowledge": "project", "project_id": str(data.project_id)}
+        if data.project_id is not None:
+            target = await self._repository.project_execution_target(data.project_id)
+            if target != "backend":
+                raise ExecutionConflict("El proyecto se ejecuta en el cliente; el backend solo orquesta")
         if data.model_id is not None and not await self._repository.model_exists(data.model_id):
             raise ExecutionInvalid("LLM model does not exist")
         if data.mcp_server_ids:
-            agents = await self._repository.knowledge_agents()
-            if len(agents) != 1:
-                raise ExecutionInvalid("Knowledge agent configuration is invalid")
+            agents = await self._repository.executable_agents()
+            allowed_mcp = {server for agent in agents for server in agent.allowed_mcp_ids}
             if access is not None:
-                await access.require([(ResourceType.AGENT, agents[0].id)])
+                await access.require([(ResourceType.AGENT, agent.id) for agent in agents])
             for server_id in set(data.mcp_server_ids):
                 active = await self._repository.mcp_active(server_id)
-                if str(server_id) not in agents[0].allowed_mcp_ids or not active:
+                if str(server_id) not in allowed_mcp or not active:
                     raise ExecutionInvalid("MCP server is not active and authorized")
         trace = [marker] if marker is not None else []
         if access is not None and marker is not None:

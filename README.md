@@ -2,11 +2,11 @@
 
 Professional VS Code extension with Clean Architecture, TypeScript, and Genkit AI integration foundation.
 
-## Copilot agent for the TFM
+## Copilot agent for Argos
 
-Select **TFM Architect & FullStack Agent** in the VS Code Chat agent picker
+Select **Argos Architect & FullStack Agent** in the VS Code Chat agent picker
 before requesting work on a development plan. Its workspace definition is in
-`.github/agents/tfm-architect.agent.md`.
+`.github/agents/argos-architect.agent.md`.
 
 ## AI Delivery Control Plane
 
@@ -43,7 +43,7 @@ inspect the tables or apply migrations manually:
 
 ```powershell
 docker compose exec backend alembic upgrade head
-docker compose exec db psql -U postgres -d tfm_agents -c "\dt"
+docker compose exec db psql -U postgres -d argos_agents -c "\dt"
 ```
 
 Alembic enables the `vector` extension if needed; the migration database user
@@ -53,8 +53,8 @@ application tables and Alembic's version table. Prompt slug/version pairs must
 be unique; the timestamp/version migration will fail without changing data if
 an existing database already contains duplicates.
 
-The development seed creates `demo@tfm-ai.dev` with the public demo password
-`DemoTFM2026!`, three LLM configurations, four prompts, one example MCP server,
+The development seed creates `demo@argos-ai.dev` with the public demo password
+`DemoArgos2026!`, three LLM configurations, four prompts, one example MCP server,
 and four agents. Once the demo user exists, the seed does not recreate deleted
 configuration or overwrite edits. All four agents use
 the Groq configuration and their corresponding prompt; no MCP servers are
@@ -609,6 +609,8 @@ El registro de la API almacena y devuelve `agents`, `prompt_ids`, `skill_ids`,
 `allowed_mcp_ids` y `model_ids` como listas; todas permiten selección múltiple.
 En Proyectos se añaden recursos mediante combos y se muestran los seleccionados
 con un botón **Quitar**. Las herramientas MCP mantienen su selección explícita.
+Solo se pueden asignar agentes publicados: selecciona un modelo en **Agentes**
+y guarda el agente como nueva versión para publicarlo; los borradores no aparecen.
 Los modelos se eligen del catálogo almacenado, deben estar disponibles y
 autorizados para el usuario. La lista del proyecto no cambia el modelo preferido
 de los agentes ni ejecuta o refresca proveedores.

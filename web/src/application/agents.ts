@@ -20,11 +20,6 @@ export class AgentConfiguration {
           (changes.is_draft || item.is_available !== false))) {
       throw new Error('Selecciona un modelo existente y disponible.');
     }
-    if ((!changes.is_draft || changes.prompt_id !== null) &&
-        !prompts.some((item) => item.id === changes.prompt_id &&
-          (changes.is_draft || (item.is_active && !item.is_draft)))) {
-      throw new Error('Selecciona un modelo existente y un prompt activo.');
-    }
     await this.repository.save(id, changes, version);
   }
 

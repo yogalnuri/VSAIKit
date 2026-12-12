@@ -101,7 +101,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   async signIn(): Promise<void> {
-    await vscode.commands.executeCommand('tfmAgents.sidebar.focus');
+    await vscode.commands.executeCommand('argosAgents.sidebar.focus');
     this.resetAuth();
     if (await this.renderAuth()) await this.onSignedIn();
   }
@@ -321,7 +321,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         await this.signOut();
         return;
       case 'settings':
-        await vscode.commands.executeCommand('tfmAgents.openSettings');
+        await vscode.commands.executeCommand('argosAgents.openSettings');
         return;
       default:
         throw new Error('Acción desconocida.');

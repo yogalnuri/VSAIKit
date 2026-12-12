@@ -36,11 +36,11 @@ export async function POST(request: NextRequest) {
     if (destination.protocol !== 'https:' || destination.username || destination.password) throw new Error('Invalid SSO destination');
     const result = NextResponse.redirect(destination, 303);
     result.headers.set('Cache-Control', 'no-store');
-    result.cookies.set('tfm_sso_transaction', data.transaction, {
+    result.cookies.set('argos_sso_transaction', data.transaction, {
       httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax',
       path: '/api/auth/sso', maxAge: 300,
     });
-    result.cookies.set('tfm_sso_mode', mode, {
+    result.cookies.set('argos_sso_mode', mode, {
       httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax',
       path: '/api/auth/sso', maxAge: 300,
     });

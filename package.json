@@ -3,7 +3,7 @@
   "displayName": "AI Delivery Control Plane",
   "description": "Asistente de desarrollo con flujos de agentes y revisión de parches.",
   "version": "0.1.0",
-  "publisher": "tfm-local",
+  "publisher": "argos-local",
   "license": "MIT",
   "engines": {
     "vscode": "^1.95.0"
@@ -22,46 +22,46 @@
   },
   "contributes": {
     "commands": [
-      { "command": "tfmAgents.analyzeSelection", "title": "AI Delivery: Analizar selección" },
-      { "command": "tfmAgents.solveIssue", "title": "AI Delivery: Resolver incidencia" },
-      { "command": "tfmAgents.openSettings", "title": "AI Delivery: Abrir configuración" },
-      { "command": "tfmAgents.login", "title": "AI Delivery: Iniciar sesión" },
-      { "command": "tfmAgents.activateAccount", "title": "AI Delivery: Activar cuenta" },
-      { "command": "tfmAgents.changePassword", "title": "AI Delivery: Cambiar contraseña" },
-      { "command": "tfmAgents.logout", "title": "AI Delivery: Cerrar sesión" },
-      { "command": "tfmAgents.acceptPatch", "title": "AI Delivery: Aceptar parche revisado" }
+      { "command": "argosAgents.analyzeSelection", "title": "AI Delivery: Analizar selección" },
+      { "command": "argosAgents.solveIssue", "title": "AI Delivery: Resolver incidencia" },
+      { "command": "argosAgents.openSettings", "title": "AI Delivery: Abrir configuración" },
+      { "command": "argosAgents.login", "title": "AI Delivery: Iniciar sesión" },
+      { "command": "argosAgents.activateAccount", "title": "AI Delivery: Activar cuenta" },
+      { "command": "argosAgents.changePassword", "title": "AI Delivery: Cambiar contraseña" },
+      { "command": "argosAgents.logout", "title": "AI Delivery: Cerrar sesión" },
+      { "command": "argosAgents.acceptPatch", "title": "AI Delivery: Aceptar parche revisado" }
     ],
     "viewsContainers": {
       "activitybar": [
-        { "id": "tfmAgents", "title": "AI Delivery", "icon": "vscode-extension/media/icon.svg" }
+        { "id": "argosAgents", "title": "AI Delivery", "icon": "vscode-extension/media/icon.svg" }
       ]
     },
     "views": {
-      "tfmAgents": [
-        { "id": "tfmAgents.sidebar", "name": "AI Delivery", "type": "webview" }
+      "argosAgents": [
+        { "id": "argosAgents.sidebar", "name": "AI Delivery", "type": "webview" }
       ]
     },
     "configuration": {
       "title": "AI Delivery Control Plane",
       "properties": {
-        "tfmAgents.backendUrl": {
+        "argosAgents.backendUrl": {
           "type": "string",
           "scope": "machine",
           "default": "http://127.0.0.1:8000",
           "description": "Origen del backend FastAPI. HTTPS es obligatorio fuera de localhost."
         },
-        "tfmAgents.localOllamaModel": {
+        "argosAgents.localOllamaModel": {
           "type": "string",
           "default": "qwen2.5-coder:7b",
           "description": "Modelo instalado en Ollama para el modo local."
         },
-        "tfmAgents.ollamaUrl": {
+        "argosAgents.ollamaUrl": {
           "type": "string",
           "scope": "machine",
           "default": "http://127.0.0.1:11434",
           "description": "Origen local de Ollama."
         },
-        "tfmAgents.offline": {
+        "argosAgents.offline": {
           "type": "boolean",
           "default": false,
           "description": "Usar Genkit y Ollama en vez del backend."
@@ -69,7 +69,7 @@
       }
     }
   },
-  "activationEvents": ["onView:tfmAgents.sidebar"],
+  "activationEvents": ["onView:argosAgents.sidebar"],
   "main": "./vscode-extension/dist/extension.js",
   "scripts": {
     "vscode:prepublish": "npm run esbuild:prod",

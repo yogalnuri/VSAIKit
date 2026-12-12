@@ -1,7 +1,7 @@
 import "server-only";
 
-export const SESSION_COOKIE = "tfm_mobile_session";
-export const PASSWORD_CHANGE_COOKIE = "tfm_mobile_password_change";
+export const SESSION_COOKIE = "argos_mobile_session";
+export const PASSWORD_CHANGE_COOKIE = "argos_mobile_password_change";
 
 export function isJwt(value: unknown): value is string {
   return typeof value === "string" && value.length <= 4096 &&

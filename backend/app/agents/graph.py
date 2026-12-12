@@ -24,8 +24,8 @@ class AgentWorkflow(WorkflowUseCase):
         skill_provider: Callable[[UUID], Awaitable[list[tuple[UUID, str]]]] | None = None,
         access: WorkflowAccess | None = None,
     ):
-        repository, gateway, rag, mcp, outputs, runner = workflow_components(session, gateway, rag, mcp)
+        repository, gateway, rag, mcp, runner = workflow_components(session, gateway, rag, mcp)
         super().__init__(
-            repository, gateway, rag, mcp, outputs, runner, on_event, skill_provider, access,
+            repository, gateway, rag, mcp, runner, on_event, skill_provider, access,
             clock=lambda: perf_counter(),
         )

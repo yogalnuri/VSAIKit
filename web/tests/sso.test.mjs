@@ -80,7 +80,7 @@ test('SSO browser routes preserve the transaction and reject cross-origin starts
   assert.equal(start.status, 303);
   assert.equal(start.headers.get('location'), 'https://idp.example/authorize?state=state');
   const cookies = start.headers.getSetCookie();
-  assert.ok(cookies.some((value) => value.startsWith('tfm_sso_transaction=') && /httponly/i.test(value) && /samesite=lax/i.test(value)));
+  assert.ok(cookies.some((value) => value.startsWith('argos_sso_transaction=') && /httponly/i.test(value) && /samesite=lax/i.test(value)));
   const transactionCookies = cookies.map((value) => value.split(';')[0]).join('; ');
   const callback = await fetch(`${origin}/api/auth/sso/callback?code=code&state=state`, {
     headers: { cookie: transactionCookies }, redirect: 'manual',
@@ -88,13 +88,13 @@ test('SSO browser routes preserve the transaction and reject cross-origin starts
   assert.equal(callback.status, 303);
   assert.equal(callback.headers.get('location'), '/agents');
   assert.ok(callback.headers.getSetCookie().some((value) =>
-    value.startsWith('tfm_session=header.payload.signature') && /httponly/i.test(value) && /samesite=lax/i.test(value)));
+    value.startsWith('argos_session=header.payload.signature') && /httponly/i.test(value) && /samesite=lax/i.test(value)));
   const missingState = await fetch(`${origin}/api/auth/sso/callback?code=code`, {
     headers: { cookie: transactionCookies }, redirect: 'manual',
   });
   assert.equal(missingState.headers.get('location'), '/login?sso=error');
   const link = await fetch(`${origin}/api/auth/sso/start`, {
-    method: 'POST', headers: { origin, cookie: 'tfm_session=header.payload.signature',
+    method: 'POST', headers: { origin, cookie: 'argos_session=header.payload.signature',
       'content-type': 'application/x-www-form-urlencoded' },
     body: 'provider=google&mode=link', redirect: 'manual',
   });
@@ -123,5 +123,5 @@ test('SSO browser routes preserve the transaction and reject cross-origin starts
   const native = await fetch(`${origin}/api/auth/sso/callback?code=code&state=${nativeTransaction}`, { redirect: 'manual' });
   assert.equal(native.status, 303);
   assert.equal(native.headers.get('location'), 'http://127.0.0.1:43123/done?code=native-code');
-  assert.ok(!native.headers.getSetCookie().some((value) => value.startsWith('tfm_session=')));
+  assert.ok(!native.headers.getSetCookie().some((value) => value.startsWith('argos_session=')));
 });

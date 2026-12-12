@@ -5,8 +5,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.application.executions import Execution, ExecutionInput, KnowledgeAgent, failure_update
+from app.application.executions import Execution, ExecutionInput, ExecutableAgent, failure_update
 from app.models import AgentConfig, ExecutionRun, LLMModelConfig, MCPServerConfig
+from app.models.project import Project
 
 
 def _snapshot(item: ExecutionRun) -> Execution:
@@ -37,13 +38,14 @@ class SqlAlchemyExecutionRepository:
     async def model_exists(self, model_id: UUID) -> bool:
         return await self._session.get(LLMModelConfig, model_id) is not None
 
-    async def knowledge_agents(self) -> list[KnowledgeAgent]:
+    async def project_execution_target(self, project_id: UUID) -> str | None:
+        return await self._session.scalar(select(Project.execution_target).where(Project.id == project_id))
+
+    async def executable_agents(self) -> list[ExecutableAgent]:
         agents = (await self._session.scalars(
-            select(AgentConfig).where(
-                AgentConfig.role == "knowledge", AgentConfig.is_draft.is_(False), AgentConfig.deleted_at.is_(None)
-            )
+            select(AgentConfig).where(AgentConfig.is_draft.is_(False), AgentConfig.deleted_at.is_(None))
         )).all()
-        return [KnowledgeAgent(agent.id, list(agent.allowed_mcp_ids)) for agent in agents]
+        return [ExecutableAgent(agent.id, list(agent.allowed_mcp_ids)) for agent in agents]
 
     async def mcp_active(self, server_id: UUID) -> bool:
         server = await self._session.get(MCPServerConfig, server_id)

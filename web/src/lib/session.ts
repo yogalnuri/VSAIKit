@@ -4,8 +4,8 @@ import { cookies } from 'next/headers';
 import { cache } from 'react';
 import { backendRequest } from '@/lib/backend';
 
-export const SESSION_COOKIE = 'tfm_session';
-export const PASSWORD_CHANGE_COOKIE = 'tfm_password_change';
+export const SESSION_COOKIE = 'argos_session';
+export const PASSWORD_CHANGE_COOKIE = 'argos_password_change';
 
 export function isJwt(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 4096 &&

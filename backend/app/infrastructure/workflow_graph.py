@@ -1,28 +1,11 @@
 """LangGraph adapter for the application workflow's node transitions."""
 
 from langgraph.graph import END, START, StateGraph
-from pydantic import ValidationError
-
 from app.application.workflow import AgentWorkflow
-from app.application.workflow_ports import OutputValidationError
 from app.application.workflow_state import AgentWorkflowState
 from app.application.workflow_topology import (
     CONDITIONAL_TRANSITIONS, DIRECT_TRANSITIONS, ENTRY_TARGETS, NODES, entry_node,
 )
-from app.schemas.agent_outputs import ArchitectOutput, DeveloperOutput, RouterOutput
-
-
-class PydanticWorkflowOutputs:
-    _schemas = {"router": RouterOutput, "architect": ArchitectOutput, "developer": DeveloperOutput}
-
-    def schema(self, role: str) -> dict:
-        return self._schemas[role].model_json_schema()
-
-    def validate(self, role: str, content: str) -> dict:
-        try:
-            return self._schemas[role].model_validate_json(content).model_dump(mode="json")
-        except ValidationError as exc:
-            raise OutputValidationError("Invalid structured workflow output") from exc
 
 
 class LangGraphWorkflowRunner:

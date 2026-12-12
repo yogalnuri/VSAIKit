@@ -3,7 +3,7 @@ services:
     profiles: ["identity"]
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_DB: ${IDENTITY_POSTGRES_DB:-tfm_identity}
+      POSTGRES_DB: ${IDENTITY_POSTGRES_DB:-argos_identity}
       POSTGRES_USER: ${IDENTITY_POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${IDENTITY_POSTGRES_PASSWORD:-postgres}
     volumes:
@@ -18,7 +18,7 @@ services:
   db:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_DB: tfm_agents
+      POSTGRES_DB: argos_agents
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
@@ -29,7 +29,7 @@ services:
     healthcheck:
       test:
         - CMD-SHELL
-        - pg_isready -U postgres -d tfm_agents && [ "$$(psql -U postgres -d tfm_agents -tAc "SELECT 1 FROM pg_extension WHERE extname = 'vector'")" = "1" ]
+        - pg_isready -U postgres -d argos_agents && [ "$$(psql -U postgres -d argos_agents -tAc "SELECT 1 FROM pg_extension WHERE extname = 'vector'")" = "1" ]
       interval: 5s
       timeout: 5s
       retries: 12

@@ -59,7 +59,7 @@ async def test_langfuse_exports_only_safe_metrics_and_correlates_execution(monke
     try:
         unrelated = TracerProvider(resource=Resource({"service.name": "unrelated"}))
         with unrelated.get_tracer("unrelated").start_as_current_span("UNRELATED_SECRET"):
-            for role in ("router", "developer"):
+            for role in ("router", "subagente_tipo_2"):
                 await LLMGateway().generate(
                     model(identifier="groq/PRIVATE_MODEL"),
                     [{"role": "user", "content": "PRIVATE_PROMPT_CODE"}],
@@ -82,7 +82,7 @@ async def test_langfuse_exports_only_safe_metrics_and_correlates_execution(monke
         observability._client.flush()
         spans = exporter.get_finished_spans()
         assert len(spans) == 4
-        assert {span.name for span in spans} == {"router", "developer", "llm"}
+        assert {span.name for span in spans} == {"router", "subagente_tipo_2", "llm"}
         assert len({span.context.trace_id for span in spans}) == 1
         assert f"{spans[0].context.trace_id:032x}" == Langfuse.create_trace_id(seed=str(execution_id))
         for span in spans:

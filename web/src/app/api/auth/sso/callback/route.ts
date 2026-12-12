@@ -18,8 +18,8 @@ function loopbackReturnUri(value: string): URL | null {
 }
 
 export async function GET(request: NextRequest) {
-  const cookieMode = request.cookies.get('tfm_sso_mode')?.value;
-  const cookieTransaction = request.cookies.get('tfm_sso_transaction')?.value;
+  const cookieMode = request.cookies.get('argos_sso_mode')?.value;
+  const cookieTransaction = request.cookies.get('argos_sso_transaction')?.value;
   const codes = request.nextUrl.searchParams.getAll('code');
   const states = request.nextUrl.searchParams.getAll('state');
   // Native flows carry the signed transaction in `state` and have no browser cookie.
@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
   const result = new NextResponse(null, { status: 303, headers: { Location: destination } });
   result.headers.set('Cache-Control', 'no-store');
   result.headers.set('Referrer-Policy', 'no-referrer');
-  for (const name of ['tfm_sso_transaction', 'tfm_sso_mode']) {
+  for (const name of ['argos_sso_transaction', 'argos_sso_mode']) {
     result.cookies.set(name, '', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production',
       path: '/api/auth/sso', maxAge: 0 });
   }

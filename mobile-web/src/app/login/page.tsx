@@ -90,7 +90,7 @@ function LoginForm() {
         {step !== 'identify' && <button type="button" className="button-secondary w-full" disabled={busy} onClick={() => {
           setStep('identify'); setError(''); setPassword(''); setNewPassword(''); setConfirmation(''); setCode('');
         }}>Cambiar usuario</button>}
-        {step === 'identify' && <button type="button" className="button-secondary w-full" onClick={() => { setEmail('demo@tfm-ai.dev'); setPassword('DemoTFM2026!'); }}>Usar cuenta demo</button>}
+        {step === 'identify' && <button type="button" className="button-secondary w-full" onClick={() => { setEmail('demo@argos-ai.dev'); setPassword('DemoArgos2026!'); }}>Usar cuenta demo</button>}
       </form>
       <p className="mt-4 text-xs text-slate-400">Cuenta demo solo para desarrollo. La sesión caduca según la configuración del backend.</p>
     </section>

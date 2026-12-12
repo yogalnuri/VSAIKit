@@ -70,6 +70,7 @@ class ProjectWrite:
     name: str
     description: str
     assignments: ProjectAssignments
+    execution_target: str = "client"
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,7 @@ class Project:
     created_at: datetime
     updated_at: datetime
     assignments: ProjectAssignments
+    execution_target: str = "client"
 
 
 class ProjectForbidden(Exception):

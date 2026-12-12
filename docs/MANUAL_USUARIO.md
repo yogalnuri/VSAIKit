@@ -82,8 +82,8 @@ después pulsa **Entrar**:
 
 | Campo | Valor de desarrollo |
 | --- | --- |
-| Email | `demo@tfm-ai.dev` |
-| Contraseña | `DemoTFM2026!` |
+| Email | `demo@argos-ai.dev` |
+| Contraseña | `DemoArgos2026!` |
 
 El contenedor web escucha en localhost; el puerto se configura mediante
 `WEB_PORT` en `.env`. La web guarda el JWT en una cookie `HttpOnly`; al
@@ -222,7 +222,7 @@ la ejecución desde la vista.
 
 1. Asegúrate de que el backend está iniciado.
 2. En la vista **AI Delivery**, pulsa **Configuración** y comprueba
-   `tfmAgents.backendUrl`, por defecto `http://127.0.0.1:8000`.
+   `argosAgents.backendUrl`, por defecto `http://127.0.0.1:8000`.
 3. Pulsa **Iniciar sesión** e introduce el email y la contraseña demo indicados
    en la sección 2.1, o tus credenciales configuradas.
 
@@ -270,9 +270,9 @@ en VS Code:
 
 | Ajuste | Valor predeterminado |
 | --- | --- |
-| `tfmAgents.localOllamaModel` | `qwen2.5-coder:7b` |
-| `tfmAgents.ollamaUrl` | `http://127.0.0.1:11434` |
-| `tfmAgents.offline` | `false` |
+| `argosAgents.localOllamaModel` | `qwen2.5-coder:7b` |
+| `argosAgents.ollamaUrl` | `http://127.0.0.1:11434` |
+| `argosAgents.offline` | `false` |
 
 Por ejemplo, para descargar el modelo predeterminado:
 

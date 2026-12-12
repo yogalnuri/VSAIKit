@@ -1,6 +1,6 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
 
-export const THEME_STORAGE_KEY = 'tfm-theme';
+export const THEME_STORAGE_KEY = 'argos-theme';
 export const THEME_MODES: ThemeMode[] = ['light', 'dark', 'system'];
 export const THEME_LABELS: Record<ThemeMode, string> = { light: 'Claro', dark: 'Oscuro', system: 'Sistema' };
 

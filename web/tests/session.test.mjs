@@ -260,7 +260,7 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
   const expired = await login(origin, { email: 'expired@example.invalid', password: 'test-password' });
   assert.equal(expired.status, 200);
   assert.deepEqual(await expired.json(), { password_change_required: true });
-  const changeCookie = expired.headers.getSetCookie().find((item) => item.startsWith('tfm_password_change='));
+  const changeCookie = expired.headers.getSetCookie().find((item) => item.startsWith('argos_password_change='));
   assert.match(changeCookie, /HttpOnly/i);
   assert.match(changeCookie, /Max-Age=600/i);
   const changeCookieHeader = changeCookie.split(';')[0];
@@ -282,7 +282,7 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
   assert.equal((await changePassword(origin, changeCookieHeader)).status, 401);
   assert.equal((await fetch(`${origin}/account`, { headers: { cookie: cookieHeader } })).status, 404);
   const identityLogin = await login(origin, { email: 'identity@example.invalid', password: 'test-password' });
-  const identityCookie = identityLogin.headers.getSetCookie().find((item) => item.startsWith('tfm_session=')).split(';')[0];
+  const identityCookie = identityLogin.headers.getSetCookie().find((item) => item.startsWith('argos_session=')).split(';')[0];
   assert.equal((await fetch(`${origin}/account`, { headers: { cookie: identityCookie } })).status, 200);
   assert.equal((await fetch(`${origin}/users`, { headers: { cookie: identityCookie } })).status, 404);
   assert.equal((await fetch(`${origin}/users`, { headers: { cookie: cookieHeader } })).status, 404);
@@ -292,7 +292,7 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
   assert.equal(developerSkills.status, 200);
   assert.doesNotMatch(await developerSkills.text(), /Crear nuevo (?:<!-- -->)?skill/);
   const adminLogin = await login(origin, { email: 'admin@example.invalid', password: 'test-password' });
-  const adminCookie = adminLogin.headers.getSetCookie().find((item) => item.startsWith('tfm_session=')).split(';')[0];
+  const adminCookie = adminLogin.headers.getSetCookie().find((item) => item.startsWith('argos_session=')).split(';')[0];
   const usersPage = await fetch(`${origin}/users`, { headers: { cookie: adminCookie } });
   assert.equal(usersPage.status, 200);
   assert.match(await usersPage.text(), /Crear usuario/);
@@ -401,7 +401,7 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
   assert.equal(forbiddenUpstreamRequests, 0);
   assert.equal((await fetch(`${origin}/unknown`, { headers: { cookie: cookieHeader } })).status, 404);
   const invalidSession = await fetch(`${origin}/agents`, {
-    headers: { cookie: 'tfm_session=invalid' },
+    headers: { cookie: 'argos_session=invalid' },
     redirect: 'manual',
   });
   assert.equal(invalidSession.status, 307);

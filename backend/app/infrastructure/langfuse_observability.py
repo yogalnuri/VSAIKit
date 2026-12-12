@@ -28,14 +28,14 @@ def initialize_langfuse() -> None:
     if (host.scheme != "https" or not host.hostname or host.username or host.password
             or host.query or host.fragment):
         raise RuntimeError("LANGFUSE_HOST must be an HTTPS URL without credentials or query")
-    provider = TracerProvider(resource=Resource({"service.name": "tfm-llm-observability"}))
+    provider = TracerProvider(resource=Resource({"service.name": "argos-llm-observability"}))
     _client = Langfuse(
         public_key=public_key,
         secret_key=secret_key,
         base_url=settings.LANGFUSE_HOST,
         tracer_provider=provider,
-        environment="tfm",
-        release="tfm",
+        environment="argos",
+        release="argos",
     )
 
 
@@ -66,7 +66,7 @@ def observe_generation(
     if client is not None:
         try:
             trace_id = client.create_trace_id(seed=str(execution_id)) if execution_id else client.create_trace_id()
-            safe_role = role if role in {"router", "knowledge", "architect", "developer"} else "llm"
+            safe_role = role if role in {"router", "subagente_tipo_1", "subagente_tipo_2"} else "llm"
             safe_provider = provider if provider in {"groq", "gemini", "openrouter", "ollama"} else "other"
             observation = client.start_observation(
                 name=safe_role,

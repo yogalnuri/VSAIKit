@@ -3,9 +3,9 @@ import * as path from 'node:path';
 import { parseInstallManifest, parseProjectBundle, safeRelativePath } from '../domain/projects';
 import type { ProjectStore, StoredProject } from '../application/projects';
 
-const STORE_DIR = '.tfm';
+const STORE_DIR = '.argos';
 
-/** Keeps the downloaded bundle and install state under `<workspace>/.tfm`. */
+/** Keeps the downloaded bundle and install state under `<workspace>/.argos`. */
 export class WorkspaceProjectStore implements ProjectStore {
   constructor(private readonly workspaceRoot: () => string | undefined) {}
 
@@ -54,7 +54,7 @@ async function readJson(file: string): Promise<unknown | undefined> {
     return JSON.parse(text);
   } catch {
     throw new Error(
-      `El archivo ${path.basename(file)} de .tfm está dañado; elimina el proyecto y vuelve a descargarlo.`
+      `El archivo ${path.basename(file)} de .argos está dañado; elimina el proyecto y vuelve a descargarlo.`
     );
   }
 }

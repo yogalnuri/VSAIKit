@@ -46,7 +46,7 @@ export class ProjectsPanel {
       return;
     }
     const panel = vscode.window.createWebviewPanel(
-      'tfmAgents.projects',
+      'argosAgents.projects',
       'AI Delivery · Proyectos',
       vscode.ViewColumn.Active,
       {

@@ -3,6 +3,7 @@
 import { useServices } from '@/components/services-context';
 
 import { useState, type FormEvent } from 'react';
+import Link from 'next/link';
 
 import { Field, Notice, selectClass, useResource } from '@/components/configuration-common';
 import { MCPToolPicker } from '@/components/mcp-tool-picker';
@@ -168,6 +169,10 @@ export function ProjectsPanel() {
               onChange={(ids) => setForm({ ...form, agents: ids.map((id) => form.agents.find((agent) => agent.agent_id === id) ?? {
                 agent_id: id, prompt_id: null, skill_ids: [], allowed_mcp_ids: [], mcp_tools_json: {},
               }) })} />
+            {agents.data && publishedAgents.length === 0 && <p role="status" className="text-sm text-slate-600">
+              No hay agentes publicados disponibles. En <Link href="/agents" className="underline">Agentes</Link>,
+              selecciona un modelo y guarda el agente como publicado para poder asignarlo a un proyecto.
+            </p>}
             <Choices label="Prompts del proyecto" items={publishedPrompts.map((prompt) => ({ id: prompt.id, name: prompt.name || prompt.slug }))}
               ids={form.prompt_ids} onChange={(ids) => setForm({ ...form, prompt_ids: ids,
                 agents: form.agents.map((agent) => ({ ...agent, prompt_id: agent.prompt_id && ids.includes(agent.prompt_id) ? agent.prompt_id : null })),

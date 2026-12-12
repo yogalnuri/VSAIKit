@@ -147,6 +147,7 @@ def _response(
     responses={
         200: {"content": {"text/event-stream": {}}},
         422: {"description": "Invalid model or MCP server configuration"},
+        409: {"description": "Project agents run on the client, not on the backend"},
     },
 )
 async def stream_execution(payload: ExecutionCreate, user: CurrentUser, session: DB):
@@ -167,6 +168,8 @@ async def _stream_execution(
         raise HTTPException(status_code=403, detail="Operation not authorized") from exc
     except ExecutionInvalid as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ExecutionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     execution_id = prepared.execution_id
     access = prepared.access
 

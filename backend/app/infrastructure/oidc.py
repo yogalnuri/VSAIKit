@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import hmac
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -15,6 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, TypeAdapter
 from app.application.accounts import normalize_email
 from app.application.sso import ExternalIdentity, SsoProviderError
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+ID_TOKEN_CLOCK_SKEW_SECONDS = 5
 
 
 class OidcError(SsoProviderError):
@@ -68,6 +73,7 @@ def read_transaction(value: str) -> dict:
         return jwt.decode(value, _transaction_key(), algorithms=["HS256"], audience="oidc-transaction",
                           options={"require": ["aud", "exp", "iat", "state", "nonce", "verifier", "provider", "mode"]})
     except jwt.InvalidTokenError as exc:
+        logger.warning("OIDC transaction rejected: %s", type(exc).__name__)
         raise OidcError("Invalid or expired SSO transaction") from exc
 
 
@@ -164,6 +170,8 @@ async def exchange(provider: Provider, transaction: dict, state: str, code: str)
         else:
             auth = httpx.BasicAuth(quote_plus(provider.client_id), quote_plus(secret))
         response = await client.post(metadata["token_endpoint"], data=data, auth=auth)
+        if response.is_error:
+            logger.warning("OIDC token endpoint rejected provider %s with HTTP %s", provider.id, response.status_code)
         response.raise_for_status()
         token_data = response.json()
         id_token = token_data.get("id_token") if isinstance(token_data, dict) else None
@@ -182,7 +190,7 @@ async def exchange(provider: Provider, transaction: dict, state: str, code: str)
         if len(matching) != 1:
             raise OidcError("Unable to select ID token key")
         claims = jwt.decode(id_token, jwt.PyJWK.from_dict(matching[0]).key, algorithms=["RS256"],
-                            audience=provider.client_id, issuer=provider.issuer,
+                            audience=provider.client_id, issuer=provider.issuer, leeway=ID_TOKEN_CLOCK_SKEW_SECONDS,
                             options={"require": ["iss", "sub", "aud", "exp", "iat", "nonce"]})
     if not isinstance(claims.get("nonce"), str) or not isinstance(transaction.get("nonce"), str) or not hmac.compare_digest(claims["nonce"], transaction["nonce"]):
         raise OidcError("Invalid ID token nonce")
@@ -226,5 +234,9 @@ class OidcGateway:
     async def exchange(self, provider: Provider, transaction: dict, state: str, code: str) -> ExternalIdentity:
         try:
             return await exchange(provider, transaction, state, code)
+        except OidcError as exc:
+            logger.warning("OIDC verification rejected provider %s: %s", provider.id, exc)
+            raise
         except (httpx.HTTPError, jwt.PyJWTError, ValueError, TypeError) as exc:
+            logger.warning("OIDC verification failed for provider %s: %s", provider.id, type(exc).__name__)
             raise OidcError("OIDC verification failed") from exc

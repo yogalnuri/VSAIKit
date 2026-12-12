@@ -28,7 +28,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const origin = () =>
     backendOrigin(
       vscode.workspace
-        .getConfiguration('tfmAgents')
+        .getConfiguration('argosAgents')
         .get<string>('backendUrl', 'http://127.0.0.1:8000')
     );
   const accounts = new AccountSession(
@@ -55,7 +55,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   );
   const local = () => {
-    const config = vscode.workspace.getConfiguration('tfmAgents');
+    const config = vscode.workspace.getConfiguration('argosAgents');
     return new LocalGenkitProvider(
       config.get<string>('localOllamaModel', 'qwen2.5-coder:7b'),
       config.get<string>('ollamaUrl', 'http://127.0.0.1:11434')
@@ -98,9 +98,9 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   context.subscriptions.push(
     sidebar,
-    vscode.window.registerWebviewViewProvider('tfmAgents.sidebar', sidebar),
+    vscode.window.registerWebviewViewProvider('argosAgents.sidebar', sidebar),
     vscode.commands.registerCommand(
-      'tfmAgents.openProjects',
+      'argosAgents.openProjects',
       run(async () => {
         if (!(await accounts.hasSession(origin()))) {
           await sidebar.signIn();
@@ -110,25 +110,25 @@ export function activate(context: vscode.ExtensionContext): void {
       })
     ),
     vscode.commands.registerCommand(
-      'tfmAgents.openSettings',
+      'argosAgents.openSettings',
       run(async () => {
-        await vscode.commands.executeCommand('workbench.action.openSettings', 'tfmAgents');
+        await vscode.commands.executeCommand('workbench.action.openSettings', 'argosAgents');
       })
     ),
     vscode.commands.registerCommand(
-      'tfmAgents.login',
+      'argosAgents.login',
       run(() => sidebar.signIn())
     ),
     vscode.commands.registerCommand(
-      'tfmAgents.activateAccount',
+      'argosAgents.activateAccount',
       run(() => sidebar.activateAccount())
     ),
     vscode.commands.registerCommand(
-      'tfmAgents.changePassword',
+      'argosAgents.changePassword',
       run(() => sidebar.changePassword())
     ),
     vscode.commands.registerCommand(
-      'tfmAgents.logout',
+      'argosAgents.logout',
       run(() => sidebar.signOut())
     )
   );

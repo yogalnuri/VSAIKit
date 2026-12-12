@@ -2,22 +2,14 @@
 
 from app.application.workflow_state import AgentWorkflowState
 
-NODES = (
-    "router_gate", "router", "knowledge_gate", "knowledge", "architect",
-    "human_review", "developer_gate", "developer", "complete",
-)
+NODES = ("router_gate", "router", "human_review", "complete")
 
-ENTRY_TARGETS = ("router_gate", "router", "knowledge", "architect", "developer_gate", "developer")
+ENTRY_TARGETS = ("router_gate", "router")
 CONDITIONAL_TRANSITIONS = (
     ("router_gate", "_gate_route", {"review": "human_review", "continue": "router"}),
-    ("knowledge_gate", "_gate_route", {"review": "human_review", "continue": "knowledge"}),
-    ("knowledge", "_after_knowledge", {"complete": "complete", "architect": "architect"}),
-    ("architect", "_gate_route", {"review": "human_review", "continue": "developer_gate"}),
-    ("developer_gate", "_gate_route", {"review": "human_review", "continue": "developer"}),
 )
 DIRECT_TRANSITIONS = (
-    ("router", "knowledge_gate"), ("human_review", None),
-    ("developer", "complete"), ("complete", None),
+    ("router", "complete"), ("human_review", None), ("complete", None),
 )
 
 

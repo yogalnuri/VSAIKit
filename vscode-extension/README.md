@@ -27,7 +27,7 @@ la barra de actividad como **AI Delivery**.
    servidor.
 2. Al iniciar sesión, la barra lateral se cierra y el panel central lista los
    proyectos a los que tienes acceso.
-3. **Descargar** guarda el proyecto en `.tfm/` del workspace. Solo puede haber
+3. **Descargar** guarda el proyecto en `.argos/` del workspace. Solo puede haber
    un proyecto activo a la vez.
 4. **Instalar** copia agentes, skills, MCPs y prompts del proyecto descargado.
 5. Elige los agentes que quieres usar y, si lo necesitas, edita sus prompts. Los
@@ -43,7 +43,7 @@ descarga e instala lo que el backend publica.
 El chat requiere Ollama en el equipo de la extensión con el modelo configurado,
 por ejemplo `ollama pull qwen2.5-coder:7b`. Se usa `genkitx-ollama`.
 
-Configuración `tfmAgents`:
+Configuración `argosAgents`:
 
 - `backendUrl`: origen FastAPI; HTTP solo en localhost, HTTPS en otros hosts.
 - `localOllamaModel`: modelo local, por defecto `qwen2.5-coder:7b`.

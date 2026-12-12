@@ -155,8 +155,8 @@ export function LoginForm({ showDemo }: { showDemo: boolean }) {
           {showDemo && step === 'identify' && <Button
             type="button" variant="outline" className="h-10 w-full" disabled={submitting}
             onClick={() => {
-              setEmail('demo@tfm-ai.dev');
-              setPassword('DemoTFM2026!');
+              setEmail('demo@argos-ai.dev');
+              setPassword('DemoArgos2026!');
               setError('');
             }}
           >

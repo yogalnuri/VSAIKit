@@ -26,7 +26,7 @@ class SqlAlchemyWorkflowRepository:
             WorkflowAgent(
                 a.id, a.name, a.description, a.llm_model_id, a.prompt_id, list(a.tools or []),
                 dict(a.agent_sections or {}), a.template_content, a.requires_approval,
-                list(a.allowed_mcp_ids), dict(a.mcp_tools_json),
+                list(a.allowed_mcp_ids), dict(a.mcp_tools_json), a.routing_instructions, a.role,
             ) for a in agents
         ]
 

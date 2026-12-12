@@ -293,6 +293,7 @@ class AgentCreate(Schema):
     allowed_mcp_ids: list[UUID] = Field(default_factory=list)
     mcp_tools_json: dict[str, list[str]] = Field(default_factory=dict)
     requires_approval: bool = False
+    routing_instructions: str = Field(default="", max_length=20000)
 
 
 class AgentUpdate(UpdateSchema):
@@ -311,6 +312,7 @@ class AgentUpdate(UpdateSchema):
     allowed_mcp_ids: list[UUID] | None = None
     mcp_tools_json: dict[str, list[str]] | None = None
     requires_approval: bool | None = None
+    routing_instructions: str | None = Field(default=None, max_length=20000)
 
 
 class AgentRead(AgentCreate, ReadSchema):

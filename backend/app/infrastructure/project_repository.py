@@ -49,7 +49,7 @@ class SqlAlchemyProjectRepository:
         )
         return ProjectData(
             project.id, project.owner_id, project.name, project.description,
-            project.created_at, project.updated_at, assignments,
+            project.created_at, project.updated_at, assignments, project.execution_target,
         )
 
     async def list_projects(self, owner_id: UUID | None) -> list[ProjectData]:
@@ -92,6 +92,7 @@ class SqlAlchemyProjectRepository:
             raise RuntimeError("Project disappeared during update")
         project.name = data.name
         project.description = data.description
+        project.execution_target = data.execution_target
         project.updated_at = datetime.now(timezone.utc)
         assignments = data.assignments
         self._session.add_all([

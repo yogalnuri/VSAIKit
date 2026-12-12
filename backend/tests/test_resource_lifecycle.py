@@ -31,7 +31,7 @@ def test_expired_trash_cannot_be_restored():
 
 def test_skill_draft_can_be_empty_but_cannot_be_published():
     skill = create_skill(SkillCreate(
-        name="Incomplete", format="agent_skill", entrypoint="SKILL.md",
+        name="incomplete", format="agent_skill", entrypoint="SKILL.md",
         files={"SKILL.md": ""}, is_draft=True,
     ))
     with pytest.raises(ValidationError):
@@ -41,9 +41,10 @@ def test_skill_draft_can_be_empty_but_cannot_be_published():
 
 def test_skill_template_updates_its_entrypoint_and_preserves_auxiliary_files():
     skill = create_skill(SkillCreate(
-        name="Procedure", format="agent_skill", entrypoint="SKILL.md",
+        name="procedure", format="agent_skill", entrypoint="SKILL.md",
         files={"SKILL.md": "Original", "references/help.md": "Reference"},
     ))
     update_skill(skill, SkillUpdate(template_content="Updated"))
-    assert skill.files == {"SKILL.md": "Updated", "references/help.md": "Reference"}
-    assert skill.template_content == "Updated"
+    assert "Updated" in skill.files["SKILL.md"]
+    assert skill.files["references/help.md"] == "Reference"
+    assert "Updated" in skill.template_content

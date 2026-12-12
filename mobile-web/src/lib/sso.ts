@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 
-export const SSO_VERIFIER_COOKIE = "tfm_mobile_sso_verifier";
+export const SSO_VERIFIER_COOKIE = "argos_mobile_sso_verifier";
 export const SSO_PROVIDER_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 export function createPkcePair(): { verifier: string; challenge: string } {

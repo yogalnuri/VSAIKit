@@ -15,11 +15,11 @@ from app.identity.api import CurrentUser, IdentityRoute, Session
 from app.identity.grants import authorize_resource, granted_resource_ids
 from app.identity.models import IdentityUser
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
-from app.models import AgentConfig, MCPServerConfig, PromptTemplate, SkillPackage
+from app.models import AgentConfig, LLMModelConfig, MCPServerConfig, PromptTemplate, SkillPackage
 from app.models.project import Project
 from app.schemas.project import (
-    ProjectAgentEffective, ProjectBundle, ProjectBundleAgent, ProjectBundleMCP, ProjectBundlePrompt,
-    ProjectBundleSkill, ProjectRead, ProjectWrite,
+    ProjectAgentEffective, ProjectBundle, ProjectBundleAgent, ProjectBundleMCP, ProjectBundleModel,
+    ProjectBundlePrompt, ProjectBundleSkill, ProjectRead, ProjectWrite,
 )
 from app.services.projects import (
     Authorize, effective_schema, project_read_schema, project_write_data,
@@ -193,11 +193,21 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
     for item in effective:
         agent = await session.get(AgentConfig, item.agent_id)
         agents.append(ProjectBundleAgent(
-            id=agent.id, name=agent.name, role=agent.role, description=agent.description, version=agent.version,
+            id=agent.id, name=agent.name, role=agent.role,
+            description=agent.description, version=agent.version,
             prompt_id=item.prompt_id, skill_ids=item.skill_ids, mcp_tools_json=item.mcp_tools,
             tools=list(agent.tools), requires_approval=agent.requires_approval,
-            agent_sections=dict(agent.agent_sections),
+            routing_instructions=agent.routing_instructions,
+            agent_sections=dict(agent.agent_sections), llm_model_id=agent.llm_model_id,
         ))
+    model_ids = {agent.llm_model_id for agent in agents if agent.llm_model_id is not None}
+    models = []
+    for model_id in model_ids:
+        model = await session.get(LLMModelConfig, model_id)
+        if model is not None:
+            models.append(ProjectBundleModel(
+                id=model.id, name=model.name, provider=model.provider, model_identifier=model.model_identifier,
+            ))
     prompts = []
     for prompt_id in prompt_ids:
         prompt = await session.get(PromptTemplate, prompt_id)
@@ -223,9 +233,9 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
         if server is not None:
             mcp_servers.append(ProjectBundleMCP(
                 id=server.id, name=server.name, description=server.description,
-                transport_type=server.transport_type, command_or_url=server.command_or_url,
-                args=list(server.args_json), enabled_tools=list(server.enabled_tools_json),
+                transport_type=server.transport_type, enabled_tools=list(server.enabled_tools_json),
             ))
     return ProjectBundle(
-        project=project_read_schema(data), agents=agents, prompts=prompts, skills=skills, mcp_servers=mcp_servers,
+        project=project_read_schema(data), agents=agents, prompts=prompts, skills=skills,
+        mcp_servers=mcp_servers, models=models,
     )

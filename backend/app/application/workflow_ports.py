@@ -22,6 +22,8 @@ class WorkflowAgent:
     requires_approval: bool
     allowed_mcp_ids: list[str]
     mcp_tools_json: dict[str, list[str]]
+    routing_instructions: str
+    role: str
 
 
 @dataclass(frozen=True)
@@ -104,15 +106,6 @@ class WorkflowMCP(Protocol):
     async def execute_tool(
         self, server: WorkflowMCPServer, tool_name: str, arguments: dict[str, Any]
     ) -> dict[str, Any]: ...
-
-
-class OutputValidationError(Exception):
-    pass
-
-
-class WorkflowOutputs(Protocol):
-    def schema(self, role: str) -> dict[str, Any]: ...
-    def validate(self, role: str, content: str) -> dict[str, Any]: ...
 
 
 class WorkflowRunner(Protocol):

@@ -32,6 +32,7 @@ def project_write_data(value: ProjectWrite) -> ProjectWriteData:
             dict(value.mcp_tools_json), [assignment_data(item) for item in value.agents],
             model_ids=list(value.model_ids),
         ),
+        value.execution_target,
     )
 
 
@@ -39,6 +40,7 @@ def project_read_schema(data: ProjectData) -> ProjectRead:
     assignments = data.assignments
     return ProjectRead(
         id=data.id, owner_id=data.owner_id, name=data.name, description=data.description,
+        execution_target=data.execution_target,
         created_at=data.created_at, updated_at=data.updated_at,
         prompt_ids=assignments.prompt_ids, skill_ids=assignments.skill_ids,
         model_ids=assignments.model_ids,

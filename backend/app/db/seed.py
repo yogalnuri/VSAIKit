@@ -2,14 +2,12 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_password_hash
-from app.models import AgentConfig, LLMModelConfig, MCPServerConfig, PromptTemplate, User
-from app.services.agent_templates import synchronize_template
-from app.services.agent_versions import snapshot_version
+from app.models import LLMModelConfig, MCPServerConfig, PromptTemplate, User
 from app.services.prompt_templates import snapshot_prompt, synchronize_prompt
 
 SEED_LOCK_ID = 7821301004
-DEMO_EMAIL = "demo@tfm-ai.dev"
-DEMO_PASSWORD = "DemoTFM2026!"
+DEMO_EMAIL = "demo@argos-ai.dev"
+DEMO_PASSWORD = "DemoArgos2026!"
 
 
 async def run_seed(session: AsyncSession) -> None:
@@ -21,7 +19,7 @@ async def run_seed(session: AsyncSession) -> None:
         return
     password_hash = get_password_hash(DEMO_PASSWORD)
     session.add(
-        User(email=DEMO_EMAIL, hashed_password=password_hash, full_name="Usuario Demo TFM")
+        User(email=DEMO_EMAIL, hashed_password=password_hash, full_name="Usuario Demo Argos")
     )
 
     model_specs = [
@@ -48,11 +46,6 @@ async def run_seed(session: AsyncSession) -> None:
             "router-triage",
             "Clasifica el ticket como INCIDENCIA, REQUERIMIENTO o CONSULTA y explica brevemente el motivo.",
             "Clasifica el siguiente ticket:\n{ticket}",
-        ),
-        (
-            "knowledge-summarizer",
-            "Resume la documentación técnica y extrae las restricciones relevantes.",
-            "Analiza la siguiente documentación:\n{documentation}",
         ),
         (
             "architect-estimator",
@@ -100,25 +93,4 @@ async def run_seed(session: AsyncSession) -> None:
             )
         )
 
-    await session.flush()
-    agent_specs = [
-        ("Agente Router / Triaje", "router", "router-triage", False),
-        ("Agente Knowledge & Docs", "knowledge", "knowledge-summarizer", False),
-        ("Agente Arquitecto & Estimador", "architect", "architect-estimator", True),
-        ("Agente Developer & QA", "developer", "developer-coder", True),
-    ]
-    for name, role, prompt_slug, requires_approval in agent_specs:
-        agent = await session.scalar(select(AgentConfig).where(AgentConfig.name == name))
-        if agent is None:
-            agent = AgentConfig(
-                name=name,
-                role=role,
-                llm_model_id=models["groq"].id,
-                prompt_id=prompts[prompt_slug].id,
-                requires_approval=requires_approval,
-            )
-            await synchronize_template(session, agent)
-            session.add(agent)
-            await session.flush()
-            snapshot_version(session, agent)
     await session.flush()

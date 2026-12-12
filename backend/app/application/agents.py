@@ -24,6 +24,7 @@ class Agent:
     allowed_mcp_ids: list[str]
     mcp_tools_json: dict[str, list[str]]
     requires_approval: bool
+    routing_instructions: str
     tools: list[str]
     agent_sections: dict[str, str]
     version: int
@@ -117,8 +118,6 @@ class AgentService:
         prompt = await self._repository.prompt_reference(prompt_id) if prompt_id else None
         if prompt_id is not None and (prompt is None or prompt.is_deleted):
             raise AgentInvalid("Prompt does not exist")
-        if not draft and (prompt is None or prompt.is_draft or not prompt.is_active):
-            raise AgentInvalid("Selecciona un prompt publicado y activo.")
 
     async def create(self, values: dict[str, Any], fields_set: set[str]) -> Agent:
         values = dict(values)

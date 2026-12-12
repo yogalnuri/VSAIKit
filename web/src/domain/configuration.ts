@@ -35,10 +35,10 @@ export type MCPRegistryServer = {
   id: string; registry_name: string; title: string; description: string; version: string;
   packages: MCPPackage[]; remotes: MCPTransport[]; metadata_json: Record<string, unknown>; is_available: boolean;
 };
-
 export type Agent = {
   id: string; name: string; role: string; description: string | null; llm_model_id: string | null;
   prompt_id: string | null; allowed_mcp_ids: string[]; requires_approval: boolean;
+  routing_instructions?: string;
   is_draft?: boolean; template_content?: string;
   tools?: string[]; agent_sections?: AgentSections;
   mcp_tools_json?: Record<string, string[]>;
