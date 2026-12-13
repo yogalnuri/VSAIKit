@@ -15,7 +15,9 @@ export class LocalGenkitProvider {
       : this.model;
     const response = await this.client(model).generate({
       model: `ollama/${model}`,
-      ...(assigned ? { config: { temperature: assigned.temperature, maxOutputTokens: assigned.max_tokens } } : {}),
+      ...(assigned
+        ? { config: { temperature: assigned.temperature, maxOutputTokens: assigned.max_tokens } }
+        : {}),
       system,
       messages: messages.map((message) => ({
         role: (message.role === 'assistant' ? 'model' : 'user') as 'model' | 'user',

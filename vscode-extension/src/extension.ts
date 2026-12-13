@@ -68,7 +68,9 @@ export function activate(context: vscode.ExtensionContext): void {
     projectBundle: async (projectId) =>
       new BackendProvider(origin(), await accounts.requireToken(origin())).projectBundle(projectId),
     projectWorkflows: async (projectId) =>
-      new BackendProvider(origin(), await accounts.requireToken(origin())).projectWorkflows(projectId),
+      new BackendProvider(origin(), await accounts.requireToken(origin())).projectWorkflows(
+        projectId
+      ),
   };
   const service = new ProjectsService(
     backend,
@@ -119,11 +121,13 @@ export function activate(context: vscode.ExtensionContext): void {
       'argosAgents.changeResponseDirectory',
       run(async () => {
         const status = await service.status();
-        if (status.kind !== 'installed') throw new Error('Instala un proyecto antes de configurar la carpeta.');
+        if (status.kind !== 'installed')
+          throw new Error('Instala un proyecto antes de configurar la carpeta.');
         const directory = await vscode.window.showInputBox({
           title: 'Carpeta para respuestas Markdown',
           prompt: 'Ruta relativa a la carpeta del proyecto.',
-          value: status.manifest.response_output_dir ?? status.bundle.project.response_output_dir ?? '',
+          value:
+            status.manifest.response_output_dir ?? status.bundle.project.response_output_dir ?? '',
           validateInput: (value) => {
             try {
               return responseDirectory(value) ? undefined : 'Indica la carpeta de respuestas.';

@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readFile, realpath, rename, rm } from 'node:fs/promises';
 import * as path from 'node:path';
-import { parseInstallManifest, parseProjectBundle, responseDirectory, safeRelativePath } from '../domain/projects';
+import {
+  parseInstallManifest,
+  parseProjectBundle,
+  responseDirectory,
+  safeRelativePath,
+} from '../domain/projects';
 import type { ProjectStore, StoredProject } from '../application/projects';
 
 const STORE_DIR = '.argos';
@@ -100,7 +105,10 @@ export class WorkspaceProjectStore implements ProjectStore {
       try {
         await file.writeFile(content, 'utf8');
       } catch (error) {
-        throw new Error(`No se pudo guardar la respuesta; el archivo ${filename} puede estar incompleto.`, { cause: error });
+        throw new Error(
+          `No se pudo guardar la respuesta; el archivo ${filename} puede estar incompleto.`,
+          { cause: error }
+        );
       } finally {
         await file.close();
       }

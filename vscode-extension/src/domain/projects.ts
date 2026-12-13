@@ -195,19 +195,32 @@ function list<T>(value: unknown, parse: (item: unknown) => T): T[] {
   return value.map(parse);
 }
 
-function optionalList<T>(item: Record<string, unknown> | null, key: string, parse: (item: unknown) => T): T[] | undefined {
+function optionalList<T>(
+  item: Record<string, unknown> | null,
+  key: string,
+  parse: (item: unknown) => T
+): T[] | undefined {
   return item?.[key] === undefined ? undefined : list(item[key], parse);
 }
 
-function optionalStringList(item: Record<string, unknown> | null, key: string): string[] | undefined {
+function optionalStringList(
+  item: Record<string, unknown> | null,
+  key: string
+): string[] | undefined {
   return item?.[key] === undefined ? undefined : textList(item, key);
 }
 
-function optionalStringMap(item: Record<string, unknown> | null, key: string): Record<string, string> | undefined {
+function optionalStringMap(
+  item: Record<string, unknown> | null,
+  key: string
+): Record<string, string> | undefined {
   return item?.[key] === undefined ? undefined : textMap(item, key);
 }
 
-function optionalTools(item: Record<string, unknown> | null, key: string): Record<string, string[]> | undefined {
+function optionalTools(
+  item: Record<string, unknown> | null,
+  key: string
+): Record<string, string[]> | undefined {
   if (item?.[key] === undefined) return undefined;
   const value = record(item[key]);
   if (!value) throw new Error(INVALID);
@@ -226,7 +239,10 @@ function optionalBoolean(item: Record<string, unknown> | null, key: string): boo
   return item[key];
 }
 
-function optionalCompatibleText(item: Record<string, unknown> | null, key: string): string | undefined {
+function optionalCompatibleText(
+  item: Record<string, unknown> | null,
+  key: string
+): string | undefined {
   return item?.[key] === undefined ? undefined : compatibleText(item, key);
 }
 
@@ -235,8 +251,10 @@ function parseAssignment(value: unknown): ProjectAgentAssignment {
   const tools = optionalTools(item, 'mcp_tools_json');
   if (!tools) throw new Error(INVALID);
   return {
-    agent_id: text(item, 'agent_id'), prompt_id: nullableText(item, 'prompt_id'),
-    skill_ids: textList(item, 'skill_ids'), allowed_mcp_ids: textList(item, 'allowed_mcp_ids'),
+    agent_id: text(item, 'agent_id'),
+    prompt_id: nullableText(item, 'prompt_id'),
+    skill_ids: textList(item, 'skill_ids'),
+    allowed_mcp_ids: textList(item, 'allowed_mcp_ids'),
     mcp_tools_json: tools,
   };
 }
@@ -297,8 +315,10 @@ function parsePrompt(value: unknown): BundlePrompt {
     description: nullableText(item, 'description'),
     version: optionalNumber(item, 'version'),
     user_prompt_template: optionalCompatibleText(item, 'user_prompt_template'),
-    output_schema_json: item?.output_schema_json === undefined || item.output_schema_json === null
-      ? null : record(item.output_schema_json) ?? invalid(),
+    output_schema_json:
+      item?.output_schema_json === undefined || item.output_schema_json === null
+        ? null
+        : (record(item.output_schema_json) ?? invalid()),
     tools: optionalStringList(item, 'tools'),
   };
 }
@@ -329,18 +349,30 @@ function parseMcpServer(value: unknown): BundleMcpServer {
   };
 }
 
-function invalid(): never { throw new Error(INVALID); }
+function invalid(): never {
+  throw new Error(INVALID);
+}
 
 function parseModel(value: unknown): BundleModel {
   const item = record(value);
   const temperature = optionalNumber(item, 'temperature');
   const maxTokens = optionalNumber(item, 'max_tokens');
   const available = optionalBoolean(item, 'is_available');
-  if (temperature === undefined || maxTokens === undefined || available === undefined ||
-      !Number.isSafeInteger(maxTokens) || maxTokens < 1) throw new Error(INVALID);
+  if (
+    temperature === undefined ||
+    maxTokens === undefined ||
+    available === undefined ||
+    !Number.isSafeInteger(maxTokens) ||
+    maxTokens < 1
+  )
+    throw new Error(INVALID);
   return {
-    id: text(item, 'id'), name: text(item, 'name'), provider: text(item, 'provider'),
-    model_identifier: text(item, 'model_identifier'), temperature, max_tokens: maxTokens,
+    id: text(item, 'id'),
+    name: text(item, 'name'),
+    provider: text(item, 'provider'),
+    model_identifier: text(item, 'model_identifier'),
+    temperature,
+    max_tokens: maxTokens,
     is_available: available,
   };
 }
@@ -352,8 +384,11 @@ function parseKnowledge(value: unknown): BundleKnowledgeChunk {
   if (index !== null && (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0))
     throw new Error(INVALID);
   return {
-    id: text(item, 'id'), agent_id: nullableText(item, 'agent_id'), source_name: text(item, 'source_name'),
-    content: text(item, 'content'), chunk_index: index,
+    id: text(item, 'id'),
+    agent_id: nullableText(item, 'agent_id'),
+    source_name: text(item, 'source_name'),
+    content: text(item, 'content'),
+    chunk_index: index,
   };
 }
 
@@ -367,22 +402,53 @@ export function parseProjectBundle(value: unknown): ProjectBundle {
   if (!root) throw new Error(INVALID);
   const version = optionalNumber(root, 'bundle_version') ?? 1;
   if (version !== 1 && version !== 2) throw new Error('Versión del proyecto no compatible.');
-  if (version === 2 && (!Array.isArray(root.models) || !Array.isArray(root.workflows) || !Array.isArray(root.knowledge)))
+  if (
+    version === 2 &&
+    (!Array.isArray(root.models) ||
+      !Array.isArray(root.workflows) ||
+      !Array.isArray(root.knowledge))
+  )
     throw new Error(INVALID);
   if (version === 2) {
-    requireFields(root.project, ['execution_target', 'owner_id', 'created_at', 'updated_at', 'agents',
-      'prompt_ids', 'skill_ids', 'model_ids', 'allowed_mcp_ids', 'mcp_tools_json', 'response_output_dir']);
-    for (const agent of list(root.agents, (entry) => entry)) requireFields(agent, [
-      'version', 'llm_model_id', 'agent_sections', 'template_content', 'routing_instructions', 'tools',
-      'requires_approval', 'mcp_tools_json', 'response_template', 'response_template_name',
+    requireFields(root.project, [
+      'execution_target',
+      'owner_id',
+      'created_at',
+      'updated_at',
+      'agents',
+      'prompt_ids',
+      'skill_ids',
+      'model_ids',
+      'allowed_mcp_ids',
+      'mcp_tools_json',
+      'response_output_dir',
     ]);
-    for (const prompt of list(root.prompts, (entry) => entry)) requireFields(prompt, [
-      'slug', 'description', 'version', 'user_prompt_template', 'output_schema_json', 'tools',
-    ]);
-    for (const skill of list(root.skills, (entry) => entry)) requireFields(skill, [
-      'title', 'description', 'format', 'tools', 'mcp_tools_json',
-    ]);
-    for (const server of list(root.mcp_servers, (entry) => entry)) requireFields(server, ['description']);
+    for (const agent of list(root.agents, (entry) => entry))
+      requireFields(agent, [
+        'version',
+        'llm_model_id',
+        'agent_sections',
+        'template_content',
+        'routing_instructions',
+        'tools',
+        'requires_approval',
+        'mcp_tools_json',
+        'response_template',
+        'response_template_name',
+      ]);
+    for (const prompt of list(root.prompts, (entry) => entry))
+      requireFields(prompt, [
+        'slug',
+        'description',
+        'version',
+        'user_prompt_template',
+        'output_schema_json',
+        'tools',
+      ]);
+    for (const skill of list(root.skills, (entry) => entry))
+      requireFields(skill, ['title', 'description', 'format', 'tools', 'mcp_tools_json']);
+    for (const server of list(root.mcp_servers, (entry) => entry))
+      requireFields(server, ['description']);
   }
   const result: ProjectBundle = {
     bundle_version: version,
@@ -395,27 +461,40 @@ export function parseProjectBundle(value: unknown): ProjectBundle {
     workflows: version === 2 ? parseProjectWorkflows(root.workflows) : undefined,
     knowledge: version === 2 ? list(root.knowledge, parseKnowledge) : undefined,
   };
-  if (result.knowledge?.some((chunk) => chunk.agent_id !== null &&
-      !result.agents.some((agent) => agent.id === chunk.agent_id)) ||
-      result.workflows?.some((workflow) => workflow.project_id !== result.project.id)) throw new Error(INVALID);
+  if (
+    result.knowledge?.some(
+      (chunk) =>
+        chunk.agent_id !== null && !result.agents.some((agent) => agent.id === chunk.agent_id)
+    ) ||
+    result.workflows?.some((workflow) => workflow.project_id !== result.project.id)
+  )
+    throw new Error(INVALID);
   if (version === 2) {
     const agents = new Set(result.agents.map((agent) => agent.id));
     const models = new Set(result.models?.map((model) => model.id));
     const prompts = new Set(result.prompts.map((prompt) => prompt.id));
     const skills = new Set(result.skills.map((skill) => skill.id));
     const servers = new Set(result.mcp_servers.map((server) => server.id));
-    if (result.agents.some((agent) =>
-      (agent.llm_model_id != null && !models.has(agent.llm_model_id)) ||
-      (agent.prompt_id !== null && !prompts.has(agent.prompt_id)) ||
-      agent.skill_ids.some((id) => !skills.has(id)) ||
-      Object.keys(agent.mcp_tools_json ?? {}).some((id) => !servers.has(id))) ||
+    if (
+      result.agents.some(
+        (agent) =>
+          (agent.llm_model_id != null && !models.has(agent.llm_model_id)) ||
+          (agent.prompt_id !== null && !prompts.has(agent.prompt_id)) ||
+          agent.skill_ids.some((id) => !skills.has(id)) ||
+          Object.keys(agent.mcp_tools_json ?? {}).some((id) => !servers.has(id))
+      ) ||
       result.project.model_ids?.some((id) => !models.has(id)) ||
       result.project.prompt_ids?.some((id) => !prompts.has(id)) ||
       result.project.skill_ids?.some((id) => !skills.has(id)) ||
       result.project.allowed_mcp_ids?.some((id) => !servers.has(id)) ||
       result.skills.some((skill) => !(skill.entrypoint in skill.files)) ||
-      result.workflows?.some((workflow) => !agents.has(workflow.router_agent_id) ||
-        workflow.steps.some((step) => step.agent_ids.some((id) => !agents.has(id))))) throw new Error(INVALID);
+      result.workflows?.some(
+        (workflow) =>
+          !agents.has(workflow.router_agent_id) ||
+          workflow.steps.some((step) => step.agent_ids.some((id) => !agents.has(id)))
+      )
+    )
+      throw new Error(INVALID);
   }
   return result;
 }
@@ -429,7 +508,10 @@ export function parseInstallManifest(value: unknown): InstallManifest {
     project_id: text(item, 'project_id'),
     selected_agent_ids: textList(item, 'selected_agent_ids'),
     prompt_overrides: overrides as Record<string, string>,
-    response_output_dir: item?.response_output_dir === undefined ? undefined : compatibleText(item, 'response_output_dir'),
+    response_output_dir:
+      item?.response_output_dir === undefined
+        ? undefined
+        : compatibleText(item, 'response_output_dir'),
   };
 }
 

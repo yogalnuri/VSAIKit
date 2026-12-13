@@ -65,8 +65,12 @@ function workflow(value: unknown): ProjectWorkflow {
   const steps = array(item?.steps, step);
   const ids = new Set(steps.map((entry) => entry.id));
   const initial = text(item, 'initial_step_id');
-  if (!steps.length || ids.size !== steps.length || !ids.has(initial) ||
-      steps.some((entry) => entry.transitions.some((target) => !ids.has(target.target_step_id))))
+  if (
+    !steps.length ||
+    ids.size !== steps.length ||
+    !ids.has(initial) ||
+    steps.some((entry) => entry.transitions.some((target) => !ids.has(target.target_step_id)))
+  )
     throw new Error(INVALID);
   return {
     id: text(item, 'id'),

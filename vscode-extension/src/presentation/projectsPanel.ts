@@ -2,11 +2,7 @@ import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { ProjectsService } from '../application/projects';
-import {
-  MAX_PROMPT_LENGTH,
-  type ChatMessage,
-  type ProjectStatus,
-} from '../domain/projects';
+import { MAX_PROMPT_LENGTH, type ChatMessage, type ProjectStatus } from '../domain/projects';
 import { record } from '../domain/types';
 
 function requireString(message: Record<string, unknown>, key: string): string {
@@ -131,7 +127,8 @@ export class ProjectsPanel {
 
   async removeLocalProject(): Promise<void> {
     const status = await this.service.status();
-    if (status.kind === 'none') throw new Error('No hay ningún proyecto local instalado o descargado.');
+    if (status.kind === 'none')
+      throw new Error('No hay ningún proyecto local instalado o descargado.');
     const choice = await vscode.window.showWarningMessage(
       'Se eliminará el proyecto local y sus cambios de prompts. Las respuestas Markdown se conservarán.',
       { modal: true },
