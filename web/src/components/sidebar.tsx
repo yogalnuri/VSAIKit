@@ -67,6 +67,12 @@ export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdmin
           }`}>
           <Users className="size-4" aria-hidden="true" /> Usuarios
         </Link>}
+        {isAdministrator && <Link href="/identity-providers" aria-current={pathname === '/identity-providers' ? 'page' : undefined}
+          className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+            pathname === '/identity-providers' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
+          }`}>
+          <KeyRound className="size-4" aria-hidden="true" /> Proveedores de identidad
+        </Link>}
         {canManageGroups && <Link href="/groups" aria-current={pathname === '/groups' ? 'page' : undefined}
           className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
             pathname === '/groups' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'

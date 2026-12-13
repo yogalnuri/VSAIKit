@@ -14,6 +14,7 @@ from app.models import AgentConfig, PromptTemplate, SkillPackage
 from app.models.project import (
     Project, ProjectAgent, ProjectAgentMCP, ProjectAgentSkill, ProjectMCP, ProjectModel, ProjectPrompt, ProjectSkill,
 )
+from app.infrastructure.publications import PublicationStore
 
 
 class SqlAlchemyProjectRepository:
@@ -51,6 +52,7 @@ class SqlAlchemyProjectRepository:
             project.id, project.owner_id, project.name, project.description,
             project.created_at, project.updated_at, assignments, project.execution_target,
             project.response_output_dir,
+            project.is_draft,
         )
 
     async def list_projects(self, owner_id: UUID | None) -> list[ProjectData]:
@@ -72,6 +74,19 @@ class SqlAlchemyProjectRepository:
         project = await self._session.scalar(query.execution_options(populate_existing=True))
         return None if project is None else await self._read(project)
 
+    async def publication_snapshot(self, project_id: UUID) -> dict:
+        from app.services.projects import project_read_schema
+        from app.models.project import ProjectWorkflow
+        project = await self.get_project(project_id)
+        snapshot = project_read_schema(project).model_dump(mode="json")
+        workflows = (await self._session.scalars(select(ProjectWorkflow).where(
+            ProjectWorkflow.project_id == project_id).order_by(ProjectWorkflow.created_at))).all()
+        snapshot["workflows"] = [
+            {**item.definition_json, "id": str(item.id), "project_id": str(project_id), "version": item.version}
+            for item in workflows
+        ]
+        return snapshot
+
     async def create_project(self, owner_id: UUID, name: str, description: str) -> UUID:
         project = Project(owner_id=owner_id, name=name, description=description)
         self._session.add(project)
@@ -80,6 +95,9 @@ class SqlAlchemyProjectRepository:
         except IntegrityError as exc:
             await self._session.rollback()
             raise ProjectConflict("Resource conflicts with existing data or is still referenced") from exc
+        if not hasattr(self, "_created"):
+            self._created = set()
+        self._created.add(project.id)
         return project.id
 
     async def clear_assignments(self, project_id: UUID) -> None:
@@ -87,7 +105,78 @@ class SqlAlchemyProjectRepository:
             await self._session.execute(delete(model).where(model.project_id == project_id))
 
     async def replace_assignments(self, project_id: UUID, data: ProjectWrite) -> None:
-        await self.clear_assignments(project_id)
+        from app.schemas.project import ProjectWrite as ProjectWriteSchema
+        from app.services.projects import project_read_schema
+        from app.models.project import ProjectWorkflow
+
+        project = await self._session.get(Project, project_id)
+        if project is None:
+            raise RuntimeError("Project disappeared during update")
+        store = PublicationStore(self._session)
+        current = project_read_schema(await self._read(project)).model_dump(mode="json")
+        workflows = (await self._session.scalars(select(ProjectWorkflow).where(
+            ProjectWorkflow.project_id == project_id))).all()
+        current["workflows"] = [
+            {**item.definition_json, "id": str(item.id), "project_id": str(project_id), "version": item.version}
+            for item in workflows
+        ]
+        state = await store.find("projects", project_id, lock=True)
+        if state is None and project_id not in getattr(self, "_created", set()):
+            await store.baseline("projects", project, current)
+        assignments = data.assignments
+        payload = ProjectWriteSchema(
+            name=data.name, description=data.description, execution_target=data.execution_target,
+            response_output_dir=data.response_output_dir if data.response_output_dir is not None else project.response_output_dir,
+            is_draft=data.is_draft, prompt_ids=assignments.prompt_ids, skill_ids=assignments.skill_ids,
+            model_ids=assignments.model_ids, allowed_mcp_ids=assignments.mcp_ids, mcp_tools_json=assignments.mcp_tools,
+            agents=[{
+                "agent_id": item.agent_id, "prompt_id": item.prompt_id, "skill_ids": item.skill_ids,
+                "allowed_mcp_ids": item.mcp_ids, "mcp_tools_json": item.mcp_tools,
+            } for item in assignments.agents],
+        ).model_dump(mode="json")
+        payload["workflows"] = (state.draft_snapshot if state and state.draft_snapshot else current).get("workflows", [])
+        if project_id in getattr(self, "_created", set()):
+            project.is_draft = data.is_draft
+            if data.is_draft:
+                await store.baseline("projects", project, {**current, **payload})
+                return
+        elif data.is_draft:
+            await store.save("projects", project, payload, draft=True, expected=data.expected_draft_revision)
+            return
+        else:
+            from app.schemas.project_workflow import ProjectWorkflowDefinition
+            assigned = {item.agent_id for item in data.assignments.agents}
+            for workflow in payload["workflows"]:
+                definition = ProjectWorkflowDefinition.model_validate({
+                    key: value for key, value in workflow.items() if key in ProjectWorkflowDefinition.model_fields
+                })
+                if not definition.agent_ids().issubset(assigned):
+                    from app.domain.projects import ProjectAssignmentError
+                    raise ProjectAssignmentError("Workflow agents must be assigned to project")
+            await store.save("projects", project, payload, draft=False, expected=data.expected_draft_revision)
+        await self._replace_active(project_id, data)
+        if project_id not in getattr(self, "_created", set()):
+            existing = {item.id: item for item in workflows}
+            keep = set()
+            for item in payload["workflows"]:
+                item_id = UUID(item["id"])
+                keep.add(item_id)
+                workflow = existing.get(item_id)
+                if workflow is None:
+                    workflow = ProjectWorkflow(id=item_id, project_id=project_id)
+                    self._session.add(workflow)
+                workflow.definition_json = {
+                    key: value for key, value in item.items() if key not in ("id", "project_id", "version")
+                }
+                workflow.version = item["version"]
+            for item_id, workflow in existing.items():
+                if item_id not in keep:
+                    await self._session.delete(workflow)
+        if project_id in getattr(self, "_created", set()):
+            await self._session.flush()
+            await store.baseline("projects", project, {**current, **payload})
+
+    async def _replace_active(self, project_id: UUID, data: ProjectWrite) -> None:
         project = await self._session.get(Project, project_id)
         if project is None:
             raise RuntimeError("Project disappeared during update")
@@ -98,36 +187,53 @@ class SqlAlchemyProjectRepository:
             project.response_output_dir = data.response_output_dir
         project.updated_at = datetime.now(timezone.utc)
         assignments = data.assignments
-        self._session.add_all([
-            ProjectPrompt(project_id=project_id, prompt_id=item) for item in assignments.prompt_ids
-        ])
-        self._session.add_all([
-            ProjectSkill(project_id=project_id, skill_id=item) for item in assignments.skill_ids
-        ])
-        self._session.add_all([
-            ProjectModel(project_id=project_id, model_id=item) for item in assignments.model_ids
-        ])
-        self._session.add_all([
-            ProjectMCP(project_id=project_id, server_id=item, tools_json=assignments.mcp_tools[str(item)])
-            for item in assignments.mcp_ids
-        ])
+        specs = [
+            (ProjectPrompt, ("prompt_id",), [{"prompt_id": item} for item in assignments.prompt_ids]),
+            (ProjectSkill, ("skill_id",), [{"skill_id": item} for item in assignments.skill_ids]),
+            (ProjectModel, ("model_id",), [{"model_id": item} for item in assignments.model_ids]),
+            (ProjectMCP, ("server_id",), [
+                {"server_id": item, "tools_json": assignments.mcp_tools[str(item)]} for item in assignments.mcp_ids
+            ]),
+            (ProjectAgent, ("agent_id",), [
+                {"agent_id": item.agent_id, "prompt_id": item.prompt_id} for item in assignments.agents
+            ]),
+            (ProjectAgentSkill, ("agent_id", "skill_id"), [
+                {"agent_id": agent.agent_id, "skill_id": item}
+                for agent in assignments.agents for item in agent.skill_ids
+            ]),
+            (ProjectAgentMCP, ("agent_id", "server_id"), [
+                {"agent_id": agent.agent_id, "server_id": item, "tools_json": agent.mcp_tools[str(item)]}
+                for agent in assignments.agents for item in agent.mcp_ids
+            ]),
+        ]
+        existing, desired = {}, {}
+        for model, keys, values in specs:
+            existing[model] = {tuple(getattr(row, key) for key in keys): row for row in
+                               (await self._session.scalars(select(model).where(
+                                   model.project_id == project_id))).all()}
+            desired[model] = {tuple(value[key] for key in keys): value for value in values}
+        # Conserva IDs de relaciones sin cambios y respeta las FK compuestas en cada flush.
+        for model in (ProjectAgentMCP, ProjectAgentSkill, ProjectAgent):
+            for key, row in existing[model].items():
+                if key not in desired[model]:
+                    await self._session.delete(row)
+            await self._session.flush()
+        for group in (specs[:4], specs[4:5], specs[5:]):
+            for model, _, _ in group:
+                for key, values in desired[model].items():
+                    row = existing[model].get(key)
+                    if row is None:
+                        row = model(project_id=project_id, **values)
+                        self._session.add(row)
+                    else:
+                        for field, value in values.items():
+                            setattr(row, field, value)
+            await self._session.flush()
+        for model, _, _ in specs[:4]:
+            for key, row in existing[model].items():
+                if key not in desired[model]:
+                    await self._session.delete(row)
         await self._session.flush()
-        self._session.add_all([
-            ProjectAgent(project_id=project_id, agent_id=item.agent_id, prompt_id=item.prompt_id)
-            for item in assignments.agents
-        ])
-        await self._session.flush()
-        for agent in assignments.agents:
-            self._session.add_all([
-                ProjectAgentSkill(project_id=project_id, agent_id=agent.agent_id, skill_id=item)
-                for item in agent.skill_ids
-            ])
-            self._session.add_all([
-                ProjectAgentMCP(
-                    project_id=project_id, agent_id=agent.agent_id, server_id=item,
-                    tools_json=agent.mcp_tools[str(item)],
-                ) for item in agent.mcp_ids
-            ])
 
     async def delete_project(self, project_id: UUID) -> None:
         await self.clear_assignments(project_id)

@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
 import { ExtensionLogger } from './infrastructure/logger';
-import { SidebarProvider } from './presentation/sidebarProvider';
+import { AccountPanel } from './presentation/accountPanel';
 import { ProjectsPanel } from './presentation/projectsPanel';
 import { AccountSession } from './application/accounts';
 import { ProjectsService, type ProjectsBackend } from './application/projects';
+import { responseDirectory } from './domain/projects';
 import { SsoLogin } from './application/sso';
 import { createLoopbackCallbackListener } from './infrastructure/loopbackCallback';
 import { createPkcePair } from './infrastructure/pkce';
@@ -66,14 +67,16 @@ export function activate(context: vscode.ExtensionContext): void {
       new BackendProvider(origin(), await accounts.requireToken(origin())).listAccessible(),
     projectBundle: async (projectId) =>
       new BackendProvider(origin(), await accounts.requireToken(origin())).projectBundle(projectId),
+    projectWorkflows: async (projectId) =>
+      new BackendProvider(origin(), await accounts.requireToken(origin())).projectWorkflows(projectId),
   };
   const service = new ProjectsService(
     backend,
     new WorkspaceProjectStore(() => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath),
-    { chat: (system, messages) => local().chat(system, messages) }
+    { chat: (system, messages, model) => local().chat(system, messages, model) }
   );
   const projects = new ProjectsPanel(context, service, logger);
-  const sidebar = new SidebarProvider(
+  const account = new AccountPanel(
     context,
     {
       accounts,
@@ -83,7 +86,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     async () => {
       projects.open();
-      await vscode.commands.executeCommand('workbench.action.closeSidebar');
+      account.close();
     }
   );
   const run = (action: () => Promise<void>) => async () => {
@@ -97,16 +100,39 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
   context.subscriptions.push(
-    sidebar,
-    vscode.window.registerWebviewViewProvider('argosAgents.sidebar', sidebar),
+    account,
     vscode.commands.registerCommand(
       'argosAgents.openProjects',
       run(async () => {
         if (!(await accounts.hasSession(origin()))) {
-          await sidebar.signIn();
+          account.signIn();
           return;
         }
         projects.open();
+      })
+    ),
+    vscode.commands.registerCommand(
+      'argosAgents.removeLocalProject',
+      run(() => projects.removeLocalProject())
+    ),
+    vscode.commands.registerCommand(
+      'argosAgents.changeResponseDirectory',
+      run(async () => {
+        const status = await service.status();
+        if (status.kind !== 'installed') throw new Error('Instala un proyecto antes de configurar la carpeta.');
+        const directory = await vscode.window.showInputBox({
+          title: 'Carpeta para respuestas Markdown',
+          prompt: 'Ruta relativa a la carpeta del proyecto.',
+          value: status.manifest.response_output_dir ?? status.bundle.project.response_output_dir ?? '',
+          validateInput: (value) => {
+            try {
+              return responseDirectory(value) ? undefined : 'Indica la carpeta de respuestas.';
+            } catch (error) {
+              return error instanceof Error ? error.message : 'Ruta no válida.';
+            }
+          },
+        });
+        if (directory !== undefined) await service.saveResponseDirectory(directory);
       })
     ),
     vscode.commands.registerCommand(
@@ -117,19 +143,19 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.commands.registerCommand(
       'argosAgents.login',
-      run(() => sidebar.signIn())
+      run(() => account.signIn())
     ),
     vscode.commands.registerCommand(
       'argosAgents.activateAccount',
-      run(() => sidebar.activateAccount())
+      run(() => account.activateAccount())
     ),
     vscode.commands.registerCommand(
       'argosAgents.changePassword',
-      run(() => sidebar.changePassword())
+      run(() => account.changePassword())
     ),
     vscode.commands.registerCommand(
       'argosAgents.logout',
-      run(() => sidebar.signOut())
+      run(() => account.signOut())
     )
   );
   logger.info('AI Delivery Control Plane activated');

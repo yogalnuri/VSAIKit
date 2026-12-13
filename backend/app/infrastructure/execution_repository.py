@@ -39,7 +39,8 @@ class SqlAlchemyExecutionRepository:
         return await self._session.get(LLMModelConfig, model_id) is not None
 
     async def project_execution_target(self, project_id: UUID) -> str | None:
-        return await self._session.scalar(select(Project.execution_target).where(Project.id == project_id))
+        return await self._session.scalar(select(Project.execution_target).where(
+            Project.id == project_id, Project.is_draft.is_(False)))
 
     async def executable_agents(self) -> list[ExecutableAgent]:
         agents = (await self._session.scalars(
@@ -49,7 +50,7 @@ class SqlAlchemyExecutionRepository:
 
     async def mcp_active(self, server_id: UUID) -> bool:
         server = await self._session.get(MCPServerConfig, server_id)
-        return server is not None and server.is_active
+        return server is not None and server.is_active and not server.is_draft
 
     async def create(self, owner_id: UUID, data: ExecutionInput, trace: list[dict]) -> UUID:
         execution = ExecutionRun(

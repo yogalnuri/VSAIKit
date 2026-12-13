@@ -1,6 +1,7 @@
 import type { Agent, KnowledgeResult, KnowledgeScope, KnowledgeSource, MCPRegistryServer, MCPServer, MCPTool, Model, Prompt } from '@/domain/configuration';
 import type { Resource } from '@/domain/resources';
 import type { Project } from '@/domain/projects';
+import type { Publication, PublicationKind, PublicationResources, PublishedVersion } from '@/domain/publications';
 
 export type ResourceKind = 'agents' | 'prompts' | 'skills';
 export type GroupResourceKind = 'agent' | 'prompt' | 'model' | 'mcp' | 'skill' | 'project';
@@ -27,6 +28,7 @@ export type Trash = { id: string; kind: ResourceKind; name: string; expires_at: 
 export type ModelChanges = Pick<Model, 'name' | 'provider' | 'model_identifier' | 'temperature' | 'max_tokens' | 'is_default'>;
 export type MCPChanges = Pick<MCPServer, 'name' | 'transport_type' | 'command_or_url' | 'args_json' | 'env_vars_json' | 'enabled_tools_json' | 'is_active'> & {
   description: string; deployment_type: 'local' | 'remote'; registry_id: string | null; headers_json: Record<string, string>;
+  is_draft?: boolean; expected_draft_revision?: number;
 };
 export type Role = 'administrator' | 'manager' | 'developer';
 export type Account = {
@@ -40,7 +42,23 @@ export type Grant = { resource_type: GroupResourceKind; resource_id: string };
 export type GroupResource = { id: string; name?: string; slug?: string; version?: number };
 export type GroupDetails = { members: Member[]; users: GroupUser[]; grants: Grant[]; resources: Record<GroupResourceKind, GroupResource[]> };
 export type ProjectAssignments = { group_ids: string[]; user_ids: string[] };
+export type IdentityProvider = {
+  id: string; name: string; issuer: string; client_id: string;
+  token_auth_method: 'client_secret_basic' | 'client_secret_post';
+  pkce_s256_supported: boolean; trust_email_claim: boolean; is_enabled: boolean;
+  source: 'environment' | 'database';
+};
+export type IdentityProviderChanges = Omit<IdentityProvider, 'source'> & { client_secret?: string };
+export type IdentityProviders = { providers: IdentityProvider[]; redirect_uri: string };
 export interface ConfigurationPort {
+  publication<K extends PublicationKind>(kind: K, id: string): Promise<Publication<PublicationResources[K]>>;
+  publishedVersions(kind: PublicationKind, id: string): Promise<PublishedVersion[]>;
+  publish(kind: PublicationKind, id: string, draftRevision: number): Promise<void>;
+  knowledgePublication(scope: KnowledgeScope): Promise<Publication>;
+  knowledgePublishedVersions(scope: KnowledgeScope): Promise<PublishedVersion[]>;
+  publishKnowledge(scope: KnowledgeScope, draftRevision: number): Promise<void>;
+  identityProviders(): Promise<IdentityProviders>;
+  saveIdentityProvider(id: string | undefined, changes: IdentityProviderChanges): Promise<void>;
   load<Q extends Query>(query: Q): Promise<QueryResult<Q>>;
   groupDetails(id: string): Promise<GroupDetails>;
   saveGroup(id: string | undefined, changes: { name: string; description: string | null }): Promise<void>;

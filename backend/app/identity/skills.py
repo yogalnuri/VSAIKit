@@ -72,7 +72,6 @@ async def create_package(payload: SkillCreate, session: DB, identity: Session, a
         raise _error(exc) from exc
     await commit(session)
     skill = repository.loaded(item_id)
-    await session.refresh(skill)
     return skill
 
 
@@ -92,7 +91,6 @@ async def update_package(
         raise _error(exc) from exc
     await commit(session)
     skill = repository.loaded(item_id)
-    await session.refresh(skill)
     return skill
 
 

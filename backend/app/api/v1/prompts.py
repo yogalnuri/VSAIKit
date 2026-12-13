@@ -16,6 +16,7 @@ from app.schemas.configuration import (
     PromptCreate, PromptRead, PromptUpdate, PromptVersionRead, PromptVersionSummary,
 )
 from app.services.prompt_templates import synchronize_prompt
+from app.domain.publication import PublicationConflict
 
 
 def validate_publication(prompt: PromptTemplate) -> None:
@@ -61,7 +62,7 @@ async def create_prompt(payload: PromptCreate, session: DB):
         return await prompt_service(session).create(payload.model_dump(), payload.model_fields_set)
     except PromptInvalid as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except PromptConflict as exc:
+    except (PromptConflict, PublicationConflict) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
@@ -82,7 +83,7 @@ async def update_prompt(item_id: UUID, payload: PromptUpdate, session: DB):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PromptInvalid as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except PromptConflict as exc:
+    except (PromptConflict, PublicationConflict) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 

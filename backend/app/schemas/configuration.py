@@ -137,6 +137,7 @@ class PromptCreate(Schema):
 
 
 class PromptUpdate(UpdateSchema):
+    expected_draft_revision: int | None = Field(default=None, ge=1)
     is_draft: bool | None = None
     template_content: str | None = Field(default=None, max_length=1000000)
     nullable_fields = frozenset({"output_schema_json", "description"})
@@ -173,6 +174,7 @@ class PromptVersionRead(PromptRead):
 
 
 class MCPServerCreate(Schema):
+    is_draft: bool = False
     name: str = Field(min_length=1, max_length=1024)
     description: str = Field(default="", max_length=4000)
     deployment_type: Literal["local", "remote"] = "local"
@@ -203,6 +205,8 @@ class MCPServerCreate(Schema):
 
 
 class MCPServerUpdate(UpdateSchema):
+    is_draft: bool | None = None
+    expected_draft_revision: int | None = Field(default=None, ge=1)
     nullable_fields = frozenset({"registry_id"})
     name: str | None = Field(default=None, min_length=1, max_length=1024)
     description: str | None = Field(default=None, max_length=4000)
@@ -299,6 +303,7 @@ class AgentCreate(Schema):
 
 
 class AgentUpdate(UpdateSchema):
+    expected_draft_revision: int | None = Field(default=None, ge=1)
     nullable_fields = frozenset({"description", "llm_model_id", "prompt_id"})
     is_draft: bool | None = None
     template_content: str | None = Field(default=None, max_length=210000)
@@ -419,6 +424,7 @@ class SkillCreate(SkillMetadata):
 
 
 class SkillUpdate(UpdateSchema):
+    expected_draft_revision: int | None = Field(default=None, ge=1)
     allowed_mcp_ids: list[UUID] | None = None
     mcp_tools_json: dict[str, list[str]] | None = None
     is_draft: bool | None = None

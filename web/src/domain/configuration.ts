@@ -16,6 +16,7 @@ export type Prompt = {
   is_draft?: boolean; template_content?: string;
   name?: string; description?: string | null;
   tools?: string[]; variables?: string[]; prompt_sections?: PromptSections;
+  expected_draft_revision?: number;
 };
 
 export type MCPServer = {
@@ -44,6 +45,7 @@ export type Agent = {
   tools?: string[]; agent_sections?: AgentSections;
   mcp_tools_json?: Record<string, string[]>;
   version?: number;
+  expected_draft_revision?: number;
 };
 
 export type VersionSummary = {

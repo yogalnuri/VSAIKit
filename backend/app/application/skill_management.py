@@ -27,12 +27,21 @@ class SkillForbidden(Exception):
     pass
 
 
+def validate_agent_skill_bindings(
+    required: dict[str, list[str]], allowed: list[str], tools: dict[str, list[str]],
+) -> None:
+    for server_id, names in required.items():
+        if server_id not in allowed or not set(names).issubset(tools.get(server_id, [])):
+            raise SkillConflict("Habilita en el agente los MCP y tools requeridos por la skill.")
+
+
 class SkillManagementRepository(Protocol):
+    async def working(self, item_id: UUID) -> SkillSnapshot | None: ...
     async def list(self) -> list[SkillSnapshot]: ...
     async def get(self, item_id: UUID) -> SkillSnapshot | None: ...
     async def agent_bindings(self, agent_id: UUID) -> tuple[list[str], dict[str, list[str]]] | None: ...
     async def create(self, data: dict[str, Any]) -> UUID: ...
-    def update(self, item_id: UUID, data: SkillData) -> None: ...
+    async def update(self, item_id: UUID, data: SkillData, expected: int | None = None) -> None: ...
     def trash(self, item_id: UUID, deleted_at: datetime) -> None: ...
     async def assign(self, item_id: UUID, agent_id: UUID) -> bool: ...
     async def unassign(self, item_id: UUID, agent_id: UUID) -> bool: ...
@@ -50,7 +59,7 @@ class SkillManagementService:
             raise SkillNotFound("Resource not found")
 
     async def get(self, item_id: UUID, *, modify: bool = False) -> SkillSnapshot:
-        skill = await self._repository.get(item_id)
+        skill = await (self._repository.working(item_id) if modify else self._repository.get(item_id))
         if skill is None or skill.is_deleted:
             raise SkillNotFound("Resource not found")
         await self._require(ResourceType.SKILL, item_id, modify)
@@ -81,13 +90,16 @@ class SkillManagementService:
 
     async def update(self, item_id: UUID, changes: dict[str, Any]) -> None:
         skill = await self.get(item_id, modify=True)
+        changes = dict(changes)
+        expected = changes.pop("expected_draft_revision", None)
+        changes.setdefault("is_draft", True)
         data = skill.data
         bindings = await self.validate_bindings(
             changes.get("allowed_mcp_ids", data["allowed_mcp_ids"]), changes.get("mcp_tools_json"),
             changes.get("is_draft", skill.is_draft), data["mcp_tools_json"],
         )
         values = self._validator.validate(merge_update(data, {**changes, "mcp_tools_json": bindings}))
-        self._repository.update(item_id, values)
+        await self._repository.update(item_id, values, expected)
 
     async def trash(self, item_id: UUID, now: datetime, role: UserRole) -> bool:
         if role != UserRole.ADMINISTRATOR:
@@ -107,10 +119,9 @@ class SkillManagementService:
         if not skill.is_active or skill.is_draft:
             raise SkillConflict("Skill package is inactive")
         allowed, tools = agent
-        for server_id, names in skill.data["mcp_tools_json"].items():
+        for server_id in skill.data["mcp_tools_json"]:
             await self._require(ResourceType.MCP, UUID(server_id))
-            if server_id not in allowed or not set(names).issubset(tools.get(server_id, [])):
-                raise SkillConflict("Habilita en el agente los MCP y tools requeridos por la skill.")
+        validate_agent_skill_bindings(skill.data["mcp_tools_json"], allowed, tools)
         return await self._repository.assign(item_id, agent_id)
 
     async def unassign(self, item_id: UUID, agent_id: UUID) -> bool:

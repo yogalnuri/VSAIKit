@@ -20,6 +20,7 @@
     "type": "git",
     "url": "https://github.com/yogalnuri/VSAIKit"
   },
+  "icon": "vscode-extension/media/marketplace.png",
   "contributes": {
     "commands": [
       { "command": "argosAgents.analyzeSelection", "title": "AI Delivery: Analizar selección" },
@@ -33,7 +34,7 @@
     ],
     "viewsContainers": {
       "activitybar": [
-        { "id": "argosAgents", "title": "AI Delivery", "icon": "vscode-extension/media/icon.svg" }
+        { "id": "argosAgents", "title": "AI Delivery", "icon": "vscode-extension/media/activitybar.png" }
       ]
     },
     "views": {
@@ -87,9 +88,9 @@
     "test:unit": "node ./dist/test/runTest.js -- --testNamePattern=unit",
     "test:integration": "node ./dist/test/runTest.js -- --testNamePattern=integration",
     "clean": "rm -rf dist node_modules *.vsix",
-    "package": "vsce package --out ai-vscode-extension.vsix",
+    "package": "vsce package --out argos.vsix",
     "publish": "vsce publish",
-    "package:dev": "vsce package --out ai-vscode-extension-dev.vsix --pre-release"
+    "package:dev": "vsce package --out argos-dev.vsix --pre-release"
   },
   "devDependencies": {
     "@types/glob": "^8.1.0",

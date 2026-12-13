@@ -45,6 +45,7 @@ export const skillTemplateSections: {
 ];
 
 export type SkillChanges = {
+  expected_draft_revision?: number;
   name: string; description: string | null; title: string; license: string; compatibility: string;
   tools: string[]; skill_sections: SkillSections;
   allowed_mcp_ids: string[]; mcp_tools_json: Record<string, string[]>;

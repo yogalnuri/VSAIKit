@@ -11,6 +11,17 @@ const limit = 3 * 1024 * 1024;
 
 function allowed(method: string, parts: string[]): boolean {
   const [resource, id, action] = parts;
+  if (resource === 'publications') {
+    if (!['agents', 'prompts', 'skills', 'mcp-servers', 'projects'].includes(id) || !uuid.test(action)) return false;
+    if (parts.length === 3) return method === 'GET';
+    return parts.length === 4 && ((parts[3] === 'versions' && method === 'GET') ||
+      (parts[3] === 'publish' && method === 'POST'));
+  }
+  if (resource === 'auth') {
+    if (id !== 'sso' || action !== 'admin' || parts[3] !== 'providers') return false;
+    if (parts.length === 4) return ['GET', 'POST'].includes(method);
+    return parts.length === 5 && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(parts[4]) && method === 'PUT';
+  }
   if (resource === 'projects') {
     if (parts.length === 1) return ['GET', 'POST'].includes(method);
     if (!uuid.test(id)) return false;
@@ -79,6 +90,9 @@ function allowed(method: string, parts: string[]): boolean {
     );
   }
   if (resource === 'knowledge') {
+    if (id === 'publication') return (parts.length === 2 && method === 'GET') ||
+      (parts.length === 3 && ((action === 'publish' && method === 'POST') ||
+        (action === 'versions' && method === 'GET')));
     if (method === 'DELETE' && parts.length >= 2) return true;
     return parts.length === 2 && (
       (['ingest', 'reindex', 'assign'].includes(id) && method === 'POST') ||

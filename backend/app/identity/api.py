@@ -39,6 +39,7 @@ from app.identity.grants import (
 from app.identity.invitation_delivery import InvitationDelivery, InvitationDeliveryError
 from app.identity.models import IdentityGroup, IdentityUser
 from app.identity.tokens import create_token, decode_token, execution_allowed, password_authentication
+from app.domain.publication import PublicationConflict
 
 class IdentityRoute(APIRoute):
     def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
@@ -52,6 +53,9 @@ class IdentityRoute(APIRoute):
                     status_code=422, content={"detail": "Invalid request data"},
                     headers={"Cache-Control": "no-store"},
                 )
+            except PublicationConflict as exc:
+                return JSONResponse(status_code=409, content={"detail": str(exc)},
+                                    headers={"Cache-Control": "no-store"})
 
         return safe_handler
 
@@ -76,9 +80,10 @@ def _account(user: IdentityUser) -> IdentityAccount:
                            user.session_minutes)
 
 
-def _configured_sso_providers() -> list:
+async def _configured_sso_providers(session: AsyncSession) -> list:
+    from app.infrastructure.identity_providers import configured_providers
     try:
-        return list(sso_gateway().providers().values())
+        return list((await configured_providers(session, sso_gateway().providers())).values())
     except SsoProviderError:
         logger.error("SSO provider configuration is invalid; external providers omitted from user list")
         return []
@@ -485,7 +490,7 @@ async def list_users(session: Session, actor: CurrentUser):
     except IdentityError as exc:
         raise _identity_error(exc) from exc
     linked = await sso_repository(session).issuers_by_user([user.id for user in users])
-    providers = _configured_sso_providers()
+    providers = await _configured_sso_providers(session)
     return [UserListItem(
         id=user.id, email=user.email, full_name=user.full_name, role=user.role, is_active=user.is_active,
         session_minutes=user.session_minutes,

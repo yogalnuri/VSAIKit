@@ -50,7 +50,7 @@ class SqlAlchemyWorkflowRepository:
 
     async def skill(self, item_id: UUID) -> WorkflowSkill | None:
         skill = await self._session.get(SkillPackage, item_id, populate_existing=True)
-        return None if skill is None else WorkflowSkill(dict(skill.mcp_tools_json))
+        return None if skill is None or skill.is_draft or skill.deleted_at or not skill.is_active else WorkflowSkill(dict(skill.mcp_tools_json))
 
     async def mcp_server(self, item_id: UUID) -> WorkflowMCPServer | None:
         server = await self._session.get(MCPServerConfig, item_id, populate_existing=True)
@@ -59,7 +59,7 @@ class SqlAlchemyWorkflowRepository:
         return WorkflowMCPServer(
             server.id, server.name, server.transport_type, server.command_or_url,
             list(server.args_json), dict(server.env_vars_json), list(server.enabled_tools_json),
-            server.is_active, dict(server.headers_json), server.deployment_type,
+            server.is_active and not server.is_draft, dict(server.headers_json), server.deployment_type,
         )
 
     async def execution(self, item_id: UUID, *, lock: bool = False) -> WorkflowExecution | None:

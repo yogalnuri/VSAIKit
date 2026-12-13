@@ -12,6 +12,7 @@ from app.schemas.configuration import (
     AgentCreate, AgentRead, AgentUpdate, AgentVersionRead, AgentVersionSummary,
 )
 from app.domain.errors import MCPBindingError
+from app.domain.publication import PublicationConflict
 
 router = APIRouter(prefix="/agents", tags=["agents"], dependencies=[Depends(get_current_user)])
 DB = Annotated[AsyncSession, Depends(get_db)]
@@ -48,7 +49,7 @@ async def create_agent(payload: AgentCreate, session: DB):
         return await agent_service(session).create(payload.model_dump(), payload.model_fields_set)
     except (MCPBindingError, AgentInvalid) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except AgentConflict as exc:
+    except (AgentConflict, PublicationConflict) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
@@ -69,7 +70,7 @@ async def update_agent(item_id: UUID, payload: AgentUpdate, session: DB):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (MCPBindingError, AgentInvalid) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except AgentConflict as exc:
+    except (AgentConflict, PublicationConflict) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 

@@ -12,7 +12,7 @@
   npx mocha --ui tdd .copilot-test.cjs --grep "Should initialize with mock provider"
   ```
   Remove `.copilot-test.cjs` afterwards. This technique does not run tests requiring the VS Code extension host.
-- `npm run package` and `npm run publish` invoke `vsce`, but `@vscode/vsce` is not currently declared. Marketplace publisher and repository metadata are placeholders; the contributed activity-bar icon is also absent.
+- `npm run package` and `npm run publish` invoke `vsce`, but `@vscode/vsce` is not currently declared. Marketplace publisher and repository metadata are placeholders.
 - F5 uses `.vscode/launch.json` and runs the development bundle task. Note that `package.json` declares `"type": "module"` while esbuild emits CommonJS as `dist/extension.js`; verify extension-host loading when changing module or build configuration.
 
 ## Architecture and integration

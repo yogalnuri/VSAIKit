@@ -18,6 +18,7 @@ from app.identity.grants import ResourceType, authorize_resource
 from app.identity.models import GroupMembership, IdentityGroup, IdentityUser, ResourceGrant
 from app.identity.resource_lookup import resource_lookup
 from app.identity.skills import router as skills_router
+from app.identity.publications import router as publications_router
 from app.identity.tokens import create_token
 from app.services.skill_packages import assigned_skill_instructions
 from tests.test_identity_accounts import identity_session
@@ -81,6 +82,7 @@ async def test_configuration_permissions_and_agent_references(identity_session, 
     app.include_router(identity_router, prefix="/api/v1")
     app.include_router(configuration_router, prefix="/api/v1")
     app.include_router(skills_router, prefix="/api/v1")
+    app.include_router(publications_router, prefix="/api/v1")
     headers = {
         role: {"Authorization": f"Bearer {create_token(user, 'access')}"}
         for role, user in users.items()
@@ -143,7 +145,7 @@ async def test_configuration_permissions_and_agent_references(identity_session, 
             f"/api/v1/agents/{agent['id']}", json={"llm_model_id": second["id"]}, headers=manager_headers,
         )).status_code == 200
         skill = (await client.post("/api/v1/skills", json={
-            "name": "Workflow", "format": "agent_skill", "entrypoint": "SKILL.md",
+            "name": "workflow", "format": "agent_skill", "entrypoint": "SKILL.md",
             "files": {"SKILL.md": "Follow this workflow", "scripts/run.py": "raise RuntimeError()"},
         }, headers=admin_headers)).json()
         skill_grant = f"/api/v1/groups/{group.id}/resources/skill/{skill['id']}"
@@ -152,6 +154,8 @@ async def test_configuration_permissions_and_agent_references(identity_session, 
         assert (await client.put(assignment, headers=developer_headers)).status_code == 404
         assert (await client.put(assignment, headers=manager_headers)).status_code == 204
         assert (await client.put(assignment, headers=manager_headers)).status_code == 204
+        publication_path = f"/api/v1/publications/agents/{agent['id']}"
+        publication = (await client.get(publication_path, headers=manager_headers)).json()
         async with config_sessions() as skill_session:
             async def allowed(skill_id):
                 return await authorize_resource(
@@ -159,16 +163,26 @@ async def test_configuration_permissions_and_agent_references(identity_session, 
                 )
             assert await assigned_skill_instructions(
                 skill_session, uuid.UUID(agent["id"]), allowed
-            ) == [(uuid.UUID(skill["id"]), "Follow this workflow")]
-            assert (await client.delete(skill_grant, headers=admin_headers)).status_code == 204
-            with pytest.raises(PermissionError):
-                await assigned_skill_instructions(skill_session, uuid.UUID(agent["id"]), allowed)
+            ) == []
         other_grant = f"/api/v1/groups/{other.id}/resources/model/{model['id']}"
         assert (await client.put(other_grant, headers=admin_headers)).status_code == 204
         assert (await client.patch(
             f"/api/v1/models/{model['id']}", json={"name": "Denied"}, headers=manager_headers,
         )).status_code == 404
         assert (await client.delete(f"/api/v1/models/{model['id']}", headers=manager_headers)).status_code == 403
+        # La edición del agente todavía es draft: el modelo activo conserva su FK.
+        assert (await client.delete(f"/api/v1/models/{model['id']}", headers=admin_headers)).status_code == 409
+        assert (await client.post(
+            publication_path + "/publish",
+            json={"expected_draft_revision": publication["draft_revision"]}, headers=manager_headers,
+        )).status_code == 200
+        async with config_sessions() as skill_session:
+            assert await assigned_skill_instructions(
+                skill_session, uuid.UUID(agent["id"]), allowed
+            ) == [(uuid.UUID(skill["id"]), skill["files"]["SKILL.md"])]
+            assert (await client.delete(skill_grant, headers=admin_headers)).status_code == 204
+            with pytest.raises(PermissionError):
+                await assigned_skill_instructions(skill_session, uuid.UUID(agent["id"]), allowed)
         assert (await client.delete(f"/api/v1/models/{model['id']}", headers=admin_headers)).status_code == 204
         assert (await client.delete(f"/api/v1/models/{model['id']}", headers=admin_headers)).status_code == 204
         assert (await client.get(f"/api/v1/models/{model['id']}", headers=admin_headers)).status_code == 404

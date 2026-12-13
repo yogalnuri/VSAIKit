@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { SidebarDependencies } from '../application/sidebar-dependencies';
+import type { AccountPanelDependencies } from '../application/account-panel-dependencies';
 import { passwordError } from '../domain/password';
 import { type SsoProvider } from '../domain/types';
 
@@ -17,8 +17,8 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : 'Error desconocido.';
 }
 
-export class SidebarProvider implements vscode.WebviewViewProvider {
-  private view?: vscode.WebviewView;
+export class AccountPanel {
+  private panel?: vscode.WebviewPanel;
   private authStep: AuthStep = 'identify';
   private authEmail = '';
   private authCurrentPassword?: string;
@@ -29,7 +29,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   constructor(
     private readonly context: vscode.ExtensionContext,
-    private readonly dependencies: SidebarDependencies,
+    private readonly dependencies: AccountPanelDependencies,
     private readonly onSignedIn: () => Promise<void>
   ) {}
 
@@ -38,20 +38,41 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   dispose(): void {
-    this.view = undefined;
+    this.close();
   }
 
-  resolveWebviewView(view: vscode.WebviewView): void {
-    this.view = view;
-    view.webview.options = {
-      enableScripts: true,
-      localResourceRoots: [this.mediaRoot],
-    };
+  close(): void {
+    this.panel?.dispose();
+  }
+
+  open(): void {
+    if (this.panel) {
+      this.panel.reveal(vscode.ViewColumn.Active);
+      return;
+    }
+    const panel = vscode.window.createWebviewPanel(
+      'argosAgents.account',
+      'AI Delivery · Acceso',
+      vscode.ViewColumn.Active,
+      {
+        enableScripts: true,
+        localResourceRoots: [this.mediaRoot],
+      }
+    );
+    this.panel = panel;
+    panel.onDidDispose(
+      () => {
+        this.panel = undefined;
+      },
+      null,
+      this.context.subscriptions
+    );
+    const webview = panel.webview;
     const nonce = randomBytes(16).toString('base64');
-    const css = view.webview.asWebviewUri(vscode.Uri.joinPath(this.mediaRoot, 'sidebar.css'));
-    const script = view.webview.asWebviewUri(vscode.Uri.joinPath(this.mediaRoot, 'sidebar.js'));
-    view.webview.html = `<!doctype html><html lang="es"><head><meta charset="UTF-8">
-      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${view.webview.cspSource}; script-src ${view.webview.cspSource} 'nonce-${nonce}';">
+    const css = webview.asWebviewUri(vscode.Uri.joinPath(this.mediaRoot, 'base.css'));
+    const script = webview.asWebviewUri(vscode.Uri.joinPath(this.mediaRoot, 'account.js'));
+    webview.html = `<!doctype html><html lang="es"><head><meta charset="UTF-8">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src ${webview.cspSource} 'nonce-${nonce}';">
       <meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${css}">
       <title>AI Delivery</title></head><body>
       <h2>AI Delivery</h2><p id="status" role="status">Preparado.</p>
@@ -78,15 +99,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         <button id="logout" class="secondary">Cerrar sesión</button>
       </section>
       <script nonce="${nonce}" src="${script}"></script></body></html>`;
-    this.context.subscriptions.push(
-      view.webview.onDidReceiveMessage((message: unknown) => {
-        void this.handle(message).catch((error: unknown) => this.report(error));
-      })
-    );
+    webview.onDidReceiveMessage((message: unknown) => {
+      void this.handle(message).catch((error: unknown) => this.report(error));
+    });
   }
 
   private async send(message: unknown): Promise<void> {
-    if (this.view) await this.view.webview.postMessage(message);
+    await this.panel?.webview.postMessage(message);
   }
 
   private async report(error: unknown): Promise<void> {
@@ -101,9 +120,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   async signIn(): Promise<void> {
-    await vscode.commands.executeCommand('argosAgents.sidebar.focus');
     this.resetAuth();
-    if (await this.renderAuth()) await this.onSignedIn();
+    this.open();
+    await this.renderAuth();
   }
 
   private resetAuth(): void {
@@ -290,6 +309,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   async signOut(origin = this.origin, revoked = false): Promise<void> {
     await this.dependencies.accounts.logout(origin);
     this.resetAuth();
+    this.open();
     await this.renderAuth(
       revoked ? 'Contraseña actualizada; inicia sesión de nuevo.' : 'Sesión cerrada.'
     );

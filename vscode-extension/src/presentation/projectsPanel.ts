@@ -4,7 +4,6 @@ import * as vscode from 'vscode';
 import type { ProjectsService } from '../application/projects';
 import {
   MAX_PROMPT_LENGTH,
-  effectivePrompt,
   type ChatMessage,
   type ProjectStatus,
 } from '../domain/projects';
@@ -13,13 +12,6 @@ import { record } from '../domain/types';
 function requireString(message: Record<string, unknown>, key: string): string {
   const value = message[key];
   if (typeof value !== 'string') throw new Error('Mensaje del panel inválido.');
-  return value;
-}
-
-function requireStrings(message: Record<string, unknown>, key: string): string[] {
-  const value = message[key];
-  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string'))
-    throw new Error('Mensaje del panel inválido.');
   return value;
 }
 
@@ -73,7 +65,7 @@ export class ProjectsPanel {
 
   private html(webview: vscode.Webview): string {
     const nonce = randomBytes(16).toString('base64');
-    const css = webview.asWebviewUri(vscode.Uri.joinPath(this.mediaRoot, 'sidebar.css'));
+    const css = webview.asWebviewUri(vscode.Uri.joinPath(this.mediaRoot, 'base.css'));
     const projectsCss = webview.asWebviewUri(vscode.Uri.joinPath(this.mediaRoot, 'projects.css'));
     const script = webview.asWebviewUri(vscode.Uri.joinPath(this.mediaRoot, 'projects.js'));
     return `<!doctype html><html lang="es"><head><meta charset="UTF-8">
@@ -81,7 +73,7 @@ export class ProjectsPanel {
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <link rel="stylesheet" href="${css}"><link rel="stylesheet" href="${projectsCss}">
       <title>AI Delivery · Proyectos</title></head><body>
-      <h2>AI Delivery · Proyectos</h2>
+      <h2 id="heading">AI Delivery · Proyectos</h2>
       <p id="status" role="status">Cargando…</p>
       <p id="error" role="alert" class="error" hidden></p>
       <section id="choose" class="box" hidden>
@@ -94,29 +86,22 @@ export class ProjectsPanel {
         <h3 id="project-name"></h3>
         <p id="project-description" class="notice"></p>
         <p id="project-state" class="notice"></p>
-        <button id="install" type="button" hidden>Instalar proyecto</button>
-        <button id="leave" type="button" class="secondary">Eliminar proyecto local</button>
-        <div id="response-settings" hidden>
+        <div id="response-settings">
           <label for="response-directory">Carpeta para respuestas Markdown (relativa al proyecto)</label>
-          <input id="response-directory" type="text" maxlength="260" placeholder="documentacion/respuestas">
-          <button id="save-response-directory" type="button">Guardar carpeta local</button>
+          <input id="response-directory" type="text" maxlength="260" placeholder="documentacion/respuestas" required>
           <p class="hint">Los agentes con plantilla guardan una nueva versión en esta carpeta.</p>
         </div>
-      </section>
-      <section id="agents" class="box" hidden>
-        <h3>Agentes y prompts</h3>
-        <div id="agent-list"></div>
+        <button id="install" type="button">Instalar proyecto</button>
       </section>
       <section id="chat-box" class="box" hidden>
         <h3>Chat con agente</h3>
-        <p id="chat-empty" class="notice" hidden>Selecciona al menos un agente para chatear.</p>
+        <p id="chat-empty" class="notice" hidden>No hay agentes con instrucciones disponibles para chatear.</p>
         <label for="chat-agent">Agente</label>
         <select id="chat-agent"></select>
         <div id="chat-log" class="chat-log" role="log" aria-live="polite"></div>
         <label for="chat-input">Mensaje</label>
         <textarea id="chat-input" rows="4" maxlength="${MAX_PROMPT_LENGTH}"></textarea>
         <button id="chat-send" type="button">Enviar</button>
-        <p class="hint">El agente usa el prompt guardado. Guarda los cambios del prompt antes de chatear.</p>
       </section>
       <script nonce="${nonce}" src="${script}"></script></body></html>`;
   }
@@ -133,26 +118,7 @@ export class ProjectsPanel {
         await this.service.download(requireString(message, 'projectId'));
         break;
       case 'install':
-        await this.service.install();
-        break;
-      case 'leave':
-        await this.service.leave();
-        this.chats.clear();
-        break;
-      case 'selectAgents':
-        await this.service.selectAgents(requireStrings(message, 'ids'));
-        break;
-      case 'savePrompt':
-        await this.service.savePrompt(
-          requireString(message, 'promptId'),
-          requireString(message, 'text')
-        );
-        break;
-      case 'resetPrompt':
-        await this.service.resetPrompt(requireString(message, 'promptId'));
-        break;
-      case 'saveResponseDirectory':
-        await this.service.saveResponseDirectory(requireString(message, 'directory'));
+        await this.service.install(requireString(message, 'directory'));
         break;
       case 'chat':
         await this.chat(requireString(message, 'agentId'), requireString(message, 'content'));
@@ -160,6 +126,20 @@ export class ProjectsPanel {
       default:
         throw new Error('Acción desconocida.');
     }
+    await this.refresh();
+  }
+
+  async removeLocalProject(): Promise<void> {
+    const status = await this.service.status();
+    if (status.kind === 'none') throw new Error('No hay ningún proyecto local instalado o descargado.');
+    const choice = await vscode.window.showWarningMessage(
+      'Se eliminará el proyecto local y sus cambios de prompts. Las respuestas Markdown se conservarán.',
+      { modal: true },
+      'Eliminar proyecto local'
+    );
+    if (choice !== 'Eliminar proyecto local') return;
+    await this.service.leave();
+    this.chats.clear();
     await this.refresh();
   }
 
@@ -214,11 +194,8 @@ export class ProjectsPanel {
     const { bundle } = status;
     const base = { status: status.kind, project: bundle.project, projects: [], chats };
     if (status.kind === 'downloaded') return { ...base, agents: [], prompts: [] };
-    const { manifest } = status;
-    const selected = new Set(manifest.selected_agent_ids);
     return {
       ...base,
-      responseDirectory: manifest.response_output_dir ?? bundle.project.response_output_dir ?? '',
       agents: bundle.agents.map((agent) => ({
         id: agent.id,
         name: agent.name,
@@ -226,13 +203,7 @@ export class ProjectsPanel {
         description: agent.description,
         promptId: agent.prompt_id,
         hasResponseTemplate: agent.role === 'subagente_tipo_1' && Boolean(agent.response_template),
-        selected: selected.has(agent.id),
-      })),
-      prompts: bundle.prompts.map((prompt) => ({
-        id: prompt.id,
-        name: prompt.name,
-        text: effectivePrompt(bundle, manifest, prompt.id),
-        overridden: prompt.id in manifest.prompt_overrides,
+        hasAgentInstructions: Boolean(agent.template_content),
       })),
     };
   }

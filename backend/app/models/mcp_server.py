@@ -11,6 +11,7 @@ from app.db.base import Base
 
 class MCPServerConfig(Base):
     __tablename__ = "mcp_server_configs"
+    is_draft: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     name: Mapped[str] = mapped_column(String(1024), unique=True)
     description: Mapped[str] = mapped_column(Text, default="", server_default="")

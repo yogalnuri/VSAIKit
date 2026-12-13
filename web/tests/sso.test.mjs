@@ -14,10 +14,43 @@ async function listen(server) {
 test('SSO browser routes preserve the transaction and reject cross-origin starts', { timeout: 60000 }, async (t) => {
   let linkAuthorization;
   let activationBody;
+  let providerUpdate;
+  let publicationRequest;
+  const resourceId = '11111111-1111-4111-8111-111111111111';
   const nativeTransaction = 'eyJhbGciOiJIUzI1NiJ9.native';
   const backend = http.createServer(async (request, response) => {
     let raw = '';
     for await (const chunk of request) raw += chunk;
+    if (request.url === '/api/v1/auth/me') {
+      return response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+        id: 'user', email: 'admin@example.test', full_name: 'Admin', is_active: true,
+        role: request.headers.authorization === 'Bearer developer-token' ? 'developer' : 'administrator',
+      }));
+    }
+    if (request.url === `/api/v1/publications/agents/${resourceId}` && request.method === 'GET') {
+      return response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+        published_version: 1, draft_version: 2, draft_revision: 3, snapshot: { name: 'Borrador' },
+      }));
+    }
+    if (request.url === `/api/v1/knowledge/publication/versions?project_id=${resourceId}` && request.method === 'GET') {
+      return response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify([
+        { version: 1, published_at: '2026-01-01T00:00:00Z', snapshot: { documents: [] } },
+      ]));
+    }
+    if ((request.url === `/api/v1/publications/agents/${resourceId}/publish` ||
+        request.url === `/api/v1/knowledge/publication/publish?project_id=${resourceId}`) && request.method === 'POST') {
+      publicationRequest = { path: request.url, body: JSON.parse(raw), authorization: request.headers.authorization };
+      return response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+    }
+    if (request.url === '/api/v1/auth/sso/admin/providers' && request.method === 'GET') {
+      return response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+        providers: [], redirect_uri: 'http://localhost:3000/api/auth/sso/callback',
+      }));
+    }
+    if (request.url === '/api/v1/auth/sso/admin/providers/entra' && request.method === 'PUT') {
+      providerUpdate = { body: JSON.parse(raw), authorization: request.headers.authorization };
+      return response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+    }
     if (request.url === '/api/v1/auth/sso/providers') {
       return response.writeHead(200, { 'content-type': 'application/json' }).end(
         JSON.stringify([{ id: 'google', name: 'Google' }]),
@@ -124,4 +157,56 @@ test('SSO browser routes preserve the transaction and reject cross-origin starts
   assert.equal(native.status, 303);
   assert.equal(native.headers.get('location'), 'http://127.0.0.1:43123/done?code=native-code');
   assert.ok(!native.headers.getSetCookie().some((value) => value.startsWith('argos_session=')));
+  const adminCookie = 'argos_session=header.payload.signature';
+  const idps = await fetch(`${origin}/api/backend/auth/sso/admin/providers`, { headers: { cookie: adminCookie } });
+  assert.equal(idps.status, 200);
+  assert.deepEqual((await idps.json()).providers, []);
+  const update = await fetch(`${origin}/api/backend/auth/sso/admin/providers/entra`, {
+    method: 'PUT', headers: { origin, cookie: adminCookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'entra', is_enabled: false }),
+  });
+  assert.equal(update.status, 200);
+  assert.deepEqual(providerUpdate, {
+    body: { id: 'entra', is_enabled: false }, authorization: 'Bearer header.payload.signature',
+  });
+  assert.equal((await fetch(`${origin}/api/backend/auth/sso/admin/providers/entra`, {
+    method: 'PUT', headers: { origin: 'https://attacker.example', cookie: adminCookie, 'content-type': 'application/json' },
+    body: '{}',
+  })).status, 403);
+  assert.equal((await fetch(`${origin}/api/backend/auth/sso/admin/providers/entra`, {
+    method: 'DELETE', headers: { origin, cookie: adminCookie },
+  })).status, 404);
+  const page = await fetch(`${origin}/identity-providers`, { headers: { cookie: adminCookie } });
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Añadir IdP/);
+  const developer = await fetch(`${origin}/identity-providers`, { headers: { cookie: 'argos_session=developer-token' } });
+  assert.equal(developer.status, 404);
+  const publication = await fetch(`${origin}/api/backend/publications/agents/${resourceId}`, { headers: { cookie: adminCookie } });
+  assert.equal(publication.status, 200);
+  assert.equal((await publication.json()).draft_version, 2);
+  const publish = await fetch(`${origin}/api/backend/publications/agents/${resourceId}/publish`, {
+    method: 'POST', headers: { origin, cookie: adminCookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ expected_draft_revision: 3 }),
+  });
+  assert.equal(publish.status, 200);
+  assert.deepEqual(publicationRequest, {
+    path: `/api/v1/publications/agents/${resourceId}/publish`,
+    body: { expected_draft_revision: 3 }, authorization: 'Bearer header.payload.signature',
+  });
+  const corpusPublish = await fetch(`${origin}/api/backend/knowledge/publication/publish?project_id=${resourceId}`, {
+    method: 'POST', headers: { origin, cookie: adminCookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ expected_draft_revision: 5 }),
+  });
+  assert.equal(corpusPublish.status, 200);
+  assert.equal(publicationRequest.path, `/api/v1/knowledge/publication/publish?project_id=${resourceId}`);
+  assert.equal(publicationRequest.body.expected_draft_revision, 5);
+  const corpusHistory = await fetch(`${origin}/api/backend/knowledge/publication/versions?project_id=${resourceId}`,
+    { headers: { cookie: adminCookie } });
+  assert.equal(corpusHistory.status, 200);
+  assert.equal((await corpusHistory.json())[0].version, 1);
+  assert.equal((await fetch(`${origin}/api/backend/publications/agents/${resourceId}/publish`, {
+    method: 'POST', headers: { origin: 'https://attacker.example', cookie: adminCookie, 'content-type': 'application/json' },
+    body: '{}',
+  })).status, 403);
+  assert.equal((await fetch(`${origin}/api/backend/publications/models/${resourceId}`, { headers: { cookie: adminCookie } })).status, 404);
 });

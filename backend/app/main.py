@@ -28,6 +28,7 @@ from app.identity.resource_lookup import resource_lookup
 from app.identity.session import create_identity_engine
 from app.identity.skills import router as identity_skills_router
 from app.identity.projects import router as identity_projects_router
+from app.identity.publications import router as identity_publications_router
 from app.services.langfuse_observability import initialize_langfuse, shutdown_langfuse
 from app.services.smtp_invitations import SmtpInvitationDelivery
 from app.identity.trash import router as trash_router
@@ -130,6 +131,7 @@ if settings.IDENTITY_ENABLED:
     app.include_router(identity_configuration_router, prefix=settings.API_V1_STR)
     app.include_router(identity_skills_router, prefix=settings.API_V1_STR)
     app.include_router(identity_projects_router, prefix=settings.API_V1_STR)
+    app.include_router(identity_publications_router, prefix=settings.API_V1_STR)
     app.include_router(executions.identity_router, prefix=settings.API_V1_STR)
     app.include_router(knowledge.identity_router, prefix=settings.API_V1_STR)
     app.add_api_route(f"{settings.API_V1_STR}/health", identity_health, methods=["GET"], tags=["health"])

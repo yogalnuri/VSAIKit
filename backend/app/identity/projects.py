@@ -1,8 +1,8 @@
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,16 +16,17 @@ from app.identity.api import CurrentUser, IdentityRoute, Session
 from app.identity.grants import authorize_resource, granted_resource_ids
 from app.identity.models import IdentityUser
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
-from app.models import AgentConfig, LLMModelConfig, MCPServerConfig, PromptTemplate, SkillPackage
+from app.models import AgentConfig, KnowledgeChunk, LLMModelConfig, MCPServerConfig, PromptTemplate, SkillPackage
 from app.models.project import Project, ProjectAgent, ProjectWorkflow
 from app.schemas.project import (
     ProjectAgentEffective, ProjectBundle, ProjectBundleAgent, ProjectBundleMCP, ProjectBundleModel,
-    ProjectBundlePrompt, ProjectBundleSkill, ProjectRead, ProjectWrite,
+    ProjectBundlePrompt, ProjectBundleSkill, ProjectBundleKnowledgeChunk, ProjectRead, ProjectWrite,
 )
 from app.services.projects import (
     Authorize, effective_schema, project_read_schema, project_write_data,
 )
 from app.schemas.project_workflow import ProjectWorkflowDefinition, ProjectWorkflowRead, ProjectWorkflowUpdate
+from app.infrastructure.publications import PublicationStore
 
 router = APIRouter(prefix="/projects", tags=["projects"], route_class=IdentityRoute)
 DB = Annotated[AsyncSession, Depends(get_db)]
@@ -78,9 +79,13 @@ async def validate_workflow_agents(
     session: AsyncSession, identity: AsyncSession, actor: IdentityUser,
     project_id: UUID, definition: ProjectWorkflowDefinition,
 ) -> None:
-    assigned = set((await session.scalars(
-        select(ProjectAgent.agent_id).where(ProjectAgent.project_id == project_id)
-    )).all())
+    state = await PublicationStore(session).find("projects", project_id)
+    if state and state.draft_snapshot is not None:
+        assigned = {UUID(item["agent_id"]) for item in state.draft_snapshot.get("agents", [])}
+    else:
+        assigned = set((await session.scalars(
+            select(ProjectAgent.agent_id).where(ProjectAgent.project_id == project_id)
+        )).all())
     if not definition.agent_ids().issubset(assigned):
         raise HTTPException(status_code=422, detail="Todos los agentes del flujo deben estar asignados al proyecto.")
     assignments = project_assignment_service(session, resource_authorizer(identity, actor))
@@ -93,6 +98,14 @@ async def validate_workflow_agents(
 
 async def require_workflow_agents_preserved(session: AsyncSession, project_id: UUID, payload: ProjectWrite) -> None:
     assigned = {item.agent_id for item in payload.agents}
+    state = await PublicationStore(session).find("projects", project_id)
+    if state and state.draft_snapshot is not None:
+        definitions = [ProjectWorkflowDefinition.model_validate({
+            key: value for key, value in item.items() if key in ProjectWorkflowDefinition.model_fields
+        }) for item in state.draft_snapshot.get("workflows", [])]
+        if any(not definition.agent_ids().issubset(assigned) for definition in definitions):
+            raise HTTPException(status_code=409, detail="Preserve agents used by staged workflows")
+        return
     workflows = (await session.scalars(
         select(ProjectWorkflow).where(ProjectWorkflow.project_id == project_id)
     )).all()
@@ -103,6 +116,22 @@ async def require_workflow_agents_preserved(session: AsyncSession, project_id: U
                 status_code=409,
                 detail="Modifica o elimina los flujos que usan un agente antes de quitarlo del proyecto.",
             )
+
+
+async def working_project_snapshot(session: AsyncSession, project: Project) -> dict:
+    store = PublicationStore(session)
+    state = await store.find("projects", project.id, lock=True)
+    if state is None:
+        snapshot = await SqlAlchemyProjectRepository(session).publication_snapshot(project.id)
+        state = await store.baseline("projects", project, snapshot)
+    if state.draft_snapshot is not None:
+        return dict(state.draft_snapshot)
+    return await SqlAlchemyProjectRepository(session).publication_snapshot(project.id)
+
+
+async def stage_workflows(session: AsyncSession, project: Project, snapshot: dict) -> None:
+    await PublicationStore(session).save("projects", project, snapshot, draft=True)
+    await session.commit()
 
 
 @router.get("/{item_id}/workflows", response_model=list[ProjectWorkflowRead])
@@ -123,13 +152,13 @@ async def list_project_workflows(item_id: UUID, session: DB, identity: Session, 
 async def create_project_workflow(
     item_id: UUID, payload: ProjectWorkflowDefinition, session: DB, identity: Session, actor: CurrentUser,
 ):
-    await permitted_project(session, actor, item_id, lock=True)
+    project = await permitted_project(session, actor, item_id, lock=True)
     await validate_workflow_agents(session, identity, actor, item_id, payload)
-    workflow = ProjectWorkflow(project_id=item_id, definition_json=payload.model_dump(mode="json"), version=1)
-    session.add(workflow)
-    await session.commit()
-    await session.refresh(workflow)
-    return workflow_schema(workflow)
+    snapshot = await working_project_snapshot(session, project)
+    workflow = {**payload.model_dump(mode="json"), "id": str(uuid4()), "project_id": str(item_id), "version": 1}
+    snapshot["workflows"] = [*snapshot.get("workflows", []), workflow]
+    await stage_workflows(session, project, snapshot)
+    return ProjectWorkflowRead.model_validate(workflow)
 
 
 @router.put("/{item_id}/workflows/{workflow_id}", response_model=ProjectWorkflowRead)
@@ -137,33 +166,29 @@ async def update_project_workflow(
     item_id: UUID, workflow_id: UUID, payload: ProjectWorkflowUpdate,
     session: DB, identity: Session, actor: CurrentUser,
 ):
-    await permitted_project(session, actor, item_id, lock=True)
-    workflow = await session.scalar(
-        select(ProjectWorkflow).where(
-            ProjectWorkflow.id == workflow_id, ProjectWorkflow.project_id == item_id,
-        ).with_for_update().execution_options(populate_existing=True)
-    )
+    project = await permitted_project(session, actor, item_id, lock=True)
+    snapshot = await working_project_snapshot(session, project)
+    workflow = next((item for item in snapshot.get("workflows", []) if item["id"] == str(workflow_id)), None)
     if workflow is None:
         raise HTTPException(status_code=404, detail="Flujo no encontrado.")
-    if workflow.version != payload.expected_version:
+    if workflow["version"] != payload.expected_version:
         raise HTTPException(status_code=409, detail="El flujo ha cambiado; recarga antes de guardar.")
     await validate_workflow_agents(session, identity, actor, item_id, payload)
-    workflow.definition_json = payload.model_dump(mode="json", exclude={"expected_version"})
-    workflow.version += 1
-    await session.commit()
-    return workflow_schema(workflow)
+    workflow.update(payload.model_dump(mode="json", exclude={"expected_version"}))
+    workflow["version"] += 1
+    await stage_workflows(session, project, snapshot)
+    return ProjectWorkflowRead.model_validate(workflow)
 
 
 @router.delete("/{item_id}/workflows/{workflow_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_project_workflow(item_id: UUID, workflow_id: UUID, session: DB, actor: CurrentUser):
-    await permitted_project(session, actor, item_id, lock=True)
-    workflow = await session.scalar(select(ProjectWorkflow).where(
-        ProjectWorkflow.id == workflow_id, ProjectWorkflow.project_id == item_id,
-    ))
+    project = await permitted_project(session, actor, item_id, lock=True)
+    snapshot = await working_project_snapshot(session, project)
+    workflow = next((item for item in snapshot.get("workflows", []) if item["id"] == str(workflow_id)), None)
     if workflow is None:
         raise HTTPException(status_code=404, detail="Flujo no encontrado.")
-    await session.delete(workflow)
-    await session.commit()
+    snapshot["workflows"] = [item for item in snapshot["workflows"] if item["id"] != str(workflow_id)]
+    await stage_workflows(session, project, snapshot)
     return Response(status_code=204)
 
 
@@ -280,10 +305,16 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
     ):
         raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
     data = await SqlAlchemyProjectRepository(session).get_project(item_id)
-    if data is None:
+    if data is None or data.is_draft:
         raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
     assignments = project_assignment_service(session, resource_authorizer(identity, actor))
     try:
+        for prompt_id in data.assignments.prompt_ids:
+            await assignments.require_published(ResourceType.PROMPT, prompt_id)
+        for skill_id in data.assignments.skill_ids:
+            await assignments.require_published(ResourceType.SKILL, skill_id)
+        for mcp_id in data.assignments.mcp_ids:
+            await resource_authorizer(identity, actor)(ResourceType.MCP, mcp_id)
         effective = [
             await assignments.effective_agent(item_id, assignment, data.assignments.mcp_tools)
             for assignment in data.assignments.agents
@@ -298,51 +329,80 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
     agents = []
     for item in effective:
         agent = await session.get(AgentConfig, item.agent_id)
+        if agent is None:
+            raise HTTPException(status_code=409, detail="Un agente del proyecto ya no está disponible.")
         agents.append(ProjectBundleAgent(
             id=agent.id, name=agent.name, role=agent.role,
             description=agent.description, version=agent.version,
             prompt_id=item.prompt_id, skill_ids=item.skill_ids, mcp_tools_json=item.mcp_tools,
             tools=list(agent.tools), requires_approval=agent.requires_approval,
             routing_instructions=agent.routing_instructions,
-            agent_sections=dict(agent.agent_sections), llm_model_id=agent.llm_model_id,
-            response_template=agent.response_template,
+            agent_sections=dict(agent.agent_sections), template_content=agent.template_content, llm_model_id=agent.llm_model_id,
+            response_template=agent.response_template, response_template_name=agent.response_template_name,
         ))
-    model_ids = {agent.llm_model_id for agent in agents if agent.llm_model_id is not None}
+    model_ids = {
+        *data.assignments.model_ids, *(agent.llm_model_id for agent in agents if agent.llm_model_id is not None),
+    }
     models = []
     for model_id in model_ids:
+        await resource_authorizer(identity, actor)(ResourceType.MODEL, model_id)
         model = await session.get(LLMModelConfig, model_id)
-        if model is not None:
-            models.append(ProjectBundleModel(
-                id=model.id, name=model.name, provider=model.provider, model_identifier=model.model_identifier,
-            ))
+        if model is None:
+            raise HTTPException(status_code=409, detail="Un modelo del proyecto ya no está disponible.")
+        models.append(ProjectBundleModel(
+            id=model.id, name=model.name, provider=model.provider, model_identifier=model.model_identifier,
+            temperature=model.temperature, max_tokens=model.max_tokens, is_available=model.is_available,
+        ))
     prompts = []
     for prompt_id in prompt_ids:
         prompt = await session.get(PromptTemplate, prompt_id)
-        if prompt is not None:
-            prompts.append(ProjectBundlePrompt(
-                id=prompt.id, slug=prompt.slug, name=prompt.name, description=prompt.description,
-                version=prompt.version, system_prompt=prompt.system_prompt,
-                user_prompt_template=prompt.user_prompt_template, output_schema_json=prompt.output_schema_json,
-                tools=list(prompt.tools),
-            ))
+        if prompt is None:
+            raise HTTPException(status_code=409, detail="Un prompt del proyecto ya no está disponible.")
+        prompts.append(ProjectBundlePrompt(
+            id=prompt.id, slug=prompt.slug, name=prompt.name, description=prompt.description,
+            version=prompt.version, system_prompt=prompt.system_prompt,
+            user_prompt_template=prompt.user_prompt_template, output_schema_json=prompt.output_schema_json,
+            tools=list(prompt.tools),
+        ))
     skills = []
     for skill_id in skill_ids:
         skill = await session.get(SkillPackage, skill_id)
-        if skill is not None:
-            skills.append(ProjectBundleSkill(
-                id=skill.id, name=skill.name, title=skill.title, description=skill.description,
-                format=skill.format, entrypoint=skill.entrypoint, files=dict(skill.files),
-                tools=list(skill.tools), mcp_tools_json=dict(skill.mcp_tools_json),
-            ))
+        if skill is None:
+            raise HTTPException(status_code=409, detail="Una skill del proyecto ya no está disponible.")
+        skills.append(ProjectBundleSkill(
+            id=skill.id, name=skill.name, title=skill.title, description=skill.description,
+            format=skill.format, entrypoint=skill.entrypoint, files=dict(skill.files),
+            tools=list(skill.tools), mcp_tools_json=dict(skill.mcp_tools_json),
+        ))
     mcp_servers = []
     for mcp_id in mcp_ids:
         server = await session.get(MCPServerConfig, mcp_id)
-        if server is not None:
-            mcp_servers.append(ProjectBundleMCP(
-                id=server.id, name=server.name, description=server.description,
-                transport_type=server.transport_type, enabled_tools=list(server.enabled_tools_json),
-            ))
+        if server is None:
+            raise HTTPException(status_code=409, detail="Un MCP del proyecto ya no está disponible.")
+        mcp_servers.append(ProjectBundleMCP(
+            id=server.id, name=server.name, description=server.description,
+            transport_type=server.transport_type, enabled_tools=list(server.enabled_tools_json),
+        ))
+    workflows = (await session.scalars(
+        select(ProjectWorkflow).where(ProjectWorkflow.project_id == item_id).order_by(ProjectWorkflow.created_at)
+    )).all()
+    chunks = (await session.scalars(
+        select(KnowledgeChunk).where(
+            KnowledgeChunk.project_id == item_id,
+            or_(KnowledgeChunk.agent_id.is_(None), KnowledgeChunk.agent_id.in_([agent.id for agent in agents])),
+        ).order_by(KnowledgeChunk.source_name, KnowledgeChunk.id)
+    )).all()
+    knowledge = [
+        ProjectBundleKnowledgeChunk(
+            id=chunk.id, agent_id=chunk.agent_id, source_name=chunk.source_name, content=chunk.content,
+            chunk_index=chunk.metadata_json.get("chunk_index"),
+        ) for chunk in chunks
+    ]
+    await resource_authorizer(identity, actor)(ResourceType.PROJECT, item_id)
+    for agent in agents:
+        await resource_authorizer(identity, actor)(ResourceType.AGENT, agent.id)
     return ProjectBundle(
         project=project_read_schema(data), agents=agents, prompts=prompts, skills=skills,
-        mcp_servers=mcp_servers, models=models,
+        mcp_servers=mcp_servers, models=models, workflows=[workflow_schema(item) for item in workflows],
+        knowledge=knowledge,
     )

@@ -8,19 +8,26 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.application.accounts import AccountError, token_digest
 from app.application.identity_management import IdentityError
 from app.application.sso import SsoIdentityConflict, SsoProviderError, link_identity, sso_login_user
+from app.core.config import settings
 from app.composition import account_service, identity_management, sso_gateway, sso_repository
-from app.identity.api import Session, current_user
+from app.identity.api import CurrentUser, IdentityRoute, Session, current_user, require_admin
+from app.identity.models import IdentityProvider
+from app.infrastructure.identity_providers import (
+    configured_providers, encrypt_secret, provider_rows, stored_provider, validate_provider,
+)
+from app.infrastructure.oidc import Provider
 from app.identity.tokens import create_token
 from app.infrastructure.oidc import issue_native_code, pkce_challenge, read_native_code
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/auth/sso")
+router = APIRouter(prefix="/auth/sso", route_class=IdentityRoute)
 PKCE_PATTERN = r"^[A-Za-z0-9_-]+$"
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost"}
 
@@ -48,9 +55,9 @@ class NativeExchangeRequest(BaseModel):
     code_verifier: str = Field(min_length=43, max_length=128, pattern=PKCE_PATTERN)
 
 
-def _providers():
+async def _providers(session: Session):
     try:
-        return sso_gateway().providers()
+        return await configured_providers(session, sso_gateway().providers())
     except SsoProviderError as exc:
         logger.error("SSO provider configuration is invalid")
         raise HTTPException(status_code=503, detail="SSO configuration unavailable") from exc
@@ -64,9 +71,9 @@ async def _actor(request: Request, session: Session):
 
 
 @router.get("/providers")
-async def available(response: Response):
+async def available(response: Response, session: Session):
     response.headers["Cache-Control"] = "no-store"
-    return [{"id": provider.id, "name": provider.name} for provider in _providers().values()]
+    return [{"id": provider.id, "name": provider.name} for provider in (await _providers(session)).values()]
 
 
 def _loopback_uri(value: str) -> bool:
@@ -82,7 +89,7 @@ def _loopback_uri(value: str) -> bool:
 @router.post("/start")
 async def start(payload: StartRequest, request: Request, response: Response, session: Session):
     response.headers["Cache-Control"] = "no-store"
-    provider = _providers().get(payload.provider)
+    provider = (await _providers(session)).get(payload.provider)
     if provider is None:
         raise HTTPException(status_code=404, detail="SSO provider unavailable")
     native = None
@@ -121,7 +128,7 @@ async def callback(payload: CallbackRequest, response: Response, session: Sessio
     try:
         gateway = sso_gateway()
         transaction = gateway.read_transaction(payload.transaction)
-        provider = _providers().get(transaction.get("provider"))
+        provider = (await _providers(session)).get(transaction.get("provider"))
         if provider is None or transaction.get("mode") not in ("login", "link", "activate"):
             raise SsoProviderError("Invalid SSO transaction")
         native = transaction.get("native")
@@ -207,15 +214,104 @@ async def bindings(request: Request, response: Response, session: Session):
     response.headers["Cache-Control"] = "no-store"
     issuers = await sso_repository(session).issuers(user.id)
     return [{"id": provider.id, "name": provider.name, "linked": provider.issuer in issuers}
-            for provider in _providers().values()]
+            for provider in (await _providers(session)).values()]
 
 
 @router.delete("/bindings/{provider_id}", status_code=204)
 async def unlink(provider_id: str, request: Request, session: Session):
     user = await _actor(request, session)
-    provider = _providers().get(provider_id)
+    provider = (await _providers(session)).get(provider_id)
     if provider is None:
         raise HTTPException(status_code=404, detail="SSO provider unavailable")
     await sso_repository(session).unlink(user.id, provider.issuer)
     await session.commit()
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+class ProviderWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$")
+    name: str = Field(min_length=1, max_length=80)
+    issuer: str = Field(min_length=1, max_length=512)
+    client_id: str = Field(min_length=1, max_length=512)
+    client_secret: SecretStr | None = Field(default=None, min_length=1, max_length=4096)
+    token_auth_method: Literal["client_secret_basic", "client_secret_post"] = "client_secret_basic"
+    pkce_s256_supported: bool = False
+    trust_email_claim: bool = False
+    is_enabled: bool = True
+
+
+def _provider_read(provider: Provider, *, enabled: bool, source: str) -> dict:
+    return {
+        **provider.model_dump(exclude={"client_secret"}),
+        "is_enabled": enabled, "source": source,
+    }
+
+
+@router.get("/admin/providers")
+async def admin_providers(response: Response, session: Session, actor: CurrentUser):
+    require_admin(actor)
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        environment = sso_gateway().providers()
+        items = [_provider_read(provider, enabled=True, source="environment") for provider in environment.values()]
+        items.extend(_provider_read(stored_provider(row), enabled=row.is_enabled, source="database")
+                     for row in await provider_rows(session))
+        return {"providers": items, "redirect_uri": settings.SSO_REDIRECT_URI}
+    except SsoProviderError as exc:
+        logger.error("SSO provider configuration is invalid")
+        raise HTTPException(status_code=503, detail="SSO configuration unavailable") from exc
+
+
+async def _save_provider(payload: ProviderWrite, session: Session, *, editing: bool) -> dict:
+    row = await session.scalar(select(IdentityProvider).where(IdentityProvider.id == payload.id).with_for_update())
+    if editing and row is None:
+        raise HTTPException(status_code=404, detail="Proveedor no encontrado o gestionado mediante el entorno.")
+    if not editing and row is not None:
+        raise HTTPException(status_code=409, detail="El identificador del proveedor ya existe.")
+    if row is not None and row.issuer != payload.issuer:
+        raise HTTPException(status_code=409, detail="El issuer no puede cambiar: crea otro proveedor para conservar las identidades vinculadas.")
+    try:
+        environment = sso_gateway().providers()
+        if payload.id in environment or any(item.issuer == payload.issuer for item in environment.values()):
+            raise HTTPException(status_code=409, detail="El proveedor ya está configurado mediante el entorno.")
+        secret = payload.client_secret
+        if secret is None:
+            if row is None:
+                raise HTTPException(status_code=422, detail="El secreto del cliente es obligatorio.")
+            secret = stored_provider(row).client_secret
+        provider = Provider.model_validate({
+            **payload.model_dump(exclude={"is_enabled", "client_secret"}), "client_secret": secret,
+        })
+        validate_provider(provider)
+    except SsoProviderError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if row is None:
+        row = IdentityProvider(id=payload.id)
+        session.add(row)
+    for key, value in provider.model_dump(exclude={"id", "client_secret"}).items():
+        setattr(row, key, value)
+    row.encrypted_secret = encrypt_secret(secret.get_secret_value())
+    row.is_enabled = payload.is_enabled
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="El identificador o issuer del proveedor ya existe.") from exc
+    return _provider_read(provider, enabled=row.is_enabled, source="database")
+
+
+@router.post("/admin/providers", status_code=201)
+async def create_provider(payload: ProviderWrite, response: Response, session: Session, actor: CurrentUser):
+    require_admin(actor)
+    response.headers["Cache-Control"] = "no-store"
+    return await _save_provider(payload, session, editing=False)
+
+
+@router.put("/admin/providers/{provider_id}")
+async def update_provider(provider_id: str, payload: ProviderWrite, response: Response, session: Session, actor: CurrentUser):
+    require_admin(actor)
+    response.headers["Cache-Control"] = "no-store"
+    if provider_id != payload.id:
+        raise HTTPException(status_code=422, detail="El identificador no puede cambiar.")
+    return await _save_provider(payload, session, editing=True)

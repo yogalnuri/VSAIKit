@@ -59,7 +59,8 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection: Connection) -> None:
     context.configure(
-        connection=connection, target_metadata=target_metadata, include_object=include_object
+        connection=connection, target_metadata=target_metadata, include_object=include_object,
+        version_table_schema=config.attributes.get("version_table_schema"),
     )
 
     with context.begin_transaction():

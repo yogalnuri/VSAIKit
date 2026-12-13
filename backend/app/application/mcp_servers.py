@@ -27,6 +27,7 @@ class MCPServer:
     discovered_tools_json: list[dict[str, Any]]
     created_at: datetime
     updated_at: datetime
+    is_draft: bool = False
 
 
 @dataclass(frozen=True)
@@ -152,8 +153,10 @@ class MCPServerService:
         return await self._repository.create(values)
 
     async def update(self, item_id: UUID, changes: dict[str, Any]) -> MCPServer:
-        server = await self.get(item_id)
+        server = await self.get(item_id, lock=True)
         changes = dict(changes)
+        expected_revision = changes.pop("expected_draft_revision", None)
+        changes.setdefault("is_draft", True)
         for field_name in ("env_vars_json", "headers_json"):
             if field_name not in changes:
                 continue
@@ -172,6 +175,8 @@ class MCPServerService:
         current = {key: getattr(server, key) for key in fields}
         validated = self._validator.validate({**current, **changes})
         await self.validate_registry(validated["registry_id"])
+        if expected_revision is not None:
+            validated["expected_draft_revision"] = expected_revision
         if any(key in changes and changes[key] != getattr(server, key) for key in (
             "transport_type", "command_or_url", "args_json", "env_vars_json", "headers_json",
         )):
@@ -183,7 +188,7 @@ class MCPServerService:
         await self._repository.delete(item_id)
 
     async def discover(self, item_id: UUID, discovery: MCPDiscovery) -> list[dict[str, Any]]:
-        server = await self.get(item_id)
+        server = await self.get(item_id, lock=True)
         original = configuration(server)
         tools = await discovery.list_tools(server)
         current = await self.get(item_id, lock=True)

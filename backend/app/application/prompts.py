@@ -141,6 +141,8 @@ class PromptService:
     async def update(self, item_id: UUID, changes: dict[str, Any]) -> Prompt:
         prompt = await self.get(item_id, lock=True)
         changes = dict(changes)
+        changes.setdefault("is_draft", True)
+        expected_revision = changes.pop("expected_draft_revision", None)
         expected = changes.pop("expected_version", None)
         source = changes.pop("source_version", prompt.version)
         changes.pop("version", None)
@@ -157,6 +159,8 @@ class PromptService:
             values, legacy=legacy, infer_variables=legacy and "variables" not in changes,
             documentation=changes.get("template_content"),
         )
+        if expected_revision is not None:
+            values["expected_draft_revision"] = expected_revision
         return await self._repository.update(item_id, values, source)
 
     async def clone(self, item_id: UUID) -> Prompt:

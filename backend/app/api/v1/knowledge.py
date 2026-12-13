@@ -17,6 +17,8 @@ from app.identity.api import current_user
 from app.identity.grants import authorize_resource
 from app.identity.workflow_access import identity_bearer, reject_identity_mode
 from app.services.rag_service import EmbeddingError, RAGService
+from app.infrastructure.knowledge_publications import KnowledgePublicationStore, scope_id
+from app.domain.publication import NoPublicationDraft, PublicationConflict
 
 
 async def reject_legacy_project_scope(project_id: UUID | None = None, agent_id: UUID | None = None) -> None:
@@ -296,6 +298,55 @@ async def identity_assign(
     except KnowledgeNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return IngestResult(source_name=payload.source_name, chunks_created=count)
+
+
+class KnowledgePublishRequest(BaseModel):
+    expected_draft_revision: int = Field(ge=1)
+
+
+@router.get("/publication")
+async def legacy_knowledge_publication(session: DB):
+    publications = KnowledgePublicationStore(session)
+    await publications.state(KnowledgeScope())
+    await session.commit()
+    return await publications.store.status("knowledge", scope_id(KnowledgeScope()))
+
+
+@router.post("/publication/publish")
+async def legacy_publish_knowledge(payload: KnowledgePublishRequest, session: DB):
+    try:
+        return await KnowledgePublicationStore(session).publish(KnowledgeScope(), payload.expected_draft_revision)
+    except (NoPublicationDraft, PublicationConflict) as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@identity_router.get("/publication")
+async def knowledge_publication(session: DB, access: KnowledgeAccess):
+    await access.require()
+    publications = KnowledgePublicationStore(session)
+    await publications.state(access.scope)
+    await session.commit()
+    return await publications.store.status("knowledge", scope_id(access.scope))
+
+
+@identity_router.get("/publication/versions")
+async def knowledge_publication_versions(session: DB, access: KnowledgeAccess):
+    await access.require()
+    publications = KnowledgePublicationStore(session)
+    await publications.state(access.scope)
+    await session.commit()
+    return await publications.store.versions("knowledge", scope_id(access.scope))
+
+
+@identity_router.post("/publication/publish")
+async def publish_knowledge(payload: KnowledgePublishRequest, session: DB, access: KnowledgeAccess):
+    await access.require()
+    try:
+        return await KnowledgePublicationStore(session).publish(access.scope, payload.expected_draft_revision)
+    except (NoPublicationDraft, PublicationConflict) as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @identity_router.delete("/{source_name:path}", status_code=status.HTTP_204_NO_CONTENT)

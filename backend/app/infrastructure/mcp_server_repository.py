@@ -15,6 +15,7 @@ from app.application.mcp_servers import (
 )
 from app.models import MCPRegistryCatalog, MCPRegistryServer, MCPServerConfig
 from app.schemas.configuration import MCPServerCreate
+from app.infrastructure.publications import PublicationStore
 
 
 def _snapshot(server: MCPServerConfig) -> MCPServer:
@@ -22,7 +23,7 @@ def _snapshot(server: MCPServerConfig) -> MCPServer:
         server.id, server.name, server.description, server.deployment_type, server.registry_id,
         server.transport_type, server.command_or_url, list(server.args_json), dict(server.env_vars_json),
         list(server.enabled_tools_json), dict(server.headers_json), server.is_active,
-        list(server.discovered_tools_json), server.created_at, server.updated_at,
+        list(server.discovered_tools_json), server.created_at, server.updated_at, server.is_draft,
     )
 
 
@@ -57,6 +58,8 @@ class SqlAlchemyMCPServerRepository:
             )).one_or_none()
         else:
             server = await self._session.get(MCPServerConfig, item_id)
+        if server is not None and lock:
+            server = await PublicationStore(self._session).working("mcp-servers", server)
         return None if server is None else _snapshot(server)
 
     async def registry_exists(self, registry_id: UUID) -> bool:
@@ -65,6 +68,9 @@ class SqlAlchemyMCPServerRepository:
     async def create(self, values: dict[str, Any]) -> MCPServer:
         server = MCPServerConfig(**values)
         self._session.add(server)
+        await self._session.flush()
+        await self._session.refresh(server)
+        await PublicationStore(self._session).baseline("mcp-servers", server)
         await self._commit()
         await self._session.refresh(server)
         return _snapshot(server)
@@ -73,18 +79,23 @@ class SqlAlchemyMCPServerRepository:
         server = await self._session.get(MCPServerConfig, item_id)
         if server is None:
             raise RuntimeError("MCP server disappeared during update")
-        for key, value in values.items():
-            setattr(server, key, value)
+        expected = values.pop("expected_draft_revision", None)
+        result = await PublicationStore(self._session).save(
+            "mcp-servers", server, values, draft=values.get("is_draft", True), expected=expected,
+        )
         await self._commit()
         await self._session.refresh(server)
+        if result["is_draft"]:
+            server = await PublicationStore(self._session).working("mcp-servers", server)
         return _snapshot(server)
 
     async def save_discovered(self, item_id: UUID, tools: list[dict[str, Any]]) -> None:
         server = await self._session.get(MCPServerConfig, item_id)
         if server is None:
             raise RuntimeError("MCP server disappeared during discovery")
-        server.enabled_tools_json = [tool["name"] for tool in tools]
-        server.discovered_tools_json = tools
+        await PublicationStore(self._session).save("mcp-servers", server, {
+            "enabled_tools_json": [tool["name"] for tool in tools], "discovered_tools_json": tools,
+        }, draft=True)
         await self._commit()
 
     async def delete(self, item_id: UUID) -> None:

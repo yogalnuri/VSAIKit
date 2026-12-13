@@ -3,6 +3,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from app.schemas.project_workflow import ProjectWorkflowRead
 
 
 class ProjectAgentAssignment(BaseModel):
@@ -28,6 +29,8 @@ ExecutionTarget = Literal["client", "backend"]
 
 class ProjectWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    is_draft: bool = False
+    expected_draft_revision: int | None = Field(default=None, ge=1)
 
     name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=10000)
@@ -106,8 +109,10 @@ class ProjectBundleAgent(BaseModel):
     requires_approval: bool
     routing_instructions: str
     agent_sections: dict[str, str]
+    template_content: str
     llm_model_id: UUID | None
     response_template: str = ""
+    response_template_name: str = ""
 
 
 class ProjectBundleModel(BaseModel):
@@ -117,6 +122,9 @@ class ProjectBundleModel(BaseModel):
     name: str
     provider: str
     model_identifier: str
+    temperature: float
+    max_tokens: int
+    is_available: bool
 
 
 class ProjectBundlePrompt(BaseModel):
@@ -151,12 +159,23 @@ class ProjectBundleMCP(BaseModel):
     enabled_tools: list[str]
 
 
+class ProjectBundleKnowledgeChunk(BaseModel):
+    id: UUID
+    agent_id: UUID | None
+    source_name: str
+    content: str
+    chunk_index: int | None
+
+
 class ProjectBundle(BaseModel):
     """Installable snapshot of a project. Secrets, API keys and connection commands/URLs are never included."""
 
+    bundle_version: Literal[2] = 2
     project: ProjectRead
     agents: list[ProjectBundleAgent]
     prompts: list[ProjectBundlePrompt]
     skills: list[ProjectBundleSkill]
     mcp_servers: list[ProjectBundleMCP]
     models: list[ProjectBundleModel]
+    workflows: list[ProjectWorkflowRead]
+    knowledge: list[ProjectBundleKnowledgeChunk]

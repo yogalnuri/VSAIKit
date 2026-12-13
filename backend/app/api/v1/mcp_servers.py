@@ -21,6 +21,7 @@ from app.domain.mcp_catalog import MCPRegistryError
 from app.infrastructure.mcp_catalog import HttpMCPRegistryReader
 from app.services.mcp_catalog import registry_status, synchronize_registry
 from app.services.mcp_manager import MCPManager
+from app.domain.publication import PublicationConflict, sanitize_snapshot
 
 router = APIRouter(
     prefix="/mcp-servers", tags=["mcp-servers"], dependencies=[Depends(get_current_user)]
@@ -37,7 +38,9 @@ def masked(server: MCPServer | MCPServerConfig) -> MCPServerRead:
     }
     data["env_vars_json"] = {key: MASK for key in server.env_vars_json}
     data["headers_json"] = {key: MASK for key in server.headers_json}
-    return MCPServerRead.model_validate(data)
+    data["env_vars_json"] = dict(server.env_vars_json)
+    data["headers_json"] = dict(server.headers_json)
+    return MCPServerRead.model_validate(sanitize_snapshot("mcp-servers", data))
 
 
 @router.get("", response_model=list[MCPServerRead])
@@ -90,7 +93,7 @@ async def create_server(payload: MCPServerCreate, session: DB):
         return masked(await mcp_server_service(session).create(payload.model_dump()))
     except MCPServerInvalid as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except MCPServerConflict as exc:
+    except (MCPServerConflict, PublicationConflict) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
@@ -128,7 +131,7 @@ async def update_server(item_id: UUID, payload: MCPServerUpdate, session: DB):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except MCPServerInvalid as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except MCPServerConflict as exc:
+    except (MCPServerConflict, PublicationConflict) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 

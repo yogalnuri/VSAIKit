@@ -20,6 +20,22 @@ function queryPath(query: Query): string {
   }
 }
 export const configurationHttp: ConfigurationPort = {
+  publication: (kind, id) => api(`/publications/${kind}/${id}`),
+  publishedVersions: (kind, id) => api(`/publications/${kind}/${id}/versions`),
+  async publish(kind, id, draftRevision) {
+    await api(`/publications/${kind}/${id}/publish`, { method: 'POST', body: { expected_draft_revision: draftRevision } });
+  },
+  knowledgePublication: (scope) => api(`/knowledge/publication?${knowledgeParams(scope)}`),
+  knowledgePublishedVersions: (scope) => api(`/knowledge/publication/versions?${knowledgeParams(scope)}`),
+  async publishKnowledge(scope, draftRevision) {
+    await api(`/knowledge/publication/publish?${knowledgeParams(scope)}`,
+      { method: 'POST', body: { expected_draft_revision: draftRevision } });
+  },
+  identityProviders: () => api('/auth/sso/admin/providers'),
+  async saveIdentityProvider(id, body) {
+    await api(id ? `/auth/sso/admin/providers/${encodeURIComponent(id)}` : '/auth/sso/admin/providers',
+      { method: id ? 'PUT' : 'POST', body });
+  },
   load: (query) => api(queryPath(query)),
   async groupDetails(id) {
     const [members, users, grants, agent, prompt, model, mcp, skill, project] = await Promise.all([

@@ -1,0 +1,83 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import type { KnowledgeScope } from '@/domain/configuration';
+import type { Publication, PublicationKind, PublishedVersion } from '@/domain/publications';
+import { message } from '@/application/configuration';
+import { Notice } from '@/components/configuration-common';
+import { useServices } from '@/components/services-context';
+import { Button } from '@/components/ui/button';
+
+export function PublicationControls({ kind, id, scope, refresh = 0, disabled = false, canPublish = true, onPublished }: {
+  kind: PublicationKind | 'knowledge'; id?: string; scope?: KnowledgeScope; refresh?: number;
+  disabled?: boolean; canPublish?: boolean; onPublished: () => Promise<void> | void;
+}) {
+  const { configuration } = useServices();
+  const [status, setStatus] = useState<Publication>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [versions, setVersions] = useState<PublishedVersion[]>();
+  const projectId = scope?.project_id;
+  const agentId = scope?.agent_id;
+  useEffect(() => {
+    let active = true;
+    const request = kind === 'knowledge'
+      ? configuration.knowledgePublication({ project_id: projectId, agent_id: agentId })
+      : id ? configuration.publication(kind, id) : Promise.reject(new Error('Falta el recurso de publicación.'));
+    request.then((value) => {
+      if (active) { setStatus(value); setError(''); setVersions(undefined); }
+    }).catch((reason: unknown) => { if (active) { setStatus(undefined); setError(message(reason)); } });
+    return () => { active = false; };
+  }, [configuration, kind, id, projectId, agentId, refresh]);
+
+  async function publish() {
+    if (!status || status.draft_revision === null) return;
+    if (!window.confirm(`¿Publicar v${status.draft_version}? Sustituirá a la versión activa para los nuevos usos.`)) return;
+    setBusy(true); setError('');
+    try {
+      if (kind === 'knowledge') await configuration.publishKnowledge(scope ?? {}, status.draft_revision);
+      else if (id) await configuration.publish(kind, id, status.draft_revision);
+      const next = kind === 'knowledge' ? await configuration.knowledgePublication(scope ?? {}) :
+        id ? await configuration.publication(kind, id) : undefined;
+      setStatus(next); setVersions(undefined);
+      await onPublished();
+    } catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function history() {
+    setBusy(true); setError('');
+    try {
+      if (kind === 'knowledge') setVersions(await configuration.knowledgePublishedVersions(scope ?? {}));
+      else if (id) setVersions(await configuration.publishedVersions(kind, id));
+      else throw new Error('Falta el recurso de publicación.');
+    }
+    catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="space-y-2">
+    <Notice error={error} />
+    {status && <>
+      <p className="text-sm text-slate-600" role="status">
+        {status.published_version === null ? 'Sin versión publicada' : `Versión activa: v${status.published_version}`}
+        {status.draft_version !== null && ` · Borrador: v${status.draft_version}`}
+      </p>
+      {status.draft_version !== null && <p className="text-xs text-slate-500">
+        Los cambios no se utilizan hasta publicarlos. Guardar más cambios mantiene la misma versión de borrador.
+      </p>}
+      <div className="flex gap-2">
+        {canPublish && status.draft_revision !== null && <Button type="button" disabled={disabled || busy} onClick={() => void publish()}>
+          Publicar v{status.draft_version}
+        </Button>}
+        <Button type="button" variant="outline" disabled={disabled || busy} onClick={() => void history()}>
+          Publicaciones
+        </Button>
+      </div>
+      {versions && <ul className="space-y-1 text-sm">{versions.map((version) => <li key={version.version}>
+        v{version.version} · {new Date(version.published_at).toLocaleString()}
+        {version.version === status.published_version ? ' · Activa' : ''}
+      </li>)}</ul>}
+    </>}
+  </div>;
+}

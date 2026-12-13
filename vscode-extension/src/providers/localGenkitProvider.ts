@@ -1,6 +1,6 @@
 import { genkit } from 'genkit';
 import { ollama } from 'genkitx-ollama';
-import type { ChatMessage } from '../domain/projects';
+import type { BundleModel, ChatMessage } from '../domain/projects';
 
 export class LocalGenkitProvider {
   constructor(
@@ -8,9 +8,14 @@ export class LocalGenkitProvider {
     private readonly serverAddress: string
   ) {}
 
-  async chat(system: string, messages: ChatMessage[]): Promise<string> {
-    const response = await this.client().generate({
-      model: `ollama/${this.model}`,
+  async chat(system: string, messages: ChatMessage[], assigned?: BundleModel): Promise<string> {
+    if (assigned && assigned.provider !== 'ollama') throw new Error('El proveedor no es Ollama.');
+    const model = assigned
+      ? assigned.model_identifier.replace(/^(ollama_chat|ollama)\//, '')
+      : this.model;
+    const response = await this.client(model).generate({
+      model: `ollama/${model}`,
+      ...(assigned ? { config: { temperature: assigned.temperature, maxOutputTokens: assigned.max_tokens } } : {}),
       system,
       messages: messages.map((message) => ({
         role: (message.role === 'assistant' ? 'model' : 'user') as 'model' | 'user',
@@ -20,8 +25,8 @@ export class LocalGenkitProvider {
     return response.text;
   }
 
-  private client() {
-    if (!this.model.trim()) throw new Error('Configura un modelo local de Ollama.');
+  private client(model: string) {
+    if (!model.trim()) throw new Error('Configura un modelo local de Ollama.');
     let url: URL;
     try {
       url = new URL(this.serverAddress);
@@ -40,7 +45,7 @@ export class LocalGenkitProvider {
       throw new Error('Ollama debe usar un origen HTTP local sin ruta ni credenciales.');
     }
     return genkit({
-      plugins: [ollama({ models: [{ name: this.model }], serverAddress: url.origin })],
+      plugins: [ollama({ models: [{ name: model }], serverAddress: url.origin })],
     });
   }
 }

@@ -97,6 +97,33 @@ Después podrás usar **Continuar con** ese proveedor en el login. En la misma
 sección puedes desvincularlo; esto cierra las sesiones locales y tendrás que
 iniciar sesión de nuevo. La configuración de proveedores está en el README.
 
+### Administrar proveedores de identidad
+
+Solo los administradores ven **Proveedores de identidad** en la navegación.
+Pulsa **Añadir IdP** para registrar Microsoft Entra ID, Keycloak, Okta u otro
+proveedor **OpenID Connect**; no se admiten proveedores solo OAuth, como GitHub.
+Indica un identificador único, nombre visible, issuer HTTPS sin `/` final,
+ID y secreto del cliente, y el método de autenticación del cliente.
+Registra en el IdP la URI de redirección que muestra la pantalla; procede de
+`SSO_REDIRECT_URI` y debe configurarse en el backend antes de guardar.
+Se requieren PKCE S256 y firmas RS256.
+
+Los proveedores nuevos se guardan en la base de datos de identidad y se usan
+sin reiniciar el backend, también desde el login de VS Code. Al editar, deja
+vacío el secreto para conservarlo. El identificador y el issuer no cambian,
+para proteger las identidades vinculadas. Puedes desactivar el proveedor:
+impide nuevos accesos, pero no revoca sesiones existentes ni borra vinculaciones.
+La opción de confiar en `email` sin `email_verified` solo debe activarse si el
+IdP garantiza el correo verificado, pues permite vincular cuentas existentes.
+
+Los proveedores de `SSO_PROVIDERS_JSON`, como Google, se conservan y aparecen
+como solo lectura; se modifican en el entorno. No se permiten identificadores
+ni issuers duplicados. Los secretos nuevos se cifran en la base de datos con
+una clave derivada de `JWT_SECRET_KEY` y no se devuelven a los clientes.
+Cambiar esa clave requiere volver a configurar los secretos de los IdP.
+Antes de desplegar, aplica `python -m alembic -c identity-alembic.ini upgrade head`
+desde el backend para crear la tabla de proveedores.
+
 ### 2.2. Configurar modelos
 
 En **Modelos IA** puedes consultar, añadir, editar y eliminar configuraciones.
@@ -113,16 +140,37 @@ Eliminar un modelo que aún está referenciado por un agente puede ser rechazado
 
 ### 2.3. Editar y versionar prompts
 
+#### Publicación de versiones
+
+Proyectos, agentes, prompts, skills y servidores MCP usan el mismo ciclo:
+
+1. **Crear y publicar v1** establece la primera versión activa. Si guardas
+   inicialmente como borrador, aún no existe una publicación utilizable.
+2. **Modificar** carga el borrador pendiente si existe; en otro caso, carga
+   una copia de la publicación activa.
+3. **Guardar borrador** prepara la siguiente versión (por ejemplo, v2 a partir
+   de v1). Guardar más cambios mantiene ese mismo número de borrador.
+   La publicación v1 continúa utilizándose en ejecuciones y descargas.
+4. **Publicar v2**, en la tarjeta del recurso, valida y activa el borrador.
+   v1 deja de ser la versión activa, pero se conserva en el historial.
+
+**Publicaciones** muestra los números y las fechas del historial. En agentes
+y prompts, **Versiones** también permite abrir una publicación anterior para
+preparar cambios, sin reactivarla automáticamente. Un conflicto concurrente
+se muestra como error; vuelve a abrir el recurso antes de continuar.
+Los IDs, permisos y referencias del recurso se mantienen al publicar.
+Los modelos de IA no se incluyen en este ciclo.
+Las asignaciones estándar de skills a un agente se aplican al publicar el
+borrador del agente, no en el momento de asignar o retirar la skill.
+
 En **Prompts**, selecciona una plantilla y una versión. Puedes editar el prompt
 de sistema, la plantilla de usuario, el esquema JSON opcional y el estado
-activo. Pulsa **Guardar plantilla** para conservar los cambios.
+activo. Pulsa **Guardar borrador** para conservar los cambios sin activarlos.
 
-Para crear una nueva versión a partir de la versión **guardada**, pulsa
-**Clonar nueva versión**, edítala y guárdala. Para que un agente utilice esa
-versión, selecciónala como **Prompt activo** en su tarjeta de **Agentes** y
-guarda el agente. También puedes crear una plantilla nueva o eliminar una
-versión; una versión utilizada por un agente puede estar protegida frente al
-borrado.
+Publica desde la tarjeta cuando el prompt esté listo. Los agentes que lo
+referencian usan la nueva publicación sin cambiar el ID del prompt. También
+puedes crear otra plantilla independiente; un prompt utilizado por un agente
+puede estar protegido frente al borrado.
 
 ### 2.4. Configurar servidores MCP
 
@@ -137,9 +185,9 @@ en texto plano y son compartidos por usuarios autenticados. No guardes ahí
 secretos de producción.
 
 **Descubrir herramientas** se conecta al servidor y, para `stdio`, ejecuta su
-comando en el backend. Además, **reemplaza** la lista de herramientas
-habilitadas con las descubiertas. Acepta solo servidores de confianza y revisa
-después la lista. Para que un agente pueda usarlas, asigna el servidor en
+comando en el backend. Las herramientas descubiertas se preparan en el borrador;
+revisa y publica la lista antes de utilizarla. Acepta solo servidores de confianza.
+Para que un agente pueda usarlas, asigna el servidor en
 **Agentes**.
 
 El servidor de ejemplo usa `/workspace` dentro del contenedor: no es tu
@@ -148,9 +196,15 @@ primera ejecución puede descargar el paquete npm correspondiente.
 
 ### 2.5. Configurar agentes
 
+El nombre debe ser único entre todos los tipos de agente, incluidos los que
+están en la papelera. Si aparece **Ya existe un agente con ese nombre**, usa
+otro nombre o modifica el agente existente; cambiar el tipo no permite
+duplicar su nombre.
+
 En **Agentes**, cada tarjeta permite seleccionar el modelo, un prompt activo,
 los servidores MCP permitidos y si **Requiere aprobación humana**. Guarda la
-tarjeta después de hacer cambios. La configuración es compartida y se consulta
+el borrador después de hacer cambios y publícalo desde la tarjeta cuando esté listo.
+La configuración publicada es compartida y se consulta
 cuando el flujo carga cada agente; no es una selección privada por ejecución.
 
 Por defecto, el arquitecto y el developer requieren aprobaciones separadas. Si
@@ -159,7 +213,7 @@ eliminas un agente, los flujos que necesiten su rol pueden fallar.
 #### Plantilla de respuesta Markdown
 
 En un agente de tipo **Subagente tipo 1** puedes subir una plantilla opcional
-`.md`, en UTF-8 y de hasta 100000 bytes, desde **Configuración de ejecución**.
+`.md`, en UTF-8 y de hasta 100000 bytes, desde **Formato de respuesta**.
 El nombre y el contenido se guardan en la versión del agente; puedes sustituir
 o quitar la plantilla y publicar una nueva versión.
 
@@ -167,7 +221,7 @@ En **Proyectos**, configura **Carpeta para respuestas Markdown** con una ruta
 relativa al proyecto, por ejemplo `docs/respuestas` (no se admite `.argos`).
 Descarga e instala de nuevo el proyecto en VS Code después de cambiar la
 plantilla o la configuración compartida. En el panel de proyectos de la
-extensión también puedes cambiar la carpeta localmente.
+extensión eliges esa carpeta antes de instalar el proyecto.
 
 En el chat local de la extensión, los subagentes tipo 1 con plantilla reciben
 su contenido como formato y cada respuesta se guarda en esa carpeta como
@@ -181,11 +235,26 @@ En **Proyectos**, asigna primero los agentes al proyecto y pulsa **Flujos**.
 Puedes crear pasos, elegir uno o varios agentes por paso y definir transiciones
 con condiciones en lenguaje natural. Elige también el agente principal y el
 paso inicial. Los cambios se guardan por proyecto; si otra persona modifica el
-flujo al mismo tiempo, vuelve a cargarlo antes de guardar.
+flujo al mismo tiempo, vuelve a cargarlo antes de guardar. Los cambios de flujos
+se incluyen en el borrador del proyecto junto con sus asignaciones. Publica el
+proyecto para sustituir las definiciones activas.
 
 Esta pantalla guarda únicamente la definición. **La ejecución de estos flujos
 en VS Code, la reanudación, las aprobaciones y los agentes en paralelo todavía
 no están implementados.**
+La extensión descarga las definiciones, pero después de instalar muestra solo
+el chat; los flujos se consultan y configuran en el panel web.
+
+La descarga guarda en `.argos/bundle.json` la configuración autorizada y los
+fragmentos de conocimiento del proyecto. El chat consulta esos fragmentos por
+coincidencia de palabras y respeta su ámbito de agente; no es búsqueda semántica.
+La copia puede contener información sensible: no la subas a control de versiones
+y elimínala cuando corresponda. Para actualizarla, elimina el proyecto local y
+vuelve a descargarlo; también se borrarán los prompts modificados localmente.
+Puedes eliminar el proyecto mediante **AI Delivery: Eliminar proyecto local**
+en la paleta de comandos; las respuestas Markdown se conservan.
+Los pesos de modelos, credenciales y conexiones MCP no se descargan. El chat local
+solo admite modelos Ollama instalados; la ejecución local de MCP sigue pendiente.
 
 ### 2.6. Documentación y búsqueda
 
@@ -197,11 +266,13 @@ En **Knowledge (RAG)**:
    Los documentos sin agente se comparten dentro del proyecto; la búsqueda de
    un agente recupera esos documentos y los suyos, no los de otros agentes.
 3. En **Subir documentación**, elige un archivo `.md` o `.txt` UTF-8 de hasta
-   2 MiB y pulsa **Ingerir documento**.
-4. En **Búsqueda semántica**, escribe una consulta y pulsa **Buscar**.
-5. Revisa los fragmentos y su similitud. **Eliminar documento** elimina todos
-   los fragmentos con ese nombre en el ámbito concreto del documento, sin
-   afectar al mismo nombre en otros proyectos o agentes.
+   2 MiB y pulsa **Ingerir documento** para añadirlo al borrador del corpus.
+4. Puedes añadir o retirar varios documentos antes de **Publicar vN**.
+   Se publica el conjunto del ámbito seleccionado, no cada documento por separado.
+5. En **Búsqueda semántica**, escribe una consulta y pulsa **Buscar**: se usa
+   la versión publicada, no los documentos pendientes.
+6. **Eliminar documento** prepara la retirada de sus fragmentos en ese ámbito;
+   sigue disponible en la publicación actual hasta publicar el borrador.
 
 Volver a subir un archivo añade fragmentos: no sustituye los anteriores. La
 primera ingestión o búsqueda descarga el modelo multilingüe de FastEmbed
@@ -212,7 +283,7 @@ Los documentos anteriores se conservan en el corpus global, accesible solo a
 administradores. Sus vectores incompatibles no se usan hasta pulsar
 **Reindexar en multilingüe**. Para asociarlos a un proyecto, selecciona el
 **Proyecto de destino para documentos globales** y pulsa **Mover al proyecto**;
-después cambia a ese proyecto y reindexa sus fragmentos pendientes.
+revisa y publica los ámbitos afectados para aplicar el traslado.
 
 La API de ejecución admite `project_id` para usar el RAG de ese proyecto. Su
 agente Knowledge debe estar asignado y autorizado. Omitirlo conserva el flujo
@@ -227,11 +298,11 @@ resultados y gestionar aprobaciones, usa la PWA móvil o la extensión de VS Cod
 
 ### 3.1. Instalar y abrir
 
-Si ya dispones del archivo `vscode-extension/ai-delivery-control-plane-0.1.0.vsix`,
+Si ya dispones del archivo `vscode-extension/argos.vsix`,
 puedes instalarlo desde la terminal:
 
 ```powershell
-code --install-extension .\vscode-extension\ai-delivery-control-plane-0.1.0.vsix
+code --install-extension .\vscode-extension\argos.vsix
 ```
 
 Si el VSIX no existe, genéralo desde la raíz:
@@ -240,7 +311,7 @@ Si el VSIX no existe, genéralo desde la raíz:
 cd vscode-extension
 npm ci
 npm run package
-code --install-extension .\ai-delivery-control-plane-0.1.0.vsix
+code --install-extension .\argos.vsix
 ```
 
 Reinicia o recarga VS Code si es necesario. Abre una carpeta local de confianza

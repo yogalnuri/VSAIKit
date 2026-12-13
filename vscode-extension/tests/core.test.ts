@@ -1,13 +1,15 @@
 import { strict as assert } from 'node:assert';
 import { createServer, Server } from 'node:http';
 import { AddressInfo } from 'node:net';
-import { mkdtemp, mkdir, readFile, rm, symlink } from 'node:fs/promises';
+import { link, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { runInNewContext } from 'node:vm';
 import { after, before, test } from 'node:test';
 import * as path from 'node:path';
 import {
   activateAccount,
   backendOrigin,
+  BackendProvider,
   changePassword,
   identify,
   initialAdministrator,
@@ -24,7 +26,9 @@ import {
   parseProjectBundle,
   safeRelativePath,
 } from '../src/domain/projects';
+import { parseProjectWorkflows, type ProjectWorkflow } from '../src/domain/workflows';
 import { WorkspaceProjectStore } from '../src/infrastructure/workspaceProjectStore';
+import { LocalGenkitProvider } from '../src/providers/localGenkitProvider';
 
 let server: Server;
 let origin: string;
@@ -64,6 +68,12 @@ before(async () => {
       ) {
         response.writeHead((captured as { token?: string }).token === 'invalid' ? 200 : 204);
         response.end();
+      } else if (request.url === '/api/chat') {
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ message: { role: 'assistant', content: 'respuesta local' } }));
+      } else if (request.url === '/api/v1/projects/p1/workflows') {
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify([workflow]));
       } else {
         response.writeHead(404);
         response.end();
@@ -162,14 +172,215 @@ test('SSO login sends an S256 PKCE challenge and exchanges the loopback code wit
 });
 
 const bundle: ProjectBundle = {
+  bundle_version: 2,
   project: { id: 'p1', name: 'Demo', description: '' },
   agents: [
-    { id: 'a1', name: 'Agent', role: 'dev', description: '', prompt_id: 'pr1', skill_ids: ['s1'] },
+    { id: 'a1', name: 'Agent', role: 'dev', description: '', prompt_id: 'pr1', skill_ids: ['s1'], llm_model_id: 'm1' },
   ],
   prompts: [{ id: 'pr1', name: 'Prompt', system_prompt: 'base' }],
   skills: [{ id: 's1', name: 'skill-one', entrypoint: 'main.md', files: { 'main.md': '# x' } }],
   mcp_servers: [],
+  models: [{ id: 'm1', name: 'Modelo', provider: 'ollama', model_identifier: 'ollama/demo',
+    temperature: 0.2, max_tokens: 512, is_available: true }],
+  workflows: [],
+  knowledge: [],
 };
+
+const workflow: ProjectWorkflow = {
+  id: 'w1', project_id: 'p1', name: 'Desarrollo', version: 1,
+  router_agent_id: 'a1', initial_step_id: 's1',
+  steps: [
+    { id: 's1', name: 'Dudas', instructions: 'Analiza', agent_ids: ['a1', 'a2'],
+      transitions: [{ target_step_id: 's2', condition: 'Aprobado' }] },
+    { id: 's2', name: 'Desarrollo', instructions: '', agent_ids: ['a1'], transitions: [] },
+  ],
+};
+
+function completeBundle() {
+  return {
+    bundle_version: 2,
+    project: {
+      ...bundle.project, response_output_dir: 'docs', execution_target: 'client', owner_id: 'owner',
+      created_at: '2026-01-01', updated_at: '2026-01-01',
+      agents: [{ agent_id: 'a1', prompt_id: 'pr1', skill_ids: [], allowed_mcp_ids: [], mcp_tools_json: {} }],
+      prompt_ids: ['pr1'], skill_ids: ['s1'], model_ids: ['m1'], allowed_mcp_ids: ['c1'],
+      mcp_tools_json: { c1: ['read'] },
+    },
+    agents: [{
+      ...bundle.agents[0], version: 3, llm_model_id: 'm1', agent_sections: { objective: 'Analizar' },
+      template_content: 'Instrucciones del agente',
+      routing_instructions: 'Dirigir', tools: ['read'], requires_approval: true,
+      mcp_tools_json: { c1: ['read'] }, response_template: '# Resumen', response_template_name: 'formato.md',
+    }],
+    prompts: [{
+      ...bundle.prompts[0], slug: 'prompt', description: null, version: 2,
+      user_prompt_template: 'Analiza {ticket}', output_schema_json: { type: 'object' }, tools: ['read'],
+    }],
+    skills: [{
+      ...bundle.skills[0], title: 'Skill', description: null, format: 'agent_skill', tools: ['read'],
+      mcp_tools_json: { c1: ['read'] },
+    }],
+    mcp_servers: [{ id: 'c1', name: 'Local', description: '', transport_type: 'stdio', enabled_tools: ['read'] }],
+    models: [{ id: 'm1', name: 'Model', provider: 'ollama', model_identifier: 'demo',
+      temperature: 0.2, max_tokens: 512, is_available: true }],
+    workflows: [{ ...workflow, steps: workflow.steps.map((step) => ({ ...step, agent_ids: ['a1'] })) }],
+    knowledge: [{ id: 'k1', agent_id: null, source_name: 'manual.md', content: 'Arquitectura de pagos', chunk_index: 0 }],
+  };
+}
+
+test('complete project snapshots retain runtime configuration and scoped knowledge', async () => {
+  const raw = completeBundle();
+  const parsed = parseProjectBundle(raw);
+  const store = memoryStore();
+  let system = '';
+  let selectedModel = '';
+  const service = new ProjectsService(projectBackend(parsed), store, {
+    chat: async (value, _messages, model) => {
+      system = value;
+      selectedModel = model?.id ?? '';
+      return 'respuesta';
+    },
+  });
+  await service.download('p1');
+  await service.install('docs');
+  const downloaded = store.current?.bundle;
+  assert.equal(downloaded?.agents[0].agent_sections?.objective, 'Analizar');
+  assert.equal(downloaded?.agents[0].requires_approval, true);
+  assert.equal(downloaded?.prompts[0].user_prompt_template, 'Analiza {ticket}');
+  assert.deepEqual(downloaded?.models, raw.models);
+  assert.deepEqual(downloaded?.knowledge, raw.knowledge);
+  assert.deepEqual(await service.listWorkflows(), raw.workflows);
+  await service.selectAgents(['a1']);
+  await service.chatWithAgent('a1', [{ role: 'user', content: 'arquitectura' }]);
+  assert.equal(selectedModel, 'm1');
+  assert.match(system, /Instrucciones del agente/);
+  assert.match(system, /# x/);
+  assert.match(system, /Arquitectura de pagos/);
+  assert.throws(() => parseProjectBundle({ ...raw, models: [] }));
+  assert.throws(() => parseProjectBundle({ ...raw, knowledge: [{ ...raw.knowledge[0], agent_id: 'other' }] }));
+  assert.throws(() => parseProjectBundle({ ...raw, knowledge: [{ ...raw.knowledge[0], agent_id: undefined }] }));
+});
+
+test('chat searches downloaded knowledge locally and preserves agent scope', async () => {
+  const project = {
+    ...bundle,
+    knowledge: [
+      { id: '1', agent_id: null, source_name: 'compartido.md', content: 'Sistema de pagos', chunk_index: 0 },
+      { id: '2', agent_id: 'a1', source_name: 'propio.md', content: 'Pagos y arquitectura', chunk_index: 0 },
+      { id: '3', agent_id: 'otro', source_name: 'privado.md', content: 'Pagos secretos', chunk_index: 0 },
+    ],
+  };
+  let system = '';
+  const service = new ProjectsService(projectBackend(project), memoryStore(), {
+    chat: async (value) => { system = value; return 'ok'; },
+  });
+  await service.download('p1');
+  await service.install('docs');
+  await service.selectAgents(['a1']);
+  await service.chatWithAgent('a1', [{ role: 'user', content: 'Revisa pagos' }]);
+  assert.match(system, /Sistema de pagos/);
+  assert.match(system, /Pagos y arquitectura/);
+  assert.doesNotMatch(system, /Pagos secretos/);
+});
+
+test('Genkit uses the assigned Ollama model and generation settings', async () => {
+  const provider = new LocalGenkitProvider('fallback', origin);
+  assert.equal(await provider.chat('sistema', [{ role: 'user', content: 'hola' }], {
+    id: 'm1', name: 'Modelo', provider: 'ollama', model_identifier: 'ollama_chat/demo:1',
+    temperature: 0.3, max_tokens: 321, is_available: true,
+  }), 'respuesta local');
+  const request = captured as { model: string; options: { temperature: number; num_predict: number } };
+  assert.equal(request.model, 'demo:1');
+  assert.equal(request.options.temperature, 0.3);
+  assert.equal(request.options.num_predict, 321);
+});
+
+test('chat refuses unsupported providers instead of silently using the default model', async () => {
+  const project = { ...bundle, models: [{ ...bundle.models![0], provider: 'openrouter' }] };
+  let called = false;
+  const service = new ProjectsService(projectBackend(project), memoryStore(), {
+    chat: async () => { called = true; return 'ok'; },
+  });
+  await service.download('p1');
+  await service.install('docs');
+  await service.selectAgents(['a1']);
+  await assert.rejects(service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), /openrouter/);
+  assert.equal(called, false);
+});
+
+function projectBackend(project: ProjectBundle = bundle) {
+  return {
+    listAccessible: async () => [],
+    projectBundle: async () => project,
+    projectWorkflows: async (_projectId: string): Promise<ProjectWorkflow[]> => [],
+  };
+}
+
+test('workflow definitions are fetched with the project session', async () => {
+  const provider = new BackendProvider(origin, 'synthetic-token');
+  assert.deepEqual(await provider.projectWorkflows('p1'), [workflow]);
+  assert.equal(authorization, 'Bearer synthetic-token');
+});
+
+test('workflow parser rejects malformed steps and unknown transitions', () => {
+  assert.deepEqual(parseProjectWorkflows([workflow]), [workflow]);
+  const first = workflow.steps[0];
+  assert.throws(() => parseProjectWorkflows([{ ...workflow, initial_step_id: 'missing' }]));
+  assert.throws(() => parseProjectWorkflows([{ ...workflow, steps: [
+    { ...first, transitions: [{ target_step_id: 'missing', condition: 'x' }] },
+  ] }]));
+  assert.throws(() => parseProjectWorkflows([{ ...workflow, steps: [
+    { ...first, agent_ids: [] },
+  ] }]));
+});
+
+test('project panel asks for the response directory then shows only chat', async () => {
+  class Element {
+    children: Element[] = [];
+    textContent = '';
+    value = '';
+    hidden = false;
+    disabled = false;
+    className = '';
+    dataset: Record<string, string> = {};
+    onclick: () => void = () => {};
+    onchange: () => void = () => {};
+    append(...children: Element[]) { this.children.push(...children); }
+    replaceChildren(...children: Element[]) { this.children = children; }
+  }
+  const elements = new Map<string, Element>();
+  const byId = (id: string) => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id)!;
+  };
+  let onMessage!: (event: { data: unknown }) => void;
+  const sent: { command: string; directory?: string }[] = [];
+  const source = await readFile(path.join(process.cwd(), 'media', 'projects.js'), 'utf8');
+  runInNewContext(source, {
+    acquireVsCodeApi: () => ({ postMessage: (message: { command: string; directory?: string }) => sent.push(message) }),
+    document: { getElementById: byId, createElement: () => new Element(), activeElement: null },
+    window: { addEventListener: (_name: string, handler: typeof onMessage) => { onMessage = handler; } },
+  });
+  onMessage({ data: { type: 'state', state: {
+    status: 'downloaded', projects: [], project: { ...bundle.project, response_output_dir: 'docs' }, chats: {},
+  } } });
+  assert.equal(byId('current').hidden, false);
+  assert.equal(byId('chat-box').hidden, true);
+  assert.equal(byId('response-directory').value, 'docs');
+  byId('response-directory').value = 'docs/respuestas';
+  byId('install').onclick();
+  assert.deepEqual(JSON.parse(JSON.stringify(sent[1])), { command: 'install', directory: 'docs/respuestas' });
+  onMessage({ data: { type: 'state', state: {
+    status: 'installed', projects: [], project: bundle.project,
+    agents: [{ id: 'a1', name: 'Analista', selected: false, promptId: 'pr1' }], chats: {},
+  } } });
+  assert.equal(byId('choose').hidden, true);
+  assert.equal(byId('current').hidden, true);
+  assert.equal(byId('chat-box').hidden, false);
+  assert.equal(byId('chat-agent').children[0].textContent, 'Analista');
+  assert.equal(byId('chat-input').disabled, false);
+  assert.equal(sent[0].command, 'load');
+});
 
 test('safeRelativePath rejects traversal, absolute and backslash paths', () => {
   assert.equal(safeRelativePath('docs/a.md'), 'docs/a.md');
@@ -232,11 +443,14 @@ function memoryStore() {
   };
 }
 
-test('ProjectsService requires download before install and selection before chat', async () => {
+test('ProjectsService installs all agents and enables chat without selection', async () => {
   const store = memoryStore();
   const replies: string[] = [];
   const service = new ProjectsService(
-    { listAccessible: async () => [], projectBundle: async () => bundle },
+    projectBackend({
+      ...bundle,
+      agents: [...bundle.agents, { ...bundle.agents[0], id: 'a2', name: 'Otro' }],
+    }),
     store,
     {
       chat: async (system) => {
@@ -245,19 +459,28 @@ test('ProjectsService requires download before install and selection before chat
       },
     }
   );
-  await assert.rejects(service.install(), /Primero descarga/);
+  await assert.rejects(service.install('docs'), /Primero descarga/);
   await service.download('p1');
   await assert.rejects(service.download('p1'), /Ya estás/);
-  await service.install();
-  await assert.rejects(
-    service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]),
-    /Selecciona el agente/
-  );
+  await assert.rejects(service.install(''), /Indica la carpeta/);
+  await assert.rejects(service.install('../fuera'), /Ruta no permitida/);
+  assert.equal((await service.status()).kind, 'downloaded');
+  await service.install('docs\\salidas');
+  assert.deepEqual(store.current?.manifest?.selected_agent_ids, ['a1', 'a2']);
+  assert.equal(store.current?.manifest?.response_output_dir, 'docs/salidas');
+  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), 'ok');
+  await service.selectAgents([]);
+  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), 'ok');
+  assert.equal(await service.chatWithAgent('a2', [{ role: 'user', content: 'hola' }]), 'ok');
   await assert.rejects(service.selectAgents(['missing']), /no pertenece/);
   await service.selectAgents(['a1']);
   await service.savePrompt('pr1', 'mi prompt');
   assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), 'ok');
-  assert.deepEqual(replies, ['mi prompt']);
+  assert.deepEqual(replies, [
+    'base\n\n## Skill: skill-one\n# x', 'base\n\n## Skill: skill-one\n# x',
+    'base\n\n## Skill: skill-one\n# x',
+    'mi prompt\n\n## Skill: skill-one\n# x',
+  ]);
   await service.leave();
   assert.equal(store.current, undefined);
 });
@@ -275,15 +498,12 @@ test('templated subagents require a directory and pass the template to the local
   };
   const systems: string[] = [];
   const service = new ProjectsService(
-    { listAccessible: async () => [], projectBundle: async () => project },
+    projectBackend(project),
     store,
     { chat: async (system) => { systems.push(system); return '# Hecho'; } }
   );
   await service.download('p1');
-  await service.install();
-  await service.selectAgents(['a1']);
-  await assert.rejects(service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), /carpeta/);
-  assert.equal(systems.length, 0);
+  await service.install('docs');
   await assert.rejects(service.saveResponseDirectory('../fuera'), /Ruta no permitida/);
   await assert.rejects(service.saveResponseDirectory('.argos/salidas'), /no puede estar dentro/);
   await service.saveResponseDirectory('docs\\salidas');
@@ -301,14 +521,46 @@ test('a templated subagent can chat without an associated prompt', async () => {
     agents: [{ ...bundle.agents[0], role: 'subagente_tipo_1', prompt_id: null, response_template: '# Resumen' }],
   };
   const service = new ProjectsService(
-    { listAccessible: async () => [], projectBundle: async () => project },
+    projectBackend(project),
     memoryStore(),
     { chat: async (system) => { assert.match(system, /# Resumen/); return '# Hecho'; } }
   );
   await service.download('p1');
-  await service.install();
+  await service.install('docs');
   await service.selectAgents(['a1']);
   assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), '# Hecho');
+});
+
+test('project download does not write through an .argos directory link', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'argos-project-'));
+  const outside = await mkdtemp(path.join(tmpdir(), 'argos-outside-'));
+  try {
+    await symlink(outside, path.join(root, '.argos'), 'junction');
+    const store = new WorkspaceProjectStore(() => root);
+    await assert.rejects(store.write({ 'bundle.json': 'sensible' }), /enlaces simbólicos/);
+    await assert.rejects(readFile(path.join(outside, 'bundle.json')), { code: 'ENOENT' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test('updating the local bundle replaces a hard link without modifying its other target', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'argos-project-'));
+  try {
+    await mkdir(path.join(root, '.argos'));
+    const original = path.join(root, 'original.json');
+    await writeFile(original, 'original');
+    await link(original, path.join(root, '.argos', 'bundle.json'));
+    const store = new WorkspaceProjectStore(() => root);
+    await store.write({ 'bundle.json': 'actualizado' });
+    assert.equal(await readFile(original, 'utf8'), 'original');
+    assert.equal(await readFile(path.join(root, '.argos', 'bundle.json'), 'utf8'), 'actualizado');
+    await store.write({ 'bundle.json': 'nueva version' });
+    assert.equal(await readFile(path.join(root, '.argos', 'bundle.json'), 'utf8'), 'nueva version');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('response files are numbered without overwriting even when created concurrently', async () => {
@@ -347,7 +599,42 @@ test('response output does not follow directory links outside the project', asyn
 test('project bundle accepts server MCP metadata without commands or credentials', () => {
   const parsed = parseProjectBundle({
     ...bundle,
+    bundle_version: 1,
     mcp_servers: [{ id: 'm1', name: 'MCP', transport_type: 'stdio', enabled_tools: [] }],
   });
   assert.equal(parsed.mcp_servers[0].name, 'MCP');
+});
+
+test('workflow lookup requires an installed project and rejects results for a different project', async () => {
+    const backend = projectBackend();
+    backend.projectWorkflows = async () => [workflow];
+    const store = memoryStore();
+    const service = new ProjectsService(backend, store, { chat: async () => '' });
+    await assert.rejects(service.listWorkflows(), /Instala el proyecto/);
+    await store.write({
+      'bundle.json': JSON.stringify({ ...bundle, bundle_version: 1 }),
+      'manifest.json': JSON.stringify({ project_id: 'p1', selected_agent_ids: [], prompt_overrides: {} }),
+    });
+    assert.deepEqual(await service.listWorkflows(), [workflow]);
+    backend.projectWorkflows = async () => [{ ...workflow, project_id: 'other' }];
+    await assert.rejects(service.listWorkflows(), /otro proyecto/);
+});
+
+test('workflow lookup discards results if the local project changes during the request', async () => {
+    const backend = projectBackend();
+    let release!: (items: ProjectWorkflow[]) => void;
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    backend.projectWorkflows = () => new Promise((resolve) => { release = resolve; entered(); });
+    const store = memoryStore();
+    const service = new ProjectsService(backend, store, { chat: async () => '' });
+    await store.write({
+      'bundle.json': JSON.stringify({ ...bundle, bundle_version: 1 }),
+      'manifest.json': JSON.stringify({ project_id: 'p1', selected_agent_ids: [], prompt_overrides: {} }),
+    });
+    const pending = service.listWorkflows();
+    await started;
+    await service.leave();
+    release([workflow]);
+    await assert.rejects(pending, /Instala el proyecto/);
 });

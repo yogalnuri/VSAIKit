@@ -6,6 +6,7 @@ from app.models.mcp_server import MCPRegistryCatalog, MCPRegistryServer, MCPServ
 from app.models.prompt import PromptTemplate, PromptVersion
 from app.models.skill import AgentSkill, SkillPackage
 from app.models.user import User
+from app.models.publication import PublicationState, PublishedSnapshot
 from app.models.project import Project, ProjectAgent, ProjectAgentMCP, ProjectAgentSkill, ProjectMCP, ProjectModel, ProjectPrompt, ProjectSkill, ProjectWorkflow
 
 __all__ = [

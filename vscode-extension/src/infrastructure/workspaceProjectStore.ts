@@ -1,4 +1,5 @@
-import { lstat, mkdir, open, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { lstat, mkdir, open, readFile, realpath, rename, rm } from 'node:fs/promises';
 import * as path from 'node:path';
 import { parseInstallManifest, parseProjectBundle, responseDirectory, safeRelativePath } from '../domain/projects';
 import type { ProjectStore, StoredProject } from '../application/projects';
@@ -23,11 +24,38 @@ export class WorkspaceProjectStore implements ProjectStore {
   }
 
   async write(files: Record<string, string>): Promise<void> {
-    const dir = this.dir();
+    const root = this.workspaceRoot();
+    if (!root) throw new Error('Abre una carpeta de proyecto en VS Code.');
+    const resolvedRoot = await realpath(root);
     for (const [relative, content] of Object.entries(files)) {
-      const target = path.join(dir, safeRelativePath(relative));
-      await mkdir(path.dirname(target), { recursive: true });
-      await writeFile(target, content, 'utf8');
+      const segments = safeRelativePath(relative).split('/');
+      const filename = segments.pop()!;
+      let dir = resolvedRoot;
+      for (const segment of [STORE_DIR, ...segments]) {
+        dir = path.join(dir, segment);
+        try {
+          await mkdir(dir);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        }
+        const info = await lstat(dir);
+        if (info.isSymbolicLink() || !info.isDirectory()) {
+          throw new Error('La carpeta .argos no puede atravesar enlaces simbólicos.');
+        }
+      }
+      const target = path.join(dir, filename);
+      const temporary = path.join(dir, `.argos-${randomUUID()}.tmp`);
+      const file = await open(temporary, 'wx', 0o600);
+      try {
+        try {
+          await file.writeFile(content, 'utf8');
+        } finally {
+          await file.close();
+        }
+        await rename(temporary, target);
+      } finally {
+        await rm(temporary, { force: true });
+      }
     }
   }
 

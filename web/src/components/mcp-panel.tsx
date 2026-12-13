@@ -16,6 +16,7 @@ import type { MCPServer } from '@/domain/configuration';
 import type { MCPRegistryServer, MCPTransport } from '@/domain/configuration';
 import { MCPCatalogPanel, type MCPCatalogGroup } from '@/components/mcp-catalog-panel';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { PublicationControls } from '@/components/publication-controls';
 
 type EnvRow = { key: string; value: string };
 type Tool = { name: string; description: string | null };
@@ -70,19 +71,28 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
   const filteredServers = servers?.filter((server) => server.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const [registry, setRegistry] = useState<MCPRegistryServer>();
   const [connectionIndex, setConnectionIndex] = useState(0);
+  const [draftRevision, setDraftRevision] = useState<number>();
+  const [publicationRefresh, setPublicationRefresh] = useState(0);
 
-  function edit(server?: MCPServer) {
-    setEditing(server ?? null);
-    setRegistry(undefined);
-    setForm(server ? {
-      name: server.name, transport_type: server.transport_type, command_or_url: server.command_or_url,
-      description: server.description ?? '', registry_id: server.registry_id ?? null,
-      deployment_type: server.deployment_type ?? (server.transport_type === 'stdio' ? 'local' : 'remote'),
-      args: JSON.stringify(server.args_json, null, 2), tools: JSON.stringify(server.enabled_tools_json, null, 2),
-      env: Object.entries(server.env_vars_json).map(([key, value]) => ({ key, value })), is_active: server.is_active,
-      headers: Object.entries(server.headers_json ?? {}).map(([key, value]) => ({ key, value })),
-    } : empty);
-    setError(''); setOpen(true);
+  async function edit(server?: MCPServer) {
+    setBusy(true); setError(''); setDraftRevision(undefined);
+    try {
+      const publication = server ? await configuration.publication('mcp-servers', server.id) : undefined;
+      server = publication?.snapshot ?? server;
+      setDraftRevision(publication?.draft_revision ?? undefined);
+      setEditing(server ?? null);
+      setRegistry(undefined);
+      setForm(server ? {
+        name: server.name, transport_type: server.transport_type, command_or_url: server.command_or_url,
+        description: server.description ?? '', registry_id: server.registry_id ?? null,
+        deployment_type: server.deployment_type ?? (server.transport_type === 'stdio' ? 'local' : 'remote'),
+        args: JSON.stringify(server.args_json, null, 2), tools: JSON.stringify(server.enabled_tools_json, null, 2),
+        env: Object.entries(server.env_vars_json).map(([key, value]) => ({ key, value })), is_active: server.is_active,
+        headers: Object.entries(server.headers_json ?? {}).map(([key, value]) => ({ key, value })),
+      } : empty);
+      setOpen(true);
+    } catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
   }
 
   function registryConnection(entry: MCPRegistryServer, kind: 'local' | 'remote', index: number) {
@@ -100,6 +110,7 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
     try {
       const connection = registryConnection(entry, kind, 0);
       setRegistry(entry); setConnectionIndex(0); setEditing(null);
+      setDraftRevision(undefined);
       setForm({ ...empty, ...connection, deployment_type: kind, registry_id: entry.id,
         name: `${entry.title} (${kind})`, description: entry.description });
       setError(''); setOpen(true);
@@ -117,6 +128,7 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
         description: form.description, deployment_type: form.deployment_type, registry_id: form.registry_id,
         args_json: stringArray(form.args, 'Argumentos'), enabled_tools_json: stringArray(form.tools, 'Herramientas'),
         env_vars_json: env, headers_json: headers, is_active: form.is_active,
+        is_draft: Boolean(editing), expected_draft_revision: draftRevision,
       };
       await configuration.saveMCP(editing?.id, body);
       if (editing) setDiscovered((previous) => {
@@ -124,7 +136,8 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
         delete next[editing.id];
         return next;
       });
-      setOpen(false); setGroup('configured'); setSuccess('Servidor MCP guardado.'); await reload();
+      setOpen(false); setGroup('configured'); setSuccess(editing ? 'Borrador MCP guardado. La configuración publicada sigue activa.' : 'Servidor MCP v1 publicado.');
+      await reload(); setPublicationRefresh((value) => value + 1);
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }
   }
@@ -137,6 +150,7 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
       setDiscovered((previous) => ({ ...previous, [server.id]: tools }));
       setSuccess(`Descubiertas ${tools.length} herramientas en ${server.name}. Revisa la lista habilitada.`);
       await reload();
+      setPublicationRefresh((value) => value + 1);
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }
   }
@@ -155,7 +169,7 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-4">
         <p className="text-sm text-slate-500">Los comandos stdio se ejecutan en el backend. Configura solo servidores de confianza.</p>
-        {role === 'administrator' && <Button onClick={() => edit()} disabled={busy}>Configuración manual</Button>}
+        {role === 'administrator' && <Button onClick={() => void edit()} disabled={busy}>Configuración manual</Button>}
       </div>
       <Notice error={loadError || (!open ? error : '')}>{success}</Notice>
       <MCPCatalogPanel role={role} disabled={busy || open} selected={group} onSelect={setGroup} onConfigure={configure}
@@ -181,11 +195,15 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
             </TableCell><TableCell>
             <div className="flex flex-wrap gap-2">
               {role !== 'developer' && <>
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => edit(server)}>Editar</Button>
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => void edit(server)}>Editar</Button>
                 <Button size="sm" variant="outline" disabled={busy || !server.is_active} onClick={() => void discover(server)}>Descubrir herramientas</Button>
               </>}
               {role === 'administrator' && <Button size="sm" variant="destructive" disabled={busy} onClick={() => void remove(server)}>Eliminar</Button>}
             </div>
+            <PublicationControls kind="mcp-servers" id={server.id} refresh={publicationRefresh} disabled={busy}
+              canPublish={role !== 'developer'} onPublished={async () => {
+                await reload(); setPublicationRefresh((value) => value + 1);
+              }} />
             </TableCell></TableRow>
         ))}</TableBody></Table></CardContent></Card>
       )}
@@ -193,6 +211,7 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader><DialogTitle>{editing ? 'Editar servidor MCP' : 'Añadir servidor MCP'}</DialogTitle><DialogDescription>Los valores existentes se muestran enmascarados. Al eliminar una variable se borra al guardar.</DialogDescription></DialogHeader>
+          {editing && <p className="text-sm">Guardar prepara un borrador. El servidor publicado se mantiene hasta que publiques desde su tarjeta.</p>}
           <form onSubmit={save} className="space-y-4">
             <Field label="Nombre"><Input required maxLength={1024} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label="Descripción"><Textarea maxLength={4000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
@@ -238,7 +257,7 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
             </fieldset>}
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} /> Servidor activo</label>
             <Notice error={error} />
-            <Button type="submit" disabled={busy}>{busy ? 'Guardando...' : 'Guardar servidor'}</Button>
+            <Button type="submit" disabled={busy}>{busy ? 'Guardando...' : editing ? 'Guardar borrador' : 'Crear y publicar v1'}</Button>
           </form>
         </DialogContent>
       </Dialog>

@@ -34,7 +34,7 @@ export function ResourceVersionHistory({ agent, kind, onClose, onSelect }: {
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent className="max-h-[85vh] overflow-y-auto">
       <DialogHeader><DialogTitle>Versiones de {agent.name}</DialogTitle>
-        <DialogDescription>Abrir una versión no cambia la configuración actual. Puedes modificarla y guardarla como una nueva versión.</DialogDescription></DialogHeader>
+        <DialogDescription>Abrir una versión no cambia la publicación activa. Puedes modificarla y guardar un borrador; solo publicar lo activa.</DialogDescription></DialogHeader>
       <Notice error={error} />
       {versions === null && !error && <p>Cargando versiones...</p>}
       {versions?.map((item) => <div key={item.version} className="flex items-center justify-between gap-3 rounded-lg border p-3">

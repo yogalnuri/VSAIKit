@@ -6,6 +6,7 @@ import {
   type ProjectBundle,
   type ProjectSummary,
 } from '../domain/projects';
+import { parseProjectWorkflows, type ProjectWorkflow } from '../domain/workflows';
 export type { LoginResult } from '../domain/types';
 
 export class BackendUnavailableError extends Error {}
@@ -67,6 +68,12 @@ export class BackendProvider {
 
   async projectBundle(projectId: string): Promise<ProjectBundle> {
     return parseProjectBundle(await this.json(`/projects/${encodeURIComponent(projectId)}/bundle`));
+  }
+
+  async projectWorkflows(projectId: string): Promise<ProjectWorkflow[]> {
+    return parseProjectWorkflows(
+      await this.json(`/projects/${encodeURIComponent(projectId)}/workflows`)
+    );
   }
 
   private async json(path: string): Promise<unknown> {

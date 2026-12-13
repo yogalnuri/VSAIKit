@@ -18,32 +18,19 @@
   ],
   "icon": "media/marketplace.png",
   "main": "./dist/extension.js",
-  "activationEvents": [
-    "onView:argosAgents.sidebar"
-  ],
   "contributes": {
-    "viewsContainers": {
-      "activitybar": [
-        {
-          "id": "argosAgents",
-          "title": "AI Delivery",
-          "icon": "media/activitybar.png"
-        }
-      ]
-    },
-    "views": {
-      "argosAgents": [
-        {
-          "id": "argosAgents.sidebar",
-          "name": "AI Delivery",
-          "type": "webview"
-        }
-      ]
-    },
     "commands": [
       {
         "command": "argosAgents.openProjects",
         "title": "AI Delivery: Abrir proyectos"
+      },
+      {
+        "command": "argosAgents.removeLocalProject",
+        "title": "AI Delivery: Eliminar proyecto local"
+      },
+      {
+        "command": "argosAgents.changeResponseDirectory",
+        "title": "AI Delivery: Cambiar carpeta de respuestas"
       },
       {
         "command": "argosAgents.openSettings",
@@ -94,7 +81,7 @@
     "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js --sourcemap",
     "test": "esbuild tests/core.test.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/core.test.cjs && node --test dist/core.test.cjs",
     "vscode:prepublish": "npm run compile && npm run build",
-    "package": "vsce package --out ai-delivery-control-plane-0.1.0.vsix"
+    "package": "vsce package --out argos.vsix"
   },
   "dependencies": {
     "genkit": "^1.44.0",

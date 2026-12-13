@@ -19,6 +19,7 @@ import { SkillTemplateFields } from '@/components/skill-template-fields';
 import { emptySkillSections, type SkillFormat, type SkillSections } from '@/domain/skill-template';
 import { parseSkillFiles } from '@/application/skills';
 import { MCPToolPicker } from '@/components/mcp-tool-picker';
+import { PublicationControls } from '@/components/publication-controls';
 
 type Kind = 'agents' | 'prompts' | 'skills';
 type Role = 'administrator' | 'manager' | 'developer';
@@ -79,16 +80,24 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
   const [error, setError] = useState('');
   const [trash, setTrash] = useState<Trash[] | null>(null);
   const [history, setHistory] = useState<Resource>();
+  const [draftRevision, setDraftRevision] = useState<number>();
+  const [publicationRefresh, setPublicationRefresh] = useState(0);
   const canSearch = kind !== 'skills';
   const visibleResources = resources.data && (canSearch
     ? filterResourcesByName<Resource>(resources.data, query) : resources.data);
   const canEdit = role === 'administrator' ||
     (role === 'manager' && Boolean(editing) && editing?.can_modify !== false);
-  const saveLabel = kind === 'agents'
-    ? editing?.is_draft ? 'Publicar agente' : editing ? 'Guardar nueva versión publicada' : 'Publicar agente'
-    : kind !== 'skills' && editing ? 'Guardar como nueva versión' : 'Guardar';
-  function edit(item?: Resource) {
-    setEditing(item); setForm(formFor(kind, item)); setError(''); setOpen(true);
+  const saveLabel = editing ? 'Guardar borrador' : 'Crear y publicar v1';
+  async function edit(item?: Resource, useDraft = true) {
+    setBusy(true); setError(''); setDraftRevision(undefined);
+    try {
+      const publication = item ? await configuration.publication(kind, item.id) : undefined;
+      setEditing(item);
+      setDraftRevision(publication?.draft_revision ?? undefined);
+      setForm(formFor(kind, useDraft && publication?.snapshot ? { ...item, ...publication.snapshot } : item));
+      setOpen(true);
+    } catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
   }
   function field(key: keyof Form, value: string | number | boolean | string[]) {
     setForm((previous) => ({ ...previous, [key]: value }));
@@ -98,6 +107,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
     try {
       if (kind === 'agents') {
         await agentConfiguration.save(editing?.id, { is_draft: draft, name: form.name.trim(), description: form.description || null,
+          expected_draft_revision: draftRevision,
           role: form.role, llm_model_id: form.model || null, prompt_id: form.prompt || null,
           allowed_mcp_ids: form.mcp, requires_approval: form.approval, routing_instructions: form.routing,
           response_template: form.responseTemplate, response_template_name: form.responseTemplateName,
@@ -106,10 +116,11 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
           editing?.version ? {
             expected_version: editing.current_version ?? editing.version, source_version: editing.version,
           } : undefined);
-        setOpen(false); await resources.reload();
+        setOpen(false); await resources.reload(); setPublicationRefresh((value) => value + 1);
         return;
       } else if (kind === 'prompts') {
         await promptConfiguration.save(editing?.id, {
+          expected_draft_revision: draftRevision,
           is_draft: draft, name: form.name.trim(), slug: form.slug.trim(), description: form.description || null,
           tools: [...new Set(form.tools.split(',').map((tool) => tool.trim()).filter(Boolean))],
           variables: [...new Set(form.variables.split(',').map((key) => key.trim().replace(/^\{\{(.+)\}\}$/, '$1')).filter(Boolean))],
@@ -119,10 +130,11 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
         }, editing?.version ? {
           expected_version: editing.current_version ?? editing.version, source_version: editing.version,
         } : undefined);
-        setOpen(false); await resources.reload();
+        setOpen(false); await resources.reload(); setPublicationRefresh((value) => value + 1);
         return;
       } else {
         await skillConfiguration.save(editing?.id, {
+          expected_draft_revision: draftRevision,
           is_draft: draft, name: form.name.trim(), description: form.description || null,
           title: form.title, license: form.license, compatibility: form.compatibility,
           tools: [...new Set(form.tools.split(',').map((tool) => tool.trim()).filter(Boolean))],
@@ -131,7 +143,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
           allowed_mcp_ids: form.mcp, mcp_tools_json: form.mcpTools,
         });
       }
-      setOpen(false); await resources.reload();
+      setOpen(false); await resources.reload(); setPublicationRefresh((value) => value + 1);
     } catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
   }
@@ -158,7 +170,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
     } catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
   }
-  function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void save(false); }
+  function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void save(Boolean(editing)); }
   async function loadResponseTemplate(file: File) {
     setError(''); setBusy(true);
     try {
@@ -177,7 +189,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
     <div className="flex justify-end gap-2">
       {role === 'administrator' && <>
         <Button variant="outline" disabled={busy} onClick={() => void showTrash()}>Papelera</Button>
-        <Button disabled={busy} onClick={() => edit()}>Crear nuevo {labels[kind]}</Button>
+        <Button disabled={busy} onClick={() => void edit()}>Crear nuevo {labels[kind]}</Button>
       </>}
     </div>
     {canSearch && <Field label={`Buscar ${kind === 'agents' ? 'agentes' : 'prompts'} por nombre`}>
@@ -192,12 +204,15 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
         <p className="text-sm text-slate-500">{item.description || item.role || item.format}</p>
         <p className="text-sm">{item.is_draft ? 'Borrador' : item.is_active === false ? 'Inactivo' : 'Publicado'}</p>
         <div className="flex gap-2">
-          <Button variant="outline" disabled={busy} onClick={() => edit(item)}>
+          <Button variant="outline" disabled={busy} onClick={() => void edit(item)}>
             {role === 'developer' || item.can_modify === false ? 'Ver' : 'Modificar'}
           </Button>
           {role === 'administrator' && <Button variant="destructive" disabled={busy} onClick={() => void remove(item)}>Eliminar</Button>}
           {kind !== 'skills' && <Button variant="outline" disabled={busy} onClick={() => { setError(''); setHistory(item); }}>Versiones</Button>}
         </div>
+        <PublicationControls kind={kind} id={item.id} refresh={publicationRefresh} disabled={busy}
+          canPublish={role === 'administrator' || (role === 'manager' && item.can_modify !== false)}
+          onPublished={async () => { await resources.reload(); setPublicationRefresh((value) => value + 1); }} />
       </CardContent></Card>)}
       {visibleResources.length === 0 && <p role="status">{canSearch && query.trim()
         ? `No hay ${kind === 'agents' ? 'agentes' : 'prompts'} que coincidan con la búsqueda.`
@@ -211,7 +226,8 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
               'Procedimiento reutilizable bajo demanda. Los scripts se almacenan, no se ejecutan.'}</DialogDescription></DialogHeader>
         <form onSubmit={submit} className="space-y-4">
           {kind !== 'skills' && editing && <p role="status" className="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-900">
-            Basada en v{editing.version}. Al guardar se creará una nueva versión, sin sobrescribir el historial.
+            La publicación actual se mantiene activa. Guardar prepara el borrador de la siguiente versión;
+            publícalo desde la tarjeta cuando esté listo.
           </p>}
           <fieldset disabled={!canEdit || busy} className="space-y-4">
             <Field label="Nombre"><Input required maxLength={kind === 'skills' ? 64 : 100}
@@ -231,26 +247,6 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
                   <option value="subagente_tipo_2">Subagente tipo 2</option>
                 </select>
               </Field>
-              {(form.role === 'subagente_tipo_1' || form.responseTemplate) && <div className="space-y-2">
-                <Field label="Plantilla de respuesta Markdown (opcional, recomendable)">
-                  <Input type="file" accept=".md,text/markdown" disabled={form.role !== 'subagente_tipo_1'}
-                    onChange={(event) => {
-                      const file = event.currentTarget.files?.[0];
-                      event.currentTarget.value = '';
-                      if (file) void loadResponseTemplate(file);
-                    }} />
-                </Field>
-                <p className="text-xs text-slate-500">{form.responseTemplateName
-                  ? `Plantilla cargada: ${form.responseTemplateName}`
-                  : 'Sube un archivo .md UTF-8 para definir el formato de respuesta.'}</p>
-                {form.responseTemplate && <Button type="button" variant="outline"
-                  onClick={() => setForm((previous) => ({ ...previous, responseTemplate: '', responseTemplateName: '' }))}>
-                  Quitar plantilla
-                </Button>}
-                {form.role !== 'subagente_tipo_1' && <p className="text-sm text-amber-700">
-                  Quita la plantilla antes de cambiar el tipo de agente.
-                </p>}
-              </div>}
               <Field label="Prompt asociado"><select className={selectClass} value={form.prompt} onChange={(e) => field('prompt', e.target.value)}>
                 <option value="">Sin seleccionar (borrador)</option>
                 {prompts.data && form.prompt && !prompts.data.some((p) => p.id === form.prompt && p.is_active && !p.is_draft) &&
@@ -276,7 +272,27 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
                 <p className="text-xs text-slate-500">Estos nombres describen herramientas en la plantilla; no conceden permisos de ejecución.</p>
               </details>
               <AgentTemplateFields startIndex={3} value={form.sections} onChange={(key, text) =>
-                setForm((previous) => ({ ...previous, sections: { ...previous.sections, [key]: text } }))} />
+                setForm((previous) => ({ ...previous, sections: { ...previous.sections, [key]: text } }))}
+                responseFormat={(form.role === 'subagente_tipo_1' || form.responseTemplate) && <div className="space-y-2">
+                  <Field label="Plantilla de respuesta Markdown (opcional, recomendable)">
+                    <Input type="file" accept=".md,text/markdown" disabled={form.role !== 'subagente_tipo_1'}
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        event.currentTarget.value = '';
+                        if (file) void loadResponseTemplate(file);
+                      }} />
+                  </Field>
+                  <p className="text-xs text-slate-500">{form.responseTemplateName
+                    ? `Plantilla cargada: ${form.responseTemplateName}`
+                    : 'Sube un archivo .md UTF-8 para definir el formato de respuesta.'}</p>
+                  {form.responseTemplate && <Button type="button" variant="outline"
+                    onClick={() => setForm((previous) => ({ ...previous, responseTemplate: '', responseTemplateName: '' }))}>
+                    Quitar plantilla
+                  </Button>}
+                  {form.role !== 'subagente_tipo_1' && <p className="text-sm text-amber-700">
+                    Quita la plantilla antes de cambiar el tipo de agente.
+                  </p>}
+                </div>} />
               <details className="space-y-3 rounded-lg border p-4">
                 <summary className="cursor-pointer font-medium">{3 + agentTemplateSections.length + (form.sections.legacy_instructions ? 1 : 0)}. Agent Routing</summary>
                 <Field label="Cómo decide a qué agentes llama">
@@ -324,12 +340,12 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
           </fieldset>
           <Notice error={error || (kind === 'agents' ? models.error || prompts.error || servers.error : kind === 'skills' ? servers.error : '')} />
           {canEdit && <div className="flex gap-2"><Button type="submit" disabled={busy}>{saveLabel}</Button>
-            <Button type="button" variant="outline" disabled={busy || !form.name.trim() || (kind === 'prompts' && !form.slug.trim())} onClick={() => void save(true)}>Guardar como borrador</Button></div>}
+            {!editing && <Button type="button" variant="outline" disabled={busy || !form.name.trim() || (kind === 'prompts' && !form.slug.trim())} onClick={() => void save(true)}>Guardar como borrador</Button>}</div>}
         </form>
       </DialogContent>
     </Dialog>
     {history && kind !== 'skills' && <ResourceVersionHistory agent={history} kind={kind} onClose={() => setHistory(undefined)} onSelect={(version) => {
-      setHistory(undefined); edit(version);
+      setHistory(undefined); void edit(version, false);
     }} />}
     <Dialog open={trash !== null} onOpenChange={(value) => { if (!value) setTrash(null); }}>
       <DialogContent><DialogHeader><DialogTitle>Papelera</DialogTitle>

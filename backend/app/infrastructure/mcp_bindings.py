@@ -16,4 +16,4 @@ class SqlAlchemyMCPBindingRepository:
         server = await self._session.get(MCPServerConfig, server_id)
         if server is None:
             return None
-        return MCPBindingServer(server.name, server.is_active, list(server.enabled_tools_json))
+        return MCPBindingServer(server.name, server.is_active and not server.is_draft, list(server.enabled_tools_json))

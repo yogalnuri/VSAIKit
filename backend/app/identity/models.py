@@ -1,12 +1,26 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 class IdentityBase(DeclarativeBase):
     pass
+
+
+class IdentityProvider(IdentityBase):
+    __tablename__ = "identity_providers"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    issuer: Mapped[str] = mapped_column(String(512), unique=True, nullable=False)
+    client_id: Mapped[str] = mapped_column(String(512), nullable=False)
+    encrypted_secret: Mapped[str] = mapped_column(Text, nullable=False)
+    token_auth_method: Mapped[str] = mapped_column(String(32), nullable=False)
+    pkce_s256_supported: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    trust_email_claim: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
 
 class IdentityUser(IdentityBase):

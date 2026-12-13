@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import type { Project, ProjectWorkflow, WorkflowDefinition, WorkflowStep } from '@/domain/projects';
+import { PublicationControls } from '@/components/publication-controls';
 
 function newStep(): WorkflowStep {
   return { id: crypto.randomUUID(), name: '', instructions: '', agent_ids: [], transitions: [] };
@@ -18,21 +19,26 @@ function newStep(): WorkflowStep {
 export function ProjectWorkflows({ project, agentName, onClose }: {
   project: Project; agentName: (id: string) => string; onClose: () => void;
 }) {
-  const { projectConfiguration } = useServices();
+  const { projectConfiguration, configuration } = useServices();
   const [workflows, setWorkflows] = useState<ProjectWorkflow[]>();
   const [editing, setEditing] = useState<ProjectWorkflow>();
   const [form, setForm] = useState<WorkflowDefinition>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const agents = project.agents.map(({ agent_id }) => ({ id: agent_id, name: agentName(agent_id) }));
+  const [workingProject, setWorkingProject] = useState(project);
+  const [publicationRefresh, setPublicationRefresh] = useState(0);
+  const agents = workingProject.agents.map(({ agent_id }) => ({ id: agent_id, name: agentName(agent_id) }));
 
   useEffect(() => {
     let active = true;
-    projectConfiguration.workflows(project.id).then((value) => {
-      if (active) setWorkflows(value);
+    Promise.all([projectConfiguration.workflows(project.id), configuration.publication('projects', project.id)]).then(([value, publication]) => {
+      if (active) {
+        setWorkflows(publication.snapshot?.workflows ?? value);
+        setWorkingProject(publication.snapshot ?? project);
+      }
     }).catch((reason: unknown) => { if (active) setError(message(reason)); });
     return () => { active = false; };
-  }, [project.id, projectConfiguration]);
+  }, [project, projectConfiguration, configuration]);
 
   function edit(workflow?: ProjectWorkflow) {
     setEditing(workflow);
@@ -62,6 +68,7 @@ export function ProjectWorkflows({ project, agentName, onClose }: {
       const saved = await projectConfiguration.saveWorkflow(project.id, form, editing);
       setWorkflows((current) => [...(current ?? []).filter((item) => item.id !== saved.id), saved]);
       setForm(undefined); setEditing(undefined);
+      setPublicationRefresh((value) => value + 1);
     } catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
   }
@@ -72,6 +79,7 @@ export function ProjectWorkflows({ project, agentName, onClose }: {
     try {
       await projectConfiguration.removeWorkflow(project.id, workflow.id);
       setWorkflows((current) => current?.filter((item) => item.id !== workflow.id));
+      setPublicationRefresh((value) => value + 1);
     } catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
   }
@@ -79,9 +87,15 @@ export function ProjectWorkflows({ project, agentName, onClose }: {
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
       <DialogHeader><DialogTitle>Flujos de {project.name}</DialogTitle>
-        <DialogDescription>Define pasos, agentes y transiciones. La ejecución desde VS Code todavía no está disponible.</DialogDescription>
+        <DialogDescription>Los cambios de flujos forman parte del borrador del proyecto. La definición publicada se mantiene hasta publicar el proyecto.
+          La ejecución desde VS Code todavía no está disponible.</DialogDescription>
       </DialogHeader>
       <Notice error={error} />
+      <PublicationControls kind="projects" id={project.id} refresh={publicationRefresh} disabled={busy || Boolean(form)}
+        onPublished={async () => {
+          setWorkflows(await projectConfiguration.workflows(project.id));
+          setPublicationRefresh((value) => value + 1);
+        }} />
       {!workflows && !error && <p role="status">Cargando flujos...</p>}
       {!form && workflows && <div className="space-y-3">
         {workflows.length === 0 && <p>No hay flujos definidos.</p>}
@@ -149,7 +163,7 @@ export function ProjectWorkflows({ project, agentName, onClose }: {
             setForm({ ...form, steps: [...form.steps, newStep()] })}>Añadir paso</Button>
         </fieldset>
         <div className="flex gap-2">
-          <Button type="submit" disabled={busy || form.steps.some((step) => step.agent_ids.length === 0)}>Guardar flujo</Button>
+          <Button type="submit" disabled={busy || form.steps.some((step) => step.agent_ids.length === 0)}>Guardar flujo en borrador</Button>
           <Button type="button" variant="outline" disabled={busy} onClick={() => setForm(undefined)}>Cancelar</Button>
         </div>
       </form>}

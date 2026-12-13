@@ -72,6 +72,8 @@ class ProjectWrite:
     assignments: ProjectAssignments
     execution_target: str = "client"
     response_output_dir: str | None = None
+    is_draft: bool = True
+    expected_draft_revision: int | None = None
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,7 @@ class Project:
     assignments: ProjectAssignments
     execution_target: str = "client"
     response_output_dir: str = ""
+    is_draft: bool = False
 
 
 class ProjectForbidden(Exception):
@@ -227,6 +230,10 @@ class ProjectService:
         await self._repository.commit()
         return await self.get(actor, project_id)
 
+    async def validate(self, actor: AccessContext, project_id: UUID, data: ProjectWrite) -> None:
+        await self.get(actor, project_id, lock=True)
+        await self._assignments.validate(project_id, data.assignments)
+
     async def delete(self, actor: AccessContext, project_id: UUID) -> None:
         await self.get(actor, project_id, lock=True)
         await self._repository.delete_project(project_id)
@@ -234,6 +241,8 @@ class ProjectService:
 
     async def effective_agent(self, actor: AccessContext, project_id: UUID, agent_id: UUID) -> EffectiveAgent:
         project = await self.get(actor, project_id)
+        if project.is_draft:
+            raise ProjectNotFound("Project has no published version")
         assignment = next((item for item in project.assignments.agents if item.agent_id == agent_id), None)
         if assignment is None:
             raise ProjectAgentNotFound("Agente no asignado a este proyecto.")

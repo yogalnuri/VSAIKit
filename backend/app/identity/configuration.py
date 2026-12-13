@@ -270,9 +270,12 @@ async def create_agent(payload: AgentCreate, session: DB, identity: Session, act
 
 
 @router.get("/agents/{item_id}", response_model=AgentRead)
-async def read_agent(item_id: UUID, session: DB, identity: Session, actor: CurrentUser):
+async def read_agent(item_id: UUID, session: DB, identity: Session, actor: CurrentUser, token: Token):
     await require_resource(identity, actor, ResourceType.AGENT, item_id)
-    return await agents.read_agent(item_id, session)
+    agent = await agents.read_agent(item_id, session)
+    if agent.is_draft and execution_allowed(token):
+        raise HTTPException(status_code=404, detail="Agent has no published version")
+    return agent
 
 
 @router.get("/agents/{item_id}/versions", response_model=list[AgentVersionSummary])
@@ -297,6 +300,15 @@ async def update_agent(item_id: UUID, payload: AgentUpdate, session: DB,
     await require_resource(identity, actor, ResourceType.AGENT, item_id, modify=True)
     agent = await agents.locked_agent(session, item_id)
     changes = payload.model_dump(exclude_unset=True)
+    if payload.is_draft is False:
+        from app.infrastructure.publications import PublicationStore
+        store = PublicationStore(session)
+        state = await store.find("agents", item_id, lock=True)
+        skill_ids = (state.draft_snapshot or {}).get("skill_ids") if state else None
+        if skill_ids is None:
+            skill_ids = await store.agent_skill_ids(item_id)
+        for skill_id in skill_ids:
+            await require_resource(identity, actor, ResourceType.SKILL, UUID(skill_id))
     try:
         await _access(session, identity, actor).validate_agent_update(agent, changes)
     except ConfigurationInvalid as exc:

@@ -115,6 +115,16 @@ exponer el servicio. Este sistema no está preparado para producción.
 
 ### Inicio de sesión único (OIDC)
 
+Los administradores pueden añadir y editar proveedores desde **Proveedores de
+identidad** en la web. Los IdP creados allí se guardan en la base de datos de
+identidad; sus secretos se cifran usando una clave derivada de `JWT_SECRET_KEY`
+y no se devuelven al navegador. Antes de desplegar aplica la migración
+`a08_identity_providers` con `python -m alembic -c identity-alembic.ini upgrade head`
+desde el backend. Configura primero `SSO_REDIRECT_URI`. Los proveedores de
+`SSO_PROVIDERS_JSON` se conservan como solo lectura en la pantalla.
+Desactivar un IdP impide nuevos accesos, pero no revoca sesiones existentes.
+Cambiar `JWT_SECRET_KEY` requiere volver a configurar los secretos guardados.
+
 Con `IDENTITY_ENABLED=true`, el panel puede utilizar Google, Microsoft Entra ID
 y otros proveedores OpenID Connect. Se puede usar SSO en dos momentos:
 
@@ -391,8 +401,8 @@ datos para mantener una única fuente editable. Los nombres de tools no conceden
 permisos: los servidores MCP siguen autorizándose mediante sus referencias y
 los grants de identidad. El rol de enrutamiento, el prompt asociado y la
 aprobación humana se conservan en **Configuración de ejecución del control plane**.
-Para publicar se mantiene el requisito de modelo y prompt; en borrador pueden
-quedar vacíos.
+Para publicar se mantiene el requisito de modelo; el prompt asociado es opcional.
+En borrador el modelo puede quedar vacío.
 
 La migración `h52_agent_template_sections` adapta los agentes existentes,
 incluidos borradores y papelera, sin cambiar sus identificadores, referencias o
@@ -405,17 +415,17 @@ inventan instrucciones para rellenar campos sin información.
 Cada agente tiene un botón **Versiones** con su historial, fecha, estado y
 versión de origen. **Abrir para modificar** carga una copia de la versión
 elegida en la modal: no altera la configuración actual hasta guardar.
-**Guardar como nueva versión** y **Guardar como borrador** crean la siguiente
-versión correlativa (por ejemplo, editar v1 cuando existe v4 crea v5, no v2).
-La nueva versión pasa a ser la configuración actual; si es borrador no se
-ejecuta.
+**Guardar borrador** prepara la siguiente versión correlativa (por ejemplo,
+editar v1 cuando la publicación actual es v4 prepara v5, no v2).
+Los guardados sucesivos conservan el mismo borrador. La última publicación
+sigue activa hasta pulsar **Publicar vN**; solo entonces se sustituye.
 
 Los agentes existentes empiezan en v1. Los snapshots de `agent_versions`
 conservan los metadatos, los quince subpuntos, el Markdown y las referencias
 de configuración. No hay operaciones para sobrescribir versiones históricas.
 Se mantiene el UUID del agente, sus grants y asignaciones. Si un recurso
 referenciado ya no existe o no está autorizado, debe sustituirse antes de
-guardar. Los guardados desde móvil y VS Code también generan versiones.
+publicar. Los cambios no publicados no se descargan ni ejecutan.
 Un cambio concurrente se comunica con HTTP 409, sin sobrescribir el trabajo
 de otro usuario.
 
@@ -446,11 +456,10 @@ USER deben declararse para publicar; el workflow admite tanto `{ticket}` como
 resumen de documentación). Otras variables requieren un consumidor que las
 aporte; el workflow actual rechaza las que no conoce.
 
-**Versiones → Abrir para modificar → Guardar como nueva versión** recupera
-contenido anterior sin sobrescribir el historial. Guardar como borrador también
-crea una versión. La versión nueva queda como configuración actual del mismo
-UUID, conservando referencias de agentes y permisos. La numeración se asigna
-automáticamente y se reserva por slug, incluyendo versiones históricas.
+**Versiones → Abrir para modificar → Guardar borrador** recupera contenido
+anterior sin sobrescribir el historial. El borrador pendiente conserva su número
+hasta publicarse; la publicación anterior permanece activa. Publicar sustituye
+la configuración activa del mismo UUID, conservando referencias y permisos.
 Un guardado concurrente desde la web devuelve HTTP 409 para evitar sobrescrituras.
 
 La migración `j74_prompt_sections_versions` adapta los prompts existentes y
@@ -492,8 +501,8 @@ auxiliares. Adapta los documentos existentes a los subpuntos, normaliza nombres
 resolviendo colisiones y conserva texto/metadatos no reconocidos y descripciones
 largas en campos editables de contenido anterior. No asigna una licencia a
 recursos existentes sin información; MIT es el valor inicial para nuevas skills.
-Los recursos sin instrucciones quedan en borrador. Esta tarea no incorpora
-historial de versiones de Skills.
+Los recursos sin instrucciones quedan en borrador. Las skills también conservan
+historial de publicaciones mediante el ciclo común.
 
 La migración `l96_agent_only_models` elimina las preferencias de modelo
 de prompts y skills, incluido el campo en los snapshots de prompts y en el
@@ -502,11 +511,30 @@ asignaciones y permisos. La configuración de modelos de los agentes no cambia.
 
 **Guardar como borrador** permite conservar un trabajo incompleto (con nombre
 o slug); un agente borrador no necesita modelo ni prompt. Los borradores no se
-ejecutan. Para publicar un agente se exige un modelo y un prompt activo,
-publicado y fuera de la papelera; un prompt publicado requiere instrucciones de
+ejecutan. Para publicar un agente se exige un modelo disponible; el prompt es
+opcional. Un prompt publicado requiere instrucciones de
 sistema y usuario. Una skill borrador puede tener su archivo principal vacío;
 al publicarla debe contener instrucciones. La validación de rutas y límites de
 contenido se mantiene incluso en borrador.
+
+#### Ciclo común de publicación
+
+Proyectos (incluidos sus flujos y asignaciones), agentes, prompts, skills y MCP
+mantienen una publicación activa y un borrador separado. La primera publicación
+es v1. Editar prepara v2, sin desactivar v1; guardar sucesivamente no incrementa
+otra vez el número del borrador. **Publicar v2** sustituye la publicación activa
+y conserva el historial. Los cambios pendientes no afectan a ejecución, lectura
+efectiva ni descarga. **Publicaciones** permite consultar las versiones publicadas.
+Los modelos de IA no se incluyen en este ciclo.
+
+Las asignaciones estándar skill-agente también preparan un borrador del agente.
+Asignar o retirar una skill no cambia las instrucciones efectivas ni el bundle
+hasta publicar el agente; la publicación revalida disponibilidad y permisos.
+
+El RAG utiliza el mismo ciclo para el conjunto de documentos de cada ámbito
+global, proyecto o agente. Ingerir y retirar varios documentos prepara un único
+borrador; solo publicar sustituye el corpus activo. Las búsquedas y los bundles
+siguen usando los fragmentos publicados mientras se prepara la siguiente versión.
 
 Eliminar pide confirmación y mueve el recurso a la **Papelera**, sin borrar sus
 asignaciones. Durante 15 días un administrador puede restaurarlo. Después se
@@ -609,8 +637,8 @@ El registro de la API almacena y devuelve `agents`, `prompt_ids`, `skill_ids`,
 `allowed_mcp_ids` y `model_ids` como listas; todas permiten selección múltiple.
 En Proyectos se añaden recursos mediante combos y se muestran los seleccionados
 con un botón **Quitar**. Las herramientas MCP mantienen su selección explícita.
-Solo se pueden asignar agentes publicados: selecciona un modelo en **Agentes**
-y guarda el agente como nueva versión para publicarlo; los borradores no aparecen.
+Solo se pueden asignar agentes publicados: selecciona un modelo en **Agentes**,
+guarda el borrador y pulsa **Publicar vN**; los agentes sin primera publicación no aparecen.
 Los modelos se eligen del catálogo almacenado, deben estar disponibles y
 autorizados para el usuario. La lista del proyecto no cambia el modelo preferido
 de los agentes ni ejecuta o refresca proveedores.

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import typescript from 'typescript';
 
 const source = readFileSync(new URL('../src/application/agents.ts', import.meta.url), 'utf8');
@@ -14,6 +18,38 @@ const configurationCompiled = typescript.transpileModule(configurationSource, {
   compilerOptions: { module: typescript.ModuleKind.ES2022, target: typescript.ScriptTarget.ES2022 },
 }).outputText;
 const { filterResourcesByName } = await import(`data:text/javascript;base64,${Buffer.from(configurationCompiled).toString('base64')}`);
+
+test('Markdown template controls render inside response format without replacing its fields', () => {
+  const require = createRequire(import.meta.url);
+  const domain = { exports: {} };
+  runInNewContext(typescript.transpileModule(
+    readFileSync(new URL('../src/domain/agent-template.ts', import.meta.url), 'utf8'),
+    { compilerOptions: { module: typescript.ModuleKind.CommonJS } },
+  ).outputText, { exports: domain.exports });
+  const component = { exports: {} };
+  runInNewContext(typescript.transpileModule(
+    readFileSync(new URL('../src/components/agent-template-fields.tsx', import.meta.url), 'utf8'),
+    { compilerOptions: { module: typescript.ModuleKind.CommonJS, jsx: typescript.JsxEmit.ReactJSX } },
+  ).outputText, { exports: component.exports, require: (name) => {
+    if (name === '@/domain/agent-template') return domain.exports;
+    if (name === '@/components/configuration-common') return {
+      Field: ({ label, children }) => createElement('label', null, label, children),
+    };
+    if (name === '@/components/ui/textarea') return { Textarea: (props) => createElement('textarea', props) };
+    return require(name);
+  } });
+  const html = renderToStaticMarkup(createElement(component.exports.AgentTemplateFields, {
+    value: domain.exports.emptyAgentSections, onChange: () => {},
+    responseFormat: createElement('input', { type: 'file', 'aria-label': 'Plantilla Markdown' }),
+  }));
+  const sections = html.match(/<details\b[\s\S]*?<\/details>/g);
+  assert.equal(sections.filter((section) => section.includes('Plantilla Markdown')).length, 1);
+  const format = sections.find((section) => section.includes('Formato de Respuesta'));
+  assert.match(format, /Plantilla Markdown/);
+  assert.match(format, /Resumen de cambios/);
+  assert.match(format, /Resultado de verificación/);
+  assert.match(format, /Siguientes pasos/);
+});
 
 test('resource name search is partial, case-insensitive and preserves order and drafts', () => {
   const resources = [

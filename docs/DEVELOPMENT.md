@@ -187,7 +187,7 @@ npm run package:dev
 npm run package
 ```
 
-Creates `ai-vscode-extension.vsix` ready for:
+Creates `argos.vsix` ready for:
 - Local installation
 - VS Code Marketplace
 - Distribution

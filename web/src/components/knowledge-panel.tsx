@@ -12,13 +12,15 @@ import { message } from '@/application/configuration';
 import type { KnowledgeResult, KnowledgeScope, KnowledgeSource } from '@/domain/configuration';
 import type { Role } from '@/application/configuration';
 import type { Project } from '@/domain/projects';
+import { PublicationControls } from '@/components/publication-controls';
 
 function sourceScope(source: Pick<KnowledgeSource, 'project_id' | 'agent_id'>): KnowledgeScope {
   return { project_id: source.project_id ?? undefined, agent_id: source.agent_id ?? undefined };
 }
 
-function Sources({ scope, disabled, projects, onRemove }: {
+function Sources({ scope, disabled, projects, onRemove, onChanged }: {
   scope: KnowledgeScope; disabled: boolean; projects: Project[]; onRemove: (source: KnowledgeSource) => Promise<void>;
+  onChanged: () => void;
 }) {
   const { knowledge } = useServices();
   const sources = useResource({ kind: 'knowledge-sources', scope });
@@ -30,8 +32,9 @@ function Sources({ scope, disabled, projects, onRemove }: {
     setBusy(true); setError(''); setSuccess('');
     try {
       await knowledge.assign(source.source_name, { project_id: targetProject });
-      setSuccess('Documento movido al proyecto. Reindexa sus fragmentos pendientes desde ese proyecto.');
+      setSuccess('Traslado preparado en borrador. Publica los ámbitos afectados para aplicarlo.');
       await sources.reload();
+      onChanged();
     } catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
   }
@@ -41,6 +44,7 @@ function Sources({ scope, disabled, projects, onRemove }: {
       const result = await knowledge.reindex(source.source_name, sourceScope(source));
       setSuccess(`${result.chunks_created} fragmentos reindexados con embeddings multilingües.`);
       await sources.reload();
+      onChanged();
     } catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
   }
@@ -96,7 +100,7 @@ export function KnowledgePanel({ role = 'developer' }: { role?: Role }) {
     setBusy(true); setError(''); setSuccess('');
     try {
       const result = await knowledge.ingest(file, scope);
-      setSuccess(`Documento ${result.source_name} añadido: ${result.chunks_created} fragmentos.`);
+      setSuccess(`Documento ${result.source_name} añadido al borrador: ${result.chunks_created} fragmentos. Publica el corpus para utilizarlo.`);
       setFile(null); setFileKey((key) => key + 1);
       setRevision((value) => value + 1);
     } catch (error) { setError(message(error)); }
@@ -117,9 +121,7 @@ export function KnowledgePanel({ role = 'developer' }: { role?: Role }) {
     setBusy(true); setError(''); setSuccess('');
     try {
       await knowledge.remove(source.source_name, sourceScope(source));
-      setResults((previous) => previous?.filter((item) =>
-        item.source_name !== source.source_name || (item.agent_id ?? null) !== source.agent_id) ?? null);
-      setSuccess('Documento eliminado.');
+      setSuccess('Eliminación preparada en el borrador. El documento publicado sigue disponible hasta publicar el corpus.');
       setRevision((value) => value + 1);
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }
@@ -142,6 +144,10 @@ export function KnowledgePanel({ role = 'developer' }: { role?: Role }) {
         </select></Field>
       </fieldset>
       <p className="text-sm text-slate-500">La búsqueda de un agente usa sus documentos y los compartidos de su proyecto, nunca los de otro proyecto ni el corpus global. El modelo multilingüe se descarga al primer uso.</p>
+      {hasScope && <PublicationControls key={`${projectId}:${agentId}`} kind="knowledge" scope={scope} refresh={revision}
+        disabled={busy} onPublished={() => { setRevision((value) => value + 1); setResults(null); }} />}
+      <p className="text-sm text-slate-500">La publicación abarca todos los documentos del ámbito seleccionado.
+        Puedes añadir o retirar varios documentos en el mismo borrador; las búsquedas usan únicamente la versión publicada.</p>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card><CardContent><form onSubmit={upload} className="space-y-4">
           <h2 className="text-lg font-semibold">Subir documentación</h2>
@@ -168,7 +174,7 @@ export function KnowledgePanel({ role = 'developer' }: { role?: Role }) {
         </CardContent></Card>)}
       </section>}
       {hasScope && <Sources key={`${projectId}:${agentId}:${revision}`} scope={scope}
-        disabled={busy} projects={projects.data ?? []} onRemove={remove} />}
+        disabled={busy} projects={projects.data ?? []} onRemove={remove} onChanged={() => setRevision((value) => value + 1)} />}
     </div>
   );
 }

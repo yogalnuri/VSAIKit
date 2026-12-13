@@ -8,6 +8,7 @@ export type ProjectChanges = {
   response_output_dir: string;
   prompt_ids: string[]; skill_ids: string[]; model_ids: string[];
   allowed_mcp_ids: string[]; mcp_tools_json: Record<string, string[]>;
+  is_draft?: boolean; expected_draft_revision?: number;
 };
 
 export type Project = ProjectChanges & {

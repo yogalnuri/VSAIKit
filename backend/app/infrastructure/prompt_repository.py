@@ -15,6 +15,7 @@ from app.application.prompts import Prompt, PromptConflict, PromptInvalid, Promp
 from app.infrastructure.prompt_templates import snapshot_prompt
 from app.models import PromptTemplate, PromptVersion
 from app.schemas.configuration import PromptCreate, PromptSections
+from app.infrastructure.publications import PublicationStore
 
 
 def _snapshot(prompt: PromptTemplate) -> Prompt:
@@ -69,6 +70,8 @@ class SqlAlchemyPromptRepository:
             )
         else:
             item = await self._session.get(PromptTemplate, item_id)
+        if item is not None and lock:
+            item = await PublicationStore(self._session).working("prompts", item)
         return None if item is None else _snapshot(item)
 
     async def version_numbers(self, slug: str) -> tuple[int, int]:
@@ -78,6 +81,9 @@ class SqlAlchemyPromptRepository:
         return stored or 0, history or 0
 
     async def version_exists(self, item_id: UUID, version: int) -> bool:
+        state = await PublicationStore(self._session).find("prompts", item_id)
+        if state and version in (state.draft_version, state.published_version):
+            return True
         return await self._session.scalar(select(PromptVersion.id).where(
             PromptVersion.prompt_id == item_id, PromptVersion.version == version,
         )) is not None
@@ -102,7 +108,10 @@ class SqlAlchemyPromptRepository:
         except IntegrityError as exc:
             await self._session.rollback()
             raise PromptConflict("Resource conflicts with existing data or is still referenced") from exc
-        snapshot_prompt(self._session, prompt)
+        await self._session.refresh(prompt)
+        await PublicationStore(self._session).baseline("prompts", prompt)
+        if not prompt.is_draft:
+            snapshot_prompt(self._session, prompt)
         await self._commit()
         await self._session.refresh(prompt)
         return _snapshot(prompt)
@@ -111,11 +120,19 @@ class SqlAlchemyPromptRepository:
         prompt = await self._session.get(PromptTemplate, item_id)
         if prompt is None:
             raise RuntimeError("Prompt disappeared during update")
-        for key, value in values.items():
-            setattr(prompt, key, value)
-        snapshot_prompt(self._session, prompt, source)
+        expected = values.pop("expected_draft_revision", None)
+        result = await PublicationStore(self._session).save(
+            "prompts", prompt, values, draft=values.get("is_draft", True), expected=expected,
+        )
+        if not result["is_draft"] and await self._session.scalar(select(PromptVersion.id).where(
+            PromptVersion.prompt_id == item_id, PromptVersion.version == prompt.version,
+        )) is None:
+            snapshot_prompt(self._session, prompt, source if source < prompt.version else None)
         await self._commit()
         await self._session.refresh(prompt)
+        if result["is_draft"]:
+            prompt = await PublicationStore(self._session).working("prompts", prompt)
+            prompt.version = result["version"]
         return _snapshot(prompt)
 
     async def trash(self, item_id: UUID, deleted_at: datetime) -> None:

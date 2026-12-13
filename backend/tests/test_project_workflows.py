@@ -49,7 +49,8 @@ def test_workflow_rejects_invalid_graph(invalid):
 
 
 @pytest.mark.asyncio
-async def test_workflow_rejects_agents_not_assigned_to_project():
+async def test_workflow_rejects_agents_not_assigned_to_project(monkeypatch):
+    monkeypatch.setattr("app.identity.projects.PublicationStore.find", AsyncMock(return_value=None))
     value = ProjectWorkflowDefinition.model_validate(definition())
     session = AsyncMock()
     result = MagicMock()
@@ -63,18 +64,23 @@ async def test_workflow_rejects_agents_not_assigned_to_project():
 @pytest.mark.asyncio
 async def test_workflow_update_rejects_outdated_version(monkeypatch):
     monkeypatch.setattr("app.identity.projects.permitted_project", AsyncMock())
+    workflow_id = uuid4()
+    monkeypatch.setattr("app.identity.projects.working_project_snapshot", AsyncMock(return_value={
+        "workflows": [{"id": str(workflow_id), "version": 2}],
+    }))
     session = AsyncMock()
     session.scalar.return_value = MagicMock(version=2)
     payload = ProjectWorkflowUpdate.model_validate({**definition(), "expected_version": 1})
 
     with pytest.raises(HTTPException) as exc:
-        await update_project_workflow(uuid4(), uuid4(), payload, session, AsyncMock(), MagicMock())
+        await update_project_workflow(uuid4(), workflow_id, payload, session, AsyncMock(), MagicMock())
     assert exc.value.status_code == 409
     session.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_project_update_cannot_remove_an_agent_used_by_a_workflow():
+async def test_project_update_cannot_remove_an_agent_used_by_a_workflow(monkeypatch):
+    monkeypatch.setattr("app.identity.projects.PublicationStore.find", AsyncMock(return_value=None))
     value = definition()
     session = AsyncMock()
     result = MagicMock()
