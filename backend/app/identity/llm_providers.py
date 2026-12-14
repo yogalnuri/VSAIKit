@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,7 +12,7 @@ from app.domain.projects import can_manage_projects
 from app.identity.api import CurrentUser, IdentityRoute
 from app.identity.models import IdentityUser
 from app.models import LLMProvider
-from app.schemas.llm_provider import LLMProviderCreate, LLMProviderRead, LLMProviderUpdate
+from app.schemas.llm_provider import LLMProviderRead, LLMProviderUpdate
 
 router = APIRouter(prefix="/llm-providers", tags=["llm-providers"], route_class=IdentityRoute)
 DB = Annotated[AsyncSession, Depends(get_db)]
@@ -29,20 +29,10 @@ async def list_llm_providers(session: DB, actor: CurrentUser):
     return [LLMProviderRead.model_validate(row) for row in rows.all()]
 
 
-@router.post("", response_model=LLMProviderRead, status_code=status.HTTP_201_CREATED)
-async def create_llm_provider(payload: LLMProviderCreate, session: DB, actor: CurrentUser):
-    require_catalog_manager(actor)
-    provider = LLMProvider(**payload.model_dump(), created_by=actor.id)
-    session.add(provider)
-    await commit(session)
-    return LLMProviderRead.model_validate(provider)
-
-
 @router.patch("/{item_id}", response_model=LLMProviderRead)
 async def update_llm_provider(item_id: UUID, payload: LLMProviderUpdate, session: DB, actor: CurrentUser):
     require_catalog_manager(actor)
     provider = await get_or_404(session, LLMProvider, item_id)
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(provider, field, value)
+    provider.enabled = payload.enabled
     await commit(session)
     return LLMProviderRead.model_validate(provider)

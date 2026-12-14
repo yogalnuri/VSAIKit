@@ -103,8 +103,6 @@ with TestClient(app) as client:
     dev_headers = {'Authorization': 'Bearer ' + developer}
     assert client.get('/api/v1/executions', headers=dev_headers).status_code == 200
     assert client.post('/api/v1/groups', headers=dev_headers, json={'name': 'Forbidden'}).status_code == 403
-    legacy = {'Authorization': 'Bearer ' + create_access_token(str(uuid4()))}
-    assert client.get('/api/v1/models', headers=legacy).status_code == 401
 """
         result = subprocess.run(
             [sys.executable, "-c", script], env=environment,

@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
+from app.application.llm import LLMRoute
 from app.application.workflow import WorkflowError
 from app.application.workflow_state import AgentWorkflowState
 from app.domain.authorization import ResourceType, UserRole
@@ -35,7 +36,7 @@ class ExecutionInput:
     ticket_text: str
     workflow_type: str
     workspace_context: dict[str, Any]
-    model_id: UUID | None
+    model: LLMRoute | None
     mcp_server_ids: list[UUID] | None
     project_id: UUID | None = None
 
@@ -61,7 +62,6 @@ class ExecutionConflict(Exception):
 class ExecutionRepository(Protocol):
     async def owned(self, execution_id: UUID, owner_id: UUID, *, lock: bool = False) -> Execution | None: ...
     async def list_owned(self, owner_id: UUID, limit: int, offset: int) -> list[Execution]: ...
-    async def model_exists(self, model_id: UUID) -> bool: ...
     async def project_execution_target(self, project_id: UUID) -> str | None: ...
     async def executable_agents(self) -> list[ExecutableAgent]: ...
     async def mcp_active(self, server_id: UUID) -> bool: ...
@@ -118,8 +118,6 @@ class ExecutionService:
             raise ExecutionInvalid("Project execution requires identity authorization")
         if access is not None:
             resources = []
-            if data.model_id:
-                resources.append((ResourceType.MODEL, data.model_id))
             resources.extend((ResourceType.MCP, item) for item in data.mcp_server_ids or [])
             role = await access.require(resources)
             marker = {"event": "identity_access_policy", "version": 1,
@@ -132,8 +130,6 @@ class ExecutionService:
             target = await self._repository.project_execution_target(data.project_id)
             if target != "backend":
                 raise ExecutionConflict("El proyecto se ejecuta en el cliente; el backend solo orquesta")
-        if data.model_id is not None and not await self._repository.model_exists(data.model_id):
-            raise ExecutionInvalid("LLM model does not exist")
         if data.mcp_server_ids:
             agents = await self._repository.executable_agents()
             allowed_mcp = {server for agent in agents for server in agent.allowed_mcp_ids}
@@ -149,7 +145,15 @@ class ExecutionService:
         execution_id = await self._repository.create(owner_id, data, trace)
         options = {
             "project_id": str(data.project_id) if data.project_id else None,
-            "model_id": str(data.model_id) if data.model_id else None,
+            "model": (
+                {
+                    "provider": data.model.provider,
+                    "model_identifier": data.model.model_identifier,
+                    "temperature": data.model.temperature,
+                    "max_tokens": data.model.max_tokens,
+                }
+                if data.model is not None else None
+            ),
             "mcp_server_ids": (
                 list(dict.fromkeys(str(item) for item in data.mcp_server_ids))
                 if data.mcp_server_ids is not None else None

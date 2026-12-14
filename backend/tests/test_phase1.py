@@ -18,7 +18,8 @@ from app.db.base import Base
 from app.db.seed import DEMO_EMAIL, DEMO_PASSWORD, run_seed
 from app.domain.errors import LLMGatewayError
 from app.main import app
-from app.models import LLMModelConfig, MCPServerConfig
+from app.application.llm import LLMRoute
+from app.models import MCPServerConfig
 from app.services.llm_gateway import LLMGateway
 
 pytestmark = pytest.mark.skipif(
@@ -111,10 +112,9 @@ async def test_auth_login_success_and_failure(phase_client):
         {"sub": user_id, "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
         settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM,
     )
-    assert (await client.post(
-        f"/api/v1/models/{uuid.uuid4()}/test",
-        headers={"Authorization": f"Bearer {legacy_token}"},
-    )).status_code == 404
+    assert (await client.get(
+        "/api/v1/prompts", headers={"Authorization": f"Bearer {legacy_token}"},
+    )).status_code == 401
     invalid_scope_token = jwt.encode(
         {"sub": user_id, "exp": datetime.now(timezone.utc) + timedelta(minutes=5), "scope": "invalid"},
         settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM,
@@ -122,34 +122,24 @@ async def test_auth_login_success_and_failure(phase_client):
     assert (await client.get(
         "/api/v1/auth/me", headers={"Authorization": f"Bearer {invalid_scope_token}"},
     )).status_code == 401
-    for path in ("/models", "/prompts", "/mcp-servers", "/agents"):
+    for path in ("/prompts", "/mcp-servers", "/agents"):
         assert (await client.get(f"/api/v1{path}")).status_code == 401
         assert (await client.post(f"/api/v1{path}", json={})).status_code == 401
         assert (await client.delete(f"/api/v1{path}/{uuid.uuid4()}")).status_code == 401
-    for path in (f"/models/{uuid.uuid4()}/test", f"/prompts/{uuid.uuid4()}/clone"):
+    for path in (f"/prompts/{uuid.uuid4()}/clone",):
         assert (await client.post(f"/api/v1{path}")).status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_crud_models_prompts_and_agents(phase_client):
+async def test_crud_prompts_and_agents(phase_client):
     client, _ = phase_client
     headers = await login(client)
-    model_response = await client.post(
-        "/api/v1/models", headers=headers,
-        json={"name": "Test Model", "provider": "groq", "model_identifier": "groq/example"},
-    )
-    assert model_response.status_code == 201, model_response.text
-    model = model_response.json()
-    assert model["temperature"] == 0.2
-    assert model["created_at"]
-    assert model["updated_at"]
     prompt_response = await client.post(
         "/api/v1/prompts", headers=headers,
         json={"slug": "test-prompt", "system_prompt": "System", "user_prompt_template": "{ticket}"},
     )
     assert prompt_response.status_code == 201
     prompt = prompt_response.json()
-    assert (await client.get(f"/api/v1/models/{model['id']}", headers=headers)).json()["id"] == model["id"]
     assert (await client.get(f"/api/v1/prompts/{prompt['id']}", headers=headers)).json()["id"] == prompt["id"]
     updated_prompt = await client.put(
         f"/api/v1/prompts/{prompt['id']}", headers=headers, json={"system_prompt": "New system"}
@@ -170,11 +160,6 @@ async def test_crud_models_prompts_and_agents(phase_client):
     assert agent["allowed_mcp_ids"] == []
     assert (await client.get(f"/api/v1/agents/{agent['id']}", headers=headers)).json()["name"] == "Test Agent"
     updated = await client.patch(
-        f"/api/v1/models/{model['id']}", headers=headers, json={"temperature": 0.8}
-    )
-    assert updated.status_code == 200
-    assert updated.json()["temperature"] == 0.8
-    updated = await client.patch(
         f"/api/v1/agents/{agent['id']}", headers=headers, json={"description": "changed"}
     )
     assert updated.status_code == 200
@@ -182,16 +167,11 @@ async def test_crud_models_prompts_and_agents(phase_client):
     assert (await client.patch(
         f"/api/v1/agents/{agent['id']}", headers=headers, json={"prompt_id": str(uuid.uuid4())}
     )).status_code == 422
-    assert (await client.patch(
-        f"/api/v1/models/{model['id']}", headers=headers, json={"name": None}
-    )).status_code == 422
     assert any(item["id"] == agent["id"] for item in (await client.get(
         "/api/v1/agents", headers=headers
     )).json())
-    assert (await client.delete(f"/api/v1/models/{model['id']}", headers=headers)).status_code == 409
     assert (await client.delete(f"/api/v1/agents/{agent['id']}", headers=headers)).status_code == 204
     assert (await client.get(f"/api/v1/agents/{agent['id']}", headers=headers)).status_code == 404
-    assert (await client.delete(f"/api/v1/models/{model['id']}", headers=headers)).status_code == 409
 
 
 @pytest.mark.asyncio
@@ -247,24 +227,6 @@ async def test_mcp_secret_masking_and_round_trip(phase_client):
 
 
 @pytest.mark.asyncio
-async def test_model_test_endpoint_uses_gateway(phase_client, monkeypatch):
-    client, _ = phase_client
-    headers = await login(client)
-    model = (await client.get("/api/v1/models", headers=headers)).json()[0]
-    generate = AsyncMock(return_value={
-        "content": "OK", "prompt_tokens": 2, "completion_tokens": 1,
-        "total_tokens": 3, "cost_usd": 0.0,
-    })
-    monkeypatch.setattr(LLMGateway, "generate", generate)
-    result = await client.post(f"/api/v1/models/{model['id']}/test", headers=headers)
-    assert result.status_code == 200
-    assert result.json()["content"] == "OK"
-    assert generate.await_args.args[1] == [{"role": "user", "content": "Responde OK"}]
-    generate.side_effect = LLMGatewayError("Provider unavailable")
-    assert (await client.post(f"/api/v1/models/{model['id']}/test", headers=headers)).status_code == 502
-
-
-@pytest.mark.asyncio
 async def test_llm_gateway_mocked(monkeypatch):
     response = SimpleNamespace(
         choices=[SimpleNamespace(message=SimpleNamespace(content="OK"))],
@@ -272,11 +234,8 @@ async def test_llm_gateway_mocked(monkeypatch):
     )
     monkeypatch.setattr(litellm, "acompletion", AsyncMock(return_value=response))
     monkeypatch.setattr(litellm, "completion_cost", lambda **kwargs: 0.01)
-    model = LLMModelConfig(
-        name="test", provider="groq", model_identifier="groq/test",
-        temperature=0.1, max_tokens=50,
-    )
-    result = await LLMGateway().generate(model, [{"role": "user", "content": "Responde OK"}])
+    route = LLMRoute(provider="groq", model_identifier="groq/test", temperature=0.1, max_tokens=50)
+    result = await LLMGateway().generate(route, [{"role": "user", "content": "Responde OK"}])
     assert (result["content"], result["total_tokens"], result["cost"]) == ("OK", 3, 0.01)
 
 

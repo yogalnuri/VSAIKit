@@ -16,6 +16,7 @@ from app.application.executions import (
     Execution, ExecutionAccess, ExecutionConflict, ExecutionInput, ExecutionInvalid, ExecutionNotFound,
     prepare_worker_access, stream_events, validate_cursor,
 )
+from app.application.llm import LLMRoute
 from app.composition import execution_repository, execution_service
 from app.db.session import AsyncSessionLocal
 from app.identity.workflow_access import (
@@ -23,7 +24,7 @@ from app.identity.workflow_access import (
     reject_identity_mode,
 )
 from app.models import User
-from app.schemas.execution import ApprovalRequest, ExecutionCreate, ExecutionRead
+from app.schemas.execution import ApprovalRequest, ExecutionCreate, ExecutionModel, ExecutionRead
 from app.services.skill_packages import assigned_skill_instructions
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,12 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 EventSink = Callable[[dict[str, Any], AgentWorkflowState], Awaitable[None]]
 worker_sessions = AsyncSessionLocal
 workers: set[asyncio.Task[None]] = set()
+
+
+def _route(model: ExecutionModel | None) -> LLMRoute | None:
+    if model is None:
+        return None
+    return LLMRoute(model.provider, model.model_identifier, model.temperature, model.max_tokens)
 
 
 def create_workflow(session: AsyncSession, on_event: EventSink) -> AgentWorkflow:
@@ -160,7 +167,7 @@ async def _stream_execution(
 ):
     data = ExecutionInput(
         payload.ticket_text, payload.workflow_type, payload.workspace_context,
-        payload.model_id, payload.mcp_server_ids, payload.project_id,
+        _route(payload.model), payload.mcp_server_ids, payload.project_id,
     )
     try:
         prepared = await execution_service(session).start(data, user_id, access)

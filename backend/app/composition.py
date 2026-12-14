@@ -103,13 +103,6 @@ def trash_service(session: AsyncSession):
     return TrashService(SqlAlchemyTrashRepository(session), lambda: datetime.now(timezone.utc))
 
 
-def model_service(session: AsyncSession):
-    from app.application.models import ModelService
-    from app.infrastructure.model_repository import SqlAlchemyModelRepository
-
-    return ModelService(SqlAlchemyModelRepository(session))
-
-
 def mcp_server_service(session: AsyncSession):
     from app.application.mcp_servers import MCPServerService
     from app.infrastructure.mcp_server_repository import PydanticMCPServerValidator, SqlAlchemyMCPServerRepository
@@ -193,7 +186,7 @@ def configuration_deletion(session: AsyncSession, identity: AsyncSession):
     from app.infrastructure.configuration_resource_repository import SqlAlchemyConfigurationResourceRepository
 
     return ConfigurationDeletion(
-        SqlAlchemyConfigurationResourceRepository(session), model_service(session), mcp_server_service(session),
+        SqlAlchemyConfigurationResourceRepository(session), mcp_server_service(session),
         agent_service(session), prompt_service(session), grant_service(identity), lambda: datetime.now(timezone.utc),
     )
 

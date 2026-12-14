@@ -12,7 +12,6 @@ from app.models import (
     AgentConfig,
     ExecutionRun,
     KnowledgeChunk,
-    LLMModelConfig,
     MCPServerConfig,
     PromptTemplate,
     SkillPackage,

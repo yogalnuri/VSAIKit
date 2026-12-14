@@ -17,7 +17,7 @@ from app.identity.publications import router as publications_router
 from app.identity.skills import router as skills_router
 from app.identity.models import IdentityUser
 from app.identity.tokens import create_token
-from app.models import AgentConfig, LLMModelConfig, KnowledgeChunk
+from app.models import AgentConfig, KnowledgeChunk
 from app.infrastructure.knowledge import SqlAlchemyKnowledgeRepository
 from app.infrastructure.knowledge_publications import KnowledgePublicationStore, scope_id
 from app.infrastructure.publications import PublicationStore

@@ -520,6 +520,7 @@ test('project panel asks for the response directory then shows only chat', async
         status: 'downloaded',
         projects: [],
         project: { ...bundle.project, response_output_dir: 'docs' },
+        agents: [{ id: 'a1', name: 'Analista', role: 'subagente_tipo_1', hasResponseTemplate: true }],
         chats: {},
       },
     },

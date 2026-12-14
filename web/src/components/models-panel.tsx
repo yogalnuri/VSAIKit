@@ -21,6 +21,7 @@ const sources: { source: Source; label: string }[] = [
   { source: 'openrouter', label: 'OpenRouter · Todos los modelos' },
   { source: 'ollama', label: 'Ollama' }, { source: 'lmstudio', label: 'LM Studio' },
 ];
+const builtInProviders = ['groq', 'gemini', 'openrouter', 'ollama', 'lmstudio'];
 const empty: ModelForm = {
   name: '', provider: 'openrouter', model_identifier: '', temperature: 0.2, max_tokens: 4096, is_default: false,
 };
@@ -39,6 +40,11 @@ export function ModelsPanel({ role = 'developer' }: { role?: 'administrator' | '
   const pages = Math.max(1, Math.ceil((modelPage?.total ?? 0) / pageSize));
   const loading = (!modelPage || modelPage.page !== page || modelPage.page_size !== pageSize) && !loadError;
   const catalogs = useResource(role === 'administrator' ? { kind: 'model-catalogs' } : null);
+  const providerCatalog = useResource({ kind: 'list', resource: 'llm-providers' });
+  const providerKinds = [...new Set([
+    ...builtInProviders,
+    ...(providerCatalog.data ?? []).filter((provider) => provider.enabled).map((provider) => provider.kind),
+  ])];
   const [form, setForm] = useState<ModelForm>(empty);
   const [editing, setEditing] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -197,8 +203,8 @@ export function ModelsPanel({ role = 'developer' }: { role?: 'administrator' | '
           <form onSubmit={save} className="space-y-4">
             <Field label="Nombre"><Input required disabled={managed} maxLength={1024} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label="Proveedor"><select disabled={managed} className={selectClass} value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}>
-              {['groq', 'gemini', 'openrouter', 'ollama', 'lmstudio'].map((provider) => <option key={provider} value={provider}>{provider}</option>)}
-              {!['groq', 'gemini', 'openrouter', 'ollama', 'lmstudio'].includes(form.provider) && <option value={form.provider}>{form.provider}</option>}
+              {providerKinds.map((provider) => <option key={provider} value={provider}>{provider}</option>)}
+              {!providerKinds.includes(form.provider) && <option value={form.provider}>{form.provider}</option>}
             </select></Field>
             <Field label="Identificador del modelo"><Input required disabled={managed} maxLength={1024} value={form.model_identifier} onChange={(e) => setForm({ ...form, model_identifier: e.target.value })} /></Field>
             {managed && <p className="text-xs text-slate-500">Nombre, proveedor e identificador proceden del catálogo. Las preferencias de generación se conservan al sincronizar.</p>}

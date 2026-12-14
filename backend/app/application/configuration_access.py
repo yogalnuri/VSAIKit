@@ -101,21 +101,17 @@ class GrantDeletion(Protocol):
 
 class ConfigurationDeletion:
     def __init__(
-        self, repository: ConfigurationResourceRepository, models: PhysicalDeletion, mcp: PhysicalDeletion,
+        self, repository: ConfigurationResourceRepository, mcp: PhysicalDeletion,
         agents: SoftDeletion, prompts: SoftDeletion, grants: GrantDeletion, now: Callable[[], datetime],
     ):
-        self._repository, self._models, self._mcp = repository, models, mcp
+        self._repository, self._mcp = repository, mcp
         self._agents, self._prompts, self._grants, self._now = agents, prompts, grants, now
 
     async def delete(self, role: UserRole, kind: ResourceType, item_id: UUID) -> None:
         if role != UserRole.ADMINISTRATOR:
             raise PermissionError("Administrator required")
         exists = await self._repository.exists(kind, item_id, include_deleted=True)
-        if kind == ResourceType.MODEL:
-            if exists:
-                await self._models.delete(item_id)
-            await self._grants.remove_resource_grants(kind, item_id)
-        elif kind == ResourceType.MCP:
+        if kind == ResourceType.MCP:
             if exists:
                 await self._mcp.delete(item_id)
             await self._grants.remove_resource_grants(kind, item_id)

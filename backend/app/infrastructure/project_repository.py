@@ -12,7 +12,7 @@ from app.application.projects import (
 )
 from app.models import AgentConfig, PromptTemplate, SkillPackage
 from app.models.project import (
-    Project, ProjectAgent, ProjectAgentMCP, ProjectAgentModel, ProjectAgentParent, ProjectAgentSkill, ProjectLLMProvider,
+    Project, ProjectAgent, ProjectAgentMCP, ProjectAgentParent, ProjectAgentSkill, ProjectLLMProvider,
     ProjectMCP, ProjectPrompt, ProjectSkill,
 )
 from app.infrastructure.publications import PublicationStore
@@ -27,12 +27,6 @@ class SqlAlchemyProjectRepository:
         providers = (await self._session.scalars(
             select(ProjectLLMProvider).where(ProjectLLMProvider.project_id == project.id)
         )).all()
-        agent_models = (await self._session.scalars(
-            select(ProjectAgentModel).where(ProjectAgentModel.project_id == project.id)
-        )).all()
-        skills = (await self._session.scalars(select(ProjectSkill).where(ProjectSkill.project_id == project.id))).all()
-        mcps = (await self._session.scalars(select(ProjectMCP).where(ProjectMCP.project_id == project.id))).all()
-        agents = (await self._session.scalars(select(ProjectAgent).where(ProjectAgent.project_id == project.id))).all()
         agent_skills = (await self._session.scalars(
             select(ProjectAgentSkill).where(ProjectAgentSkill.project_id == project.id)
         )).all()
@@ -54,7 +48,6 @@ class SqlAlchemyProjectRepository:
                     {str(mcp.server_id): mcp.tools_json for mcp in agent_mcps if mcp.agent_id == item.agent_id},
                     [mcp.server_id for mcp in agent_mcps if mcp.agent_id == item.agent_id],
                     [parent.parent_agent_id for parent in agent_parents if parent.agent_id == item.agent_id],
-                    next((model.llm_model_id for model in agent_models if model.agent_id == item.agent_id), None),
                 ) for item in agents
             ],
             provider_kinds=[item.provider_kind for item in providers],
@@ -113,7 +106,7 @@ class SqlAlchemyProjectRepository:
 
     async def clear_assignments(self, project_id: UUID) -> None:
         for model in (
-            ProjectAgentModel, ProjectAgentParent, ProjectAgentMCP, ProjectAgentSkill, ProjectAgent,
+            ProjectAgentParent, ProjectAgentMCP, ProjectAgentSkill, ProjectAgent,
             ProjectMCP, ProjectSkill, ProjectPrompt, ProjectLLMProvider,
         ):
             await self._session.execute(delete(model).where(model.project_id == project_id))
@@ -146,7 +139,7 @@ class SqlAlchemyProjectRepository:
             agents=[{
                 "agent_id": item.agent_id, "prompt_id": item.prompt_id, "skill_ids": item.skill_ids,
                 "allowed_mcp_ids": item.mcp_ids, "mcp_tools_json": item.mcp_tools,
-                "parent_agent_ids": item.parent_ids, "llm_model_id": item.llm_model_id,
+                "parent_agent_ids": item.parent_ids,
             } for item in assignments.agents],
         ).model_dump(mode="json")
         payload["workflows"] = (state.draft_snapshot if state and state.draft_snapshot else current).get("workflows", [])
@@ -212,9 +205,6 @@ class SqlAlchemyProjectRepository:
             (ProjectAgent, ("agent_id",), [
                 {"agent_id": item.agent_id, "prompt_id": item.prompt_id} for item in assignments.agents
             ]),
-            (ProjectAgentModel, ("agent_id",), [
-                {"agent_id": item.agent_id, "llm_model_id": item.llm_model_id} for item in assignments.agents
-            ]),
             (ProjectAgentSkill, ("agent_id", "skill_id"), [
                 {"agent_id": agent.agent_id, "skill_id": item}
                 for agent in assignments.agents for item in agent.skill_ids
@@ -235,7 +225,7 @@ class SqlAlchemyProjectRepository:
                                    model.project_id == project_id))).all()}
             desired[model] = {tuple(value[key] for key in keys): value for value in values}
         # Conserva IDs de relaciones sin cambios y respeta las FK compuestas en cada flush.
-        for model in (ProjectAgentParent, ProjectAgentMCP, ProjectAgentSkill, ProjectAgentModel, ProjectAgent):
+        for model in (ProjectAgentParent, ProjectAgentMCP, ProjectAgentSkill, ProjectAgent):
             for key, row in existing[model].items():
                 if key not in desired[model]:
                     await self._session.delete(row)

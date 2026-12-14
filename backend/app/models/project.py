@@ -51,21 +51,6 @@ class ProjectLLMProvider(Base):
     provider_kind: Mapped[str] = mapped_column(String(50))
 
 
-class ProjectAgentModel(Base):
-    __tablename__ = "project_agent_models"
-    __table_args__ = (
-        UniqueConstraint("project_id", "agent_id", name="uq_project_agent_model"),
-        ForeignKeyConstraint(
-            ["project_id", "agent_id"], ["project_agents.project_id", "project_agents.agent_id"],
-            name="fk_project_agent_model_agent", ondelete="CASCADE",
-        ),
-    )
-
-    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
-    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_configs.id", ondelete="RESTRICT"))
-    llm_model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("llm_model_configs.id", ondelete="RESTRICT"))
-
-
 class ProjectMCP(Base):
     __tablename__ = "project_mcps"
     __table_args__ = (UniqueConstraint("project_id", "server_id", name="uq_project_mcp"),)

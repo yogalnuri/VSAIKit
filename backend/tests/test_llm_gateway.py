@@ -4,17 +4,14 @@ from unittest.mock import AsyncMock, Mock
 import litellm
 import pytest
 
+from app.application.llm import LLMRoute
 from app.core.config import settings
 from app.domain.errors import LLMGatewayError
-from app.models import LLMModelConfig
 from app.services.llm_gateway import LLMGateway
 
 
 def model(provider="groq", identifier="groq/test"):
-    return LLMModelConfig(
-        name="test", provider=provider, model_identifier=identifier,
-        temperature=0.1, max_tokens=123,
-    )
+    return LLMRoute(provider=provider, model_identifier=identifier, temperature=0.1, max_tokens=123)
 
 
 def response():

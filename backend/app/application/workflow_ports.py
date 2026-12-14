@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 from uuid import UUID
 from app.application.knowledge import CheckAccess, KnowledgeMatch
+from app.application.llm import LLMRoute
 from app.domain.knowledge import KnowledgeScope
 
 from app.application.workflow_state import AgentWorkflowState
@@ -14,7 +15,6 @@ class WorkflowAgent:
     id: UUID
     name: str
     description: str | None
-    llm_model_id: UUID | None
     prompt_id: UUID | None
     tools: list[str]
     agent_sections: dict[str, str]
@@ -24,17 +24,6 @@ class WorkflowAgent:
     mcp_tools_json: dict[str, list[str]]
     routing_instructions: str
     role: str
-
-
-@dataclass(frozen=True)
-class WorkflowModel:
-    id: UUID
-    name: str
-    provider: str
-    model_identifier: str
-    temperature: float
-    max_tokens: int
-    is_available: bool
 
 
 @dataclass(frozen=True)
@@ -80,7 +69,6 @@ class WorkflowExecution:
 class WorkflowRepository(Protocol):
     async def agents_for_role(self, role: str, project_id: UUID) -> list[WorkflowAgent]: ...
     async def child_agents(self, parent_id: UUID, project_id: UUID) -> list[WorkflowAgent]: ...
-    async def model(self, item_id: UUID) -> WorkflowModel | None: ...
     async def prompt(self, item_id: UUID) -> WorkflowPrompt | None: ...
     async def skill(self, item_id: UUID) -> WorkflowSkill | None: ...
     async def mcp_server(self, item_id: UUID) -> WorkflowMCPServer | None: ...
@@ -91,7 +79,7 @@ class WorkflowRepository(Protocol):
 
 class WorkflowGateway(Protocol):
     async def generate(
-        self, model: WorkflowModel, messages: list[dict[str, Any]],
+        self, model: LLMRoute, messages: list[dict[str, Any]],
         response_format: dict[str, Any] | None = None, tools: list[dict[str, Any]] | None = None,
         *, execution_id: UUID | None = None, role: str | None = None,
     ) -> dict[str, Any]: ...

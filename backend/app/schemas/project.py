@@ -11,7 +11,6 @@ class ProjectAgentAssignment(BaseModel):
 
     agent_id: UUID
     prompt_id: UUID | None = None
-    llm_model_id: UUID
     skill_ids: list[UUID] = Field(default_factory=list, max_length=100)
     allowed_mcp_ids: list[UUID] = Field(default_factory=list, max_length=100)
     mcp_tools_json: dict[str, list[str]] = Field(default_factory=dict)
@@ -86,6 +85,10 @@ class ProjectWrite(BaseModel):
         return self
 
 
+class ProjectCreateOrUpdate(ProjectWrite):
+    pass
+
+
 class ProjectRead(ProjectWrite):
     id: UUID
     owner_id: UUID
@@ -119,19 +122,6 @@ class ProjectBundleAgent(BaseModel):
     template_content: str
     response_template: str = ""
     response_template_name: str = ""
-    llm_model_id: UUID | None = None
-
-
-class ProjectBundleModel(BaseModel):
-    """Model reference only: the developer supplies their own provider credentials locally."""
-
-    id: UUID
-    name: str
-    provider: str
-    model_identifier: str
-    temperature: float
-    max_tokens: int
-    is_available: bool
 
 
 class ProjectBundleProvider(BaseModel):
@@ -189,7 +179,6 @@ class ProjectBundle(BaseModel):
     prompts: list[ProjectBundlePrompt]
     skills: list[ProjectBundleSkill]
     mcp_servers: list[ProjectBundleMCP]
-    models: list[ProjectBundleModel]
     providers: list[ProjectBundleProvider]
     workflows: list[ProjectWorkflowRead]
     knowledge: list[ProjectBundleKnowledgeChunk]

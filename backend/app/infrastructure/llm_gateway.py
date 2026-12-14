@@ -5,9 +5,8 @@ from uuid import UUID
 import litellm
 
 from app.core.config import settings
-from app.application.llm import allows_unpriced_model, validate_model_route
+from app.application.llm import LLMRoute, allows_unpriced_model, validate_model_route
 from app.domain.errors import LLMGatewayError
-from app.models import LLMModelConfig
 from app.infrastructure.langfuse_observability import observe_generation, record_usage
 
 logger = logging.getLogger(__name__)
@@ -16,7 +15,7 @@ logger = logging.getLogger(__name__)
 class LLMGateway:
     async def generate(
         self,
-        model_config: LLMModelConfig,
+        model_config: LLMRoute,
         messages: list[dict[str, Any]],
         response_format: dict[str, Any] | None = None,
         tools: list[dict[str, Any]] | None = None,
@@ -31,7 +30,7 @@ class LLMGateway:
 
     async def _generate(
         self,
-        model_config: LLMModelConfig,
+        model_config: LLMRoute,
         messages: list[dict[str, Any]],
         response_format: dict[str, Any] | None,
         tools: list[dict[str, Any]] | None,

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.db.base import Base
 from app.db.seed import DEMO_EMAIL, DEMO_PASSWORD, run_seed
-from app.models import LLMModelConfig, MCPServerConfig, PromptTemplate, User
+from app.models import MCPServerConfig, PromptTemplate, User
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DATABASE_URL"), reason="DATABASE_URL is required for database tests"
@@ -45,12 +45,6 @@ async def test_seed_values_and_agent_links(session: AsyncSession):
     assert user.hashed_password is not None
     assert bcrypt.checkpw(DEMO_PASSWORD.encode(), user.hashed_password.encode())
 
-    models = (await session.execute(select(LLMModelConfig))).scalars().all()
-    assert {(m.provider, m.model_identifier, m.temperature, m.is_default) for m in models} == {
-        ("groq", "groq/llama-3.3-70b-versatile", 0.1, True),
-        ("gemini", "gemini/gemini-2.5-flash", 0.2, False),
-        ("ollama", "ollama/qwen2.5-coder:7b", 0.1, False),
-    }
     prompts = (await session.execute(select(PromptTemplate))).scalars().all()
     assert {p.slug for p in prompts} == {
         "router-triage", "architect-estimator", "developer-coder"
@@ -83,5 +77,5 @@ async def test_seed_is_idempotent_and_preserves_edits_and_deletions(
     assert user.full_name == "Edited name"
     assert user.hashed_password == original_hash
     assert prompt.system_prompt == "Edited prompt"
-    for model, count in ((User, 1), (LLMModelConfig, 3), (PromptTemplate, 3), (MCPServerConfig, 1)):
+    for model, count in ((User, 1), (PromptTemplate, 3), (MCPServerConfig, 1)):
         assert await session.scalar(select(func.count()).select_from(model)) == count

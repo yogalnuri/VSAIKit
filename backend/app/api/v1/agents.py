@@ -25,9 +25,9 @@ async def locked_agent(session: AsyncSession, item_id: UUID) -> Agent:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-async def validate_references(session: AsyncSession, model_id: UUID | None, prompt_id: UUID | None, draft: bool = False) -> None:
+async def validate_references(session: AsyncSession, prompt_id: UUID | None, draft: bool = False) -> None:
     try:
-        await agent_service(session).validate_references(model_id, prompt_id, draft)
+        await agent_service(session).validate_references(prompt_id, draft)
     except AgentInvalid as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

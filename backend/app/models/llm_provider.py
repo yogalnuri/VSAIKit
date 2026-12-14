@@ -13,5 +13,7 @@ class LLMProvider(Base):
     display_name: Mapped[str] = mapped_column(String(200))
     base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    is_local: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    auth_type: Mapped[str] = mapped_column(String(30), default="api_key", server_default="api_key")
     created_by: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="", server_default="")

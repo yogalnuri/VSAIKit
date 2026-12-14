@@ -214,6 +214,7 @@ export function ProjectsPanel() {
                 agents: form.agents.map((agent) => modelsFor(ids).some((model) => model.id === agent.llm_model_id) ? agent : { ...agent, llm_model_id: '' }),
               })} />
             <p className="text-xs text-slate-500">Solo se podrán elegir modelos de estos proveedores. Los proveedores se gestionan en el catálogo de Modelos IA.</p>
+            {enabledProviders.length === 0 && <p className="text-xs text-amber-700">No hay proveedores IA activos. Añádelos en la sección Modelos IA antes de asignar modelos a los agentes.</p>}
             <section className="space-y-3"><h3 className="font-semibold">MCP disponibles para este proyecto</h3>
               <MCPToolPicker selection="combo" label="MCP del proyecto" servers={servers.data}
                 ids={form.allowed_mcp_ids} tools={form.mcp_tools_json} onChange={changeMCP} />

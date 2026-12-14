@@ -6,23 +6,19 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db
-from app.api.v1 import agents, mcp_servers, models, prompts
+from app.api.v1 import agents, mcp_servers, prompts
 from app.application.configuration_access import (
     ConfigurationInvalid, ConfigurationNotFound, Identified,
 )
 from app.application.agents import AgentConflict, AgentNotFound
-from app.application.models import ModelConflict, ModelNotFound
 from app.application.mcp_servers import MCPServerConflict, MCPServerNotFound
 from app.application.prompts import PromptConflict, PromptNotFound
 from app.composition import configuration_access, configuration_deletion, mcp_server_service
-from app.domain.model_catalog import ModelSource
 from app.identity.api import CurrentUser, IdentityRoute, Session, Token, require_admin, require_execution_access
 from app.identity.tokens import execution_allowed
 from app.identity.grants import ResourceType, authorize_resource
 from app.schemas.configuration import (
     AgentCreate, AgentRead, AgentUpdate, AgentVersionRead, AgentVersionSummary,
-    LLMModelCreate, LLMModelPage, LLMModelRead, LLMModelUpdate,
-    ModelCatalogStatus, ModelCatalogSync,
     MCPRegistryPage, MCPRegistryStatus, MCPServerCreate, MCPServerRead, MCPServerUpdate, MCPToolRead,
     PromptCreate, PromptRead, PromptUpdate, PromptVersionRead, PromptVersionSummary,
 )
@@ -56,71 +52,10 @@ async def _delete(session: AsyncSession, identity: AsyncSession, actor: CurrentU
         await configuration_deletion(session, identity).delete(actor.role, kind, item_id)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except (AgentNotFound, ModelNotFound, MCPServerNotFound, PromptNotFound) as exc:
+    except (AgentNotFound, MCPServerNotFound, PromptNotFound) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (AgentConflict, ModelConflict, MCPServerConflict, PromptConflict) as exc:
+    except (AgentConflict, MCPServerConflict, PromptConflict) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-@router.get("/models", response_model=list[LLMModelRead])
-async def list_models(session: DB, identity: Session, actor: CurrentUser):
-    return await visible(await models.list_models(session), identity, actor, ResourceType.MODEL)
-
-
-@router.get("/models/page", response_model=LLMModelPage)
-async def paged_models(
-    session: DB, identity: Session, actor: CurrentUser,
-    page: Annotated[int, Query(ge=1, le=2147483647)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
-    source: ModelSource | None = None,
-    q: Annotated[str, Query(max_length=200)] = "",
-):
-    visible_ids = await _access(session, identity, actor).visible_ids(actor.role, ResourceType.MODEL)
-    return await models.model_page(session, page, page_size, visible_ids, source=source, q=q)
-
-
-@router.post("/models", response_model=LLMModelRead, status_code=status.HTTP_201_CREATED)
-async def create_model(payload: LLMModelCreate, session: DB, actor: CurrentUser):
-    require_admin(actor)
-    return await models.create_model(payload, session)
-
-
-@router.get("/models/catalogs", response_model=list[ModelCatalogStatus])
-async def model_catalogs(session: DB, actor: CurrentUser):
-    require_admin(actor)
-    return await models.catalog_status(session)
-
-
-@router.post("/models/sync")
-async def sync_models(payload: ModelCatalogSync, session: DB, actor: CurrentUser):
-    require_admin(actor)
-    return await models.synchronize_catalog(payload, session)
-
-
-@router.get("/models/{item_id}", response_model=LLMModelRead)
-async def read_model(item_id: UUID, session: DB, identity: Session, actor: CurrentUser):
-    await require_resource(identity, actor, ResourceType.MODEL, item_id)
-    return await models.read_model(item_id, session)
-
-
-@router.patch("/models/{item_id}", response_model=LLMModelRead)
-@router.put("/models/{item_id}", response_model=LLMModelRead)
-async def update_model(item_id: UUID, payload: LLMModelUpdate, session: DB,
-                       identity: Session, actor: CurrentUser):
-    await require_resource(identity, actor, ResourceType.MODEL, item_id, modify=True)
-    return await models.update_model(item_id, payload, session)
-
-
-@router.delete("/models/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_model(item_id: UUID, session: DB, identity: Session, actor: CurrentUser):
-    await _delete(session, identity, actor, ResourceType.MODEL, item_id)
-    return Response(status_code=204)
-
-
-@router.post("/models/{item_id}/test", dependencies=[Depends(require_execution_access)])
-async def test_model(item_id: UUID, session: DB, identity: Session, actor: CurrentUser):
-    await require_resource(identity, actor, ResourceType.MODEL, item_id, modify=True)
-    return await models.test_model(item_id, session)
 
 
 @router.get("/prompts", response_model=list[PromptRead])

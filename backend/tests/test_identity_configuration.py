@@ -6,8 +6,8 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from app.identity.resource_lookup import resource_lookup
+from app.identity.skills import router as skills_router
 
 from app.api.deps import get_db
 from app.db.base import Base
@@ -15,7 +15,7 @@ from app.domain.authorization import UserRole
 from app.identity.api import router as identity_router
 from app.identity.configuration import router as configuration_router
 from app.identity.grants import ResourceType, authorize_resource
-from app.identity.models import GroupMembership, IdentityGroup, IdentityUser, ResourceGrant
+from app.identity.models import GroupMembership, IdentityGroup, IdentityUser
 from app.identity.resource_lookup import resource_lookup
 from app.identity.skills import router as skills_router
 from app.identity.publications import router as publications_router
@@ -92,20 +92,10 @@ async def test_configuration_permissions_and_agent_references(identity_session, 
     developer_headers = headers[UserRole.DEVELOPER]
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        model_data = {"name": "First", "provider": "synthetic", "model_identifier": "synthetic/model"}
-        assert (await client.get("/api/v1/models")).status_code == 401
-        assert (await client.post("/api/v1/models", json=model_data, headers=manager_headers)).status_code == 403
-        model = (await client.post("/api/v1/models", json=model_data, headers=admin_headers)).json()
+        assert (await client.get("/api/v1/agents", headers=developer_headers)).status_code == 200
         configuration_headers = {
             "Authorization": f"Bearer {create_token(users[UserRole.ADMINISTRATOR], 'access', 'configuration')}"
         }
-        assert (await client.get("/api/v1/models", headers=configuration_headers)).status_code == 200
-        assert (await client.post(
-            f"/api/v1/models/{model['id']}/test", headers=configuration_headers,
-        )).status_code == 403
-        second = (await client.post(
-            "/api/v1/models", json={**model_data, "name": "Second"}, headers=admin_headers
-        )).json()
         prompt = (await client.post("/api/v1/prompts", json={
             "slug": "example", "system_prompt": "System", "user_prompt_template": "{ticket}",
         }, headers=admin_headers)).json()
@@ -117,18 +107,14 @@ async def test_configuration_permissions_and_agent_references(identity_session, 
             "name": "Example", "role": "router",
             "prompt_id": prompt["id"], "allowed_mcp_ids": [mcp["id"]],
         }, headers=admin_headers)).json()
-        assert (await client.get("/api/v1/models", headers=developer_headers)).json() == []
         assert (await client.get(f"/api/v1/agents/{agent['id']}", headers=developer_headers)).status_code == 404
-        for kind, resource in (("model", model), ("prompt", prompt), ("mcp", mcp), ("agent", agent)):
+        for kind, resource in (("prompt", prompt), ("mcp", mcp), ("agent", agent)):
             path = f"/api/v1/groups/{group.id}/resources/{kind}/{resource['id']}"
             assert (await client.put(path, headers=admin_headers)).status_code == 204
-        listed = (await client.get("/api/v1/models", headers=developer_headers)).json()
-        assert [item["id"] for item in listed] == [model["id"]]
         assert (await client.get(f"/api/v1/mcp-servers/{mcp['id']}", headers=developer_headers)).json()[
             "env_vars_json"
         ] == {"SECRET": "********"}
         for resource, item, changes in (
-            ("models", model, {"name": "Denied"}),
             ("prompts", prompt, {"system_prompt": "Denied"}),
             ("mcp-servers", mcp, {"name": "Denied"}),
             ("agents", agent, {"name": "Denied"}),
@@ -156,14 +142,9 @@ async def test_configuration_permissions_and_agent_references(identity_session, 
             assert await assigned_skill_instructions(
                 skill_session, uuid.UUID(agent["id"]), allowed
             ) == []
-        other_grant = f"/api/v1/groups/{other.id}/resources/model/{model['id']}"
-        assert (await client.put(other_grant, headers=admin_headers)).status_code == 204
         assert (await client.patch(
-            f"/api/v1/models/{model['id']}", json={"name": "Denied"}, headers=manager_headers,
+            f"/api/v1/agents/{agent['id']}", json={"name": "Denied"}, headers=manager_headers,
         )).status_code == 404
-        assert (await client.delete(f"/api/v1/models/{model['id']}", headers=manager_headers)).status_code == 403
-        # La edición del agente todavía es draft: el modelo activo conserva su FK.
-        assert (await client.delete(f"/api/v1/models/{model['id']}", headers=admin_headers)).status_code == 409
         assert (await client.post(
             publication_path + "/publish",
             json={"expected_draft_revision": publication["draft_revision"]}, headers=manager_headers,
@@ -175,11 +156,3 @@ async def test_configuration_permissions_and_agent_references(identity_session, 
             assert (await client.delete(skill_grant, headers=admin_headers)).status_code == 204
             with pytest.raises(PermissionError):
                 await assigned_skill_instructions(skill_session, uuid.UUID(agent["id"]), allowed)
-        assert (await client.delete(f"/api/v1/models/{model['id']}", headers=admin_headers)).status_code == 204
-        assert (await client.delete(f"/api/v1/models/{model['id']}", headers=admin_headers)).status_code == 204
-        assert (await client.get(f"/api/v1/models/{model['id']}", headers=admin_headers)).status_code == 404
-    grants = (await session.scalars(select(ResourceGrant).where(
-        ResourceGrant.resource_type == ResourceType.MODEL.value,
-        ResourceGrant.resource_id == uuid.UUID(model["id"]),
-    ))).all()
-    assert grants == []

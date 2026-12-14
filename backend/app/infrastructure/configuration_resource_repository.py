@@ -6,10 +6,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.authorization import ResourceType
-from app.models import AgentConfig, LLMModelConfig, MCPServerConfig, PromptTemplate, SkillPackage
+from app.models import AgentConfig, MCPServerConfig, PromptTemplate, SkillPackage
 
 _MODELS = {
-    ResourceType.AGENT: AgentConfig, ResourceType.MODEL: LLMModelConfig,
+    ResourceType.AGENT: AgentConfig,
     ResourceType.MCP: MCPServerConfig, ResourceType.PROMPT: PromptTemplate, ResourceType.SKILL: SkillPackage,
 }
 

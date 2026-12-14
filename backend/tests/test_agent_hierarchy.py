@@ -6,14 +6,14 @@ from uuid import uuid4
 import pytest
 
 from app.application.workflow import AgentWorkflow
-from app.application.workflow_ports import WorkflowAgent, WorkflowModel, WorkflowPrompt
+from app.application.workflow_ports import WorkflowAgent, WorkflowPrompt
 
 pytestmark = pytest.mark.asyncio
 
 
 def make_agent(role: str, routing: str = "") -> WorkflowAgent:
     return WorkflowAgent(
-        id=uuid4(), name=f"{role}-agent", description=None, llm_model_id=uuid4(), prompt_id=uuid4(),
+        id=uuid4(), name=f"{role}-agent", description=None, prompt_id=uuid4(),
         tools=[], agent_sections={}, template_content="Agent instructions", requires_approval=False,
         allowed_mcp_ids=[], mcp_tools_json={}, role=role, routing_instructions=routing,
     )
@@ -23,10 +23,6 @@ class FakeRepository:
     def __init__(self, agents: list[WorkflowAgent], children: dict | None = None):
         self.agents = agents
         self.children = children or {}
-        self.model_row = WorkflowModel(
-            id=uuid4(), name="model", provider="groq", model_identifier="m",
-            temperature=0.0, max_tokens=100, is_available=True,
-        )
         self.prompt_row = WorkflowPrompt(
             id=uuid4(), is_active=True, is_draft=False, is_deleted=False,
             system_prompt="System prompt", user_prompt_template="Ticket: {ticket}",
@@ -40,9 +36,6 @@ class FakeRepository:
 
     async def save(self, state, status: str) -> bool:
         return True
-
-    async def model(self, item_id):
-        return self.model_row
 
     async def prompt(self, item_id):
         return self.prompt_row
@@ -67,7 +60,10 @@ def workflow_with(agents, answer_text="{}", children=None):
     ), gateway
 
 
-PROJECT_OPTIONS = {"project_id": str(uuid4())}
+PROJECT_OPTIONS = {
+    "project_id": str(uuid4()),
+    "model": {"provider": "groq", "model_identifier": "m", "temperature": 0.0, "max_tokens": 100},
+}
 
 
 async def test_child_agents_follow_project_parent_relation():

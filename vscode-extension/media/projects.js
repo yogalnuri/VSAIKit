@@ -82,6 +82,10 @@
       byId('project-name').textContent = state.project.name;
       byId('project-description').textContent = state.project.description || '';
       byId('project-state').textContent = 'Estado: descargado, pendiente de instalar';
+      byId('agent-list').replaceChildren(
+        ...state.agents.map((agent) => element('li', '', agent.name + (agent.role ? ` (${agent.role})` : '')))
+      );
+      if (!state.agents.length) byId('agent-list').replaceChildren(element('li', '', 'El proyecto no tiene agentes asignados.'));
       if (directoryProject !== state.project.id) {
         directoryProject = state.project.id;
         byId('response-directory').value =

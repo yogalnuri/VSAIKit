@@ -6,11 +6,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.workflow_ports import (
-    WorkflowAgent, WorkflowExecution, WorkflowMCPServer, WorkflowModel, WorkflowPrompt, WorkflowSkill,
+    WorkflowAgent, WorkflowExecution, WorkflowMCPServer, WorkflowPrompt, WorkflowSkill,
 )
 from app.application.workflow_state import AgentWorkflowState
-from app.models import AgentConfig, ExecutionRun, LLMModelConfig, MCPServerConfig, PromptTemplate, SkillPackage
-from app.models.project import ProjectAgent, ProjectAgentModel, ProjectAgentParent
+from app.models import AgentConfig, ExecutionRun, MCPServerConfig, PromptTemplate, SkillPackage
+from app.models.project import ProjectAgent, ProjectAgentParent
 
 
 class SqlAlchemyWorkflowRepository:
@@ -19,48 +19,33 @@ class SqlAlchemyWorkflowRepository:
 
     async def agents_for_role(self, role: str, project_id: UUID) -> list[WorkflowAgent]:
         return await self._agents(
-            select(AgentConfig, ProjectAgentModel.llm_model_id).join(
+            select(AgentConfig).join(
                 ProjectAgent, ProjectAgent.agent_id == AgentConfig.id,
-            ).outerjoin(
-                ProjectAgentModel,
-                (ProjectAgentModel.agent_id == AgentConfig.id) & (ProjectAgentModel.project_id == project_id),
             ).where(ProjectAgent.project_id == project_id, AgentConfig.role == role)
         )
 
     async def child_agents(self, parent_id: UUID, project_id: UUID) -> list[WorkflowAgent]:
         return await self._agents(
-            select(AgentConfig, ProjectAgentModel.llm_model_id).join(
+            select(AgentConfig).join(
                 ProjectAgentParent,
                 (ProjectAgentParent.agent_id == AgentConfig.id)
                 & (ProjectAgentParent.project_id == project_id),
-            ).outerjoin(
-                ProjectAgentModel,
-                (ProjectAgentModel.agent_id == AgentConfig.id) & (ProjectAgentModel.project_id == project_id),
             ).where(ProjectAgentParent.parent_agent_id == parent_id)
         )
 
     async def _agents(self, query) -> list[WorkflowAgent]:
-        rows = (await self._session.execute(
+        rows = (await self._session.scalars(
             query.where(AgentConfig.is_draft.is_(False), AgentConfig.deleted_at.is_(None))
             .order_by(AgentConfig.name)
             .execution_options(populate_existing=True)
         )).all()
         return [
             WorkflowAgent(
-                a.id, a.name, a.description, model_id, a.prompt_id, list(a.tools or []),
+                a.id, a.name, a.description, a.prompt_id, list(a.tools or []),
                 dict(a.agent_sections or {}), a.template_content, a.requires_approval,
                 list(a.allowed_mcp_ids), dict(a.mcp_tools_json), a.routing_instructions, a.role,
-            ) for a, model_id in rows
+            ) for a in rows
         ]
-
-    async def model(self, item_id: UUID) -> WorkflowModel | None:
-        model = await self._session.get(LLMModelConfig, item_id, populate_existing=True)
-        if model is None:
-            return None
-        return WorkflowModel(
-            model.id, model.name, model.provider, model.model_identifier, model.temperature,
-            model.max_tokens, model.is_available,
-        )
 
     async def prompt(self, item_id: UUID) -> WorkflowPrompt | None:
         prompt = await self._session.get(PromptTemplate, item_id, populate_existing=True)

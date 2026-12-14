@@ -33,6 +33,10 @@ function allowed(method: string, parts: string[]): boolean {
     return parts.length === 5 && action === 'agents' && uuid.test(parts[3]) &&
       parts[4] === 'effective' && method === 'GET';
   }
+  if (resource === 'llm-providers') {
+    if (parts.length === 1) return ['GET', 'POST'].includes(method);
+    return parts.length === 2 && uuid.test(id) && ['GET', 'PATCH', 'DELETE'].includes(method);
+  }
   if (resource === 'trash') {
     return (parts.length === 1 && method === 'GET') ||
       (parts.length === 4 && ['agents', 'prompts', 'skills'].includes(id) &&

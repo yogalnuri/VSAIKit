@@ -6,13 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.health import DatabaseUnavailable, check_database
 from app.api.deps import get_db
-from app.api.v1 import agents, auth, executions, knowledge, mcp_servers, models, prompts, publications
+from app.api.v1 import agents, auth, executions, knowledge, mcp_servers, prompts, publications
 from app.composition import database_probe
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 router.include_router(auth.router)
-router.include_router(models.router)
 router.include_router(prompts.router)
 router.include_router(mcp_servers.router)
 router.include_router(agents.router)

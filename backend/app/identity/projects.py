@@ -16,11 +16,11 @@ from app.identity.api import CurrentUser, IdentityRoute, Session
 from app.identity.grants import authorize_resource, granted_resource_ids
 from app.identity.models import IdentityUser
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
-from app.models import AgentConfig, KnowledgeChunk, LLMModelConfig, LLMProvider, MCPServerConfig, PromptTemplate, SkillPackage
+from app.models import AgentConfig, KnowledgeChunk, LLMProvider, MCPServerConfig, PromptTemplate, SkillPackage
 from app.models.project import Project, ProjectAgent, ProjectAgentParent, ProjectWorkflow
 from app.schemas.project import (
-    ProjectAgentEffective, ProjectBundle, ProjectBundleAgent, ProjectBundleMCP, ProjectBundleModel, ProjectBundleProvider,
-    ProjectBundlePrompt, ProjectBundleSkill, ProjectBundleKnowledgeChunk, ProjectRead, ProjectWrite,
+    ProjectAgentEffective, ProjectBundle, ProjectBundleAgent, ProjectBundleMCP, ProjectBundleProvider,
+    ProjectBundlePrompt, ProjectBundleSkill, ProjectBundleKnowledgeChunk, ProjectCreateOrUpdate, ProjectRead, ProjectWrite,
 )
 from app.services.projects import (
     Authorize, effective_schema, project_read_schema, project_write_data,
@@ -246,7 +246,7 @@ async def persist(
 
 
 @router.post("", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)
-async def create_project(payload: ProjectWrite, session: DB, identity: Session, actor: CurrentUser):
+async def create_project(payload: ProjectCreateOrUpdate, session: DB, identity: Session, actor: CurrentUser):
     try:
         result = await project_service(session, resource_authorizer(identity, actor)).create(
             _actor(actor), project_write_data(payload)
@@ -273,7 +273,7 @@ async def get_project(item_id: UUID, session: DB, actor: CurrentUser):
 
 
 @router.put("/{item_id}", response_model=ProjectRead)
-async def update_project(item_id: UUID, payload: ProjectWrite, session: DB, identity: Session, actor: CurrentUser):
+async def update_project(item_id: UUID, payload: ProjectCreateOrUpdate, session: DB, identity: Session, actor: CurrentUser):
     try:
         await permitted_project(session, actor, item_id, lock=True)
         await require_workflow_agents_preserved(session, item_id, payload)
@@ -354,19 +354,7 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
             tools=list(agent.tools), requires_approval=agent.requires_approval,
             routing_instructions=agent.routing_instructions,
             agent_sections=dict(agent.agent_sections), template_content=agent.template_content,
-            llm_model_id=item.llm_model_id,
             response_template=agent.response_template, response_template_name=agent.response_template_name,
-        ))
-    model_ids = {item.llm_model_id for item in effective if item.llm_model_id is not None}
-    models = []
-    for model_id in model_ids:
-        await resource_authorizer(identity, actor)(ResourceType.MODEL, model_id)
-        model = await session.get(LLMModelConfig, model_id)
-        if model is None:
-            raise HTTPException(status_code=409, detail="Un modelo del proyecto ya no está disponible.")
-        models.append(ProjectBundleModel(
-            id=model.id, name=model.name, provider=model.provider, model_identifier=model.model_identifier,
-            temperature=model.temperature, max_tokens=model.max_tokens, is_available=model.is_available,
         ))
     providers = []
     for kind in data.assignments.provider_kinds:
@@ -424,6 +412,6 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
         await resource_authorizer(identity, actor)(ResourceType.AGENT, agent.id)
     return ProjectBundle(
         project=project_read_schema(data), agents=agents, prompts=prompts, skills=skills,
-        mcp_servers=mcp_servers, models=models, providers=providers, workflows=[workflow_schema(item) for item in workflows],
+        mcp_servers=mcp_servers, providers=providers, workflows=[workflow_schema(item) for item in workflows],
         knowledge=knowledge,
     )

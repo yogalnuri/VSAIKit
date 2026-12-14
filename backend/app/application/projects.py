@@ -40,12 +40,6 @@ class SkillResource:
 
 
 @dataclass(frozen=True)
-class ModelResource:
-    resource: Resource
-    provider: str
-
-
-@dataclass(frozen=True)
 class AgentAssignment:
     agent_id: UUID
     prompt_id: UUID | None
@@ -53,7 +47,6 @@ class AgentAssignment:
     mcp_tools: dict[str, list[str]]
     mcp_ids: list[UUID]
     parent_ids: list[UUID] = field(default_factory=list)
-    llm_model_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -73,7 +66,6 @@ class EffectiveAgent:
     prompt_id: UUID | None
     skill_ids: list[UUID]
     mcp_tools: dict[str, list[str]]
-    llm_model_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -153,7 +145,7 @@ class ProjectAssignmentService:
     async def require_published(self, kind: ResourceType, item_id: UUID) -> ProjectResource:
         await self._authorize(kind, item_id)
         item = await self._repository.resource(kind, item_id)
-        details = item.resource if isinstance(item, (AgentResource, SkillResource, ModelResource)) else item
+        details = item.resource if isinstance(item, (AgentResource, SkillResource)) else item
         if details is None or details.deleted_at is not None or details.is_draft or not details.is_active:
             raise ProjectAssignmentError("El recurso debe existir, estar publicado y activo para asignarlo al proyecto.")
         return item
@@ -185,21 +177,12 @@ class ProjectAssignmentService:
         for server_id in merged_tools:
             await self._authorize(ResourceType.MCP, UUID(server_id))
         await normalize_bindings(self._bindings, list(merged_tools), merged_tools)
-        return EffectiveAgent(project_id, agent.resource.id, prompt_id, skill_ids, merged_tools, assignment.llm_model_id)
-
-    async def require_agent_model(self, assignment: AgentAssignment, provider_kinds: set[str]) -> None:
-        if assignment.llm_model_id is None:
-            raise ProjectAssignmentError("Cada agente asignado al proyecto necesita un modelo.")
-        model = await self.require_published(ResourceType.MODEL, assignment.llm_model_id)
-        if not isinstance(model, ModelResource):
-            raise ProjectAssignmentError("El modelo asignado no es válido.")
-        if model.provider not in provider_kinds:
-            raise ProjectAssignmentError("El modelo del agente debe pertenecer a un proveedor permitido en el proyecto.")
+        return EffectiveAgent(project_id, agent.resource.id, prompt_id, skill_ids, merged_tools)
 
     async def validate(self, project_id: UUID, assignments: ProjectAssignments) -> None:
         enabled = await self._repository.enabled_provider_kinds()
         if not set(assignments.provider_kinds).issubset(enabled):
-            raise ProjectAssignmentError("Los proveedores del proyecto deben existir y estar habilitados en el catálogo.")
+            raise ProjectAssignmentError("Los proveedores del proyecto deben estar habilitados en el catálogo.")
         for item in assignments.prompt_ids:
             await self.require_published(ResourceType.PROMPT, item)
         for item in assignments.skill_ids:
@@ -207,9 +190,7 @@ class ProjectAssignmentService:
         for item in assignments.mcp_ids:
             await self._authorize(ResourceType.MCP, item)
         await normalize_bindings(self._bindings, assignments.mcp_ids, assignments.mcp_tools)
-        provider_kinds = set(assignments.provider_kinds)
         for assignment in assignments.agents:
-            await self.require_agent_model(assignment, provider_kinds)
             await self.effective_agent(project_id, assignment, assignments.mcp_tools)
         roles: dict[UUID, str] = {}
         for assignment in assignments.agents:

@@ -7,9 +7,10 @@ from time import perf_counter
 from typing import Any, Literal
 from uuid import UUID
 
+from app.application.llm import LLMRoute
 from app.application.workflow_ports import (
     WorkflowAgent, WorkflowGateway, WorkflowKnowledge, WorkflowMCP,
-    WorkflowMCPServer, WorkflowModel, WorkflowPrompt, WorkflowRepository, WorkflowRunner,
+    WorkflowMCPServer, WorkflowPrompt, WorkflowRepository, WorkflowRunner,
 )
 from app.application.workflow_state import AgentWorkflowState
 from app.domain.authorization import ResourceType, WorkflowAccess
@@ -20,6 +21,21 @@ logger = logging.getLogger(__name__)
 
 class WorkflowError(Exception):
     pass
+
+
+def _model_route(state: AgentWorkflowState) -> LLMRoute:
+    raw = state.get("run_options", {}).get("model")
+    if not isinstance(raw, dict):
+        raise WorkflowError("Missing model selection for execution")
+    try:
+        return LLMRoute(
+            provider=str(raw["provider"]),
+            model_identifier=str(raw["model_identifier"]),
+            temperature=float(raw.get("temperature", 0.2)),
+            max_tokens=int(raw.get("max_tokens", 4096)),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise WorkflowError("Invalid model selection for execution") from exc
 
 
 def _render_template(template: str, values: dict[str, str]) -> str:
@@ -96,20 +112,18 @@ class AgentWorkflow:
         children = await self.repository.child_agents(parent.id, self._project_id(state))
         return {str(agent.id): agent for agent in children}
 
-    async def _configuration(self, agent: WorkflowAgent) -> tuple[WorkflowAgent, WorkflowModel, WorkflowPrompt | None]:
+    async def _configuration(
+        self, agent: WorkflowAgent, state: AgentWorkflowState
+    ) -> tuple[WorkflowAgent, LLMRoute, WorkflowPrompt | None]:
         role = agent.role
-        if agent.llm_model_id is None:
-            raise WorkflowError(f"Missing model for role {role}")
-        model = await self.repository.model(agent.llm_model_id)
-        if model is None:
-            raise WorkflowError(f"Missing model for role {role}")
+        model = _model_route(state)
         prompt = None
         if agent.prompt_id is not None:
             prompt = await self.repository.prompt(agent.prompt_id)
             if prompt is None or not prompt.is_active or prompt.is_draft or prompt.is_deleted:
                 raise WorkflowError(f"Assigned prompt is not active for role {role}")
         if self.access:
-            resources = [(ResourceType.AGENT, agent.id), (ResourceType.MODEL, model.id)]
+            resources = [(ResourceType.AGENT, agent.id)]
             if prompt is not None:
                 resources.append((ResourceType.PROMPT, prompt.id))
             await self.access.require(resources)
@@ -194,15 +208,13 @@ class AgentWorkflow:
             options = state.get("run_options", {})
             try:
                 selected_resources = []
-                if options.get("model_id") is not None:
-                    selected_resources.append((ResourceType.MODEL, UUID(options["model_id"])))
                 selected_resources.extend(
                     (ResourceType.MCP, UUID(item)) for item in options.get("mcp_server_ids") or []
                 )
             except (TypeError, ValueError, AttributeError) as exc:
                 raise WorkflowError("Invalid execution resource selection") from exc
             await self.access.require(selected_resources)
-            await self._configuration(await self._router_agent(state))
+            await self._configuration(await self._router_agent(state), state)
         state["approval_status"] = "approved" if approved else "rejected"
         state["human_feedback"] = feedback
         state["pending_role"] = None
@@ -235,13 +247,7 @@ class AgentWorkflow:
         messages: list[dict[str, Any]] | None = None, tools: list[dict[str, Any]] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]], AgentWorkflowState]:
         role = agent.role
-        agent, model, prompt = await self._configuration(agent)
-        model_id = state.get("run_options", {}).get("model_id")
-        if model_id is not None:
-            selected = await self.repository.model(UUID(model_id))
-            if selected is None:
-                raise WorkflowError("Selected execution model no longer exists")
-            model = selected
+        agent, model, prompt = await self._configuration(agent, state)
         if messages is None:
             agent_instructions = render_agent_template(
                 agent.name, agent.description, model.model_identifier,
@@ -300,7 +306,7 @@ class AgentWorkflow:
                 ):
                     raise WorkflowError("Skill requires MCP tools not granted to this agent")
                 skill_mcp_resources.append((ResourceType.MCP, UUID(server_id)))
-        resources = [(ResourceType.AGENT, agent.id), (ResourceType.MODEL, model.id)]
+        resources = [(ResourceType.AGENT, agent.id)]
         if prompt is not None:
             resources.append((ResourceType.PROMPT, prompt.id))
         resources += [
@@ -323,8 +329,8 @@ class AgentWorkflow:
         updated["total_cost"] += result["cost_usd"]
         updated = await self._save(updated, "running", {
             "event": "llm_completed", "role": role, "total_tokens": result["total_tokens"],
-            "cost_usd": result["cost_usd"], "model_id": str(model.id),
-            "model_name": model.name, "duration_ms": duration_ms,
+            "cost_usd": result["cost_usd"], "model_provider": model.provider,
+            "model_identifier": model.model_identifier, "duration_ms": duration_ms,
         })
         return result, messages, updated
 

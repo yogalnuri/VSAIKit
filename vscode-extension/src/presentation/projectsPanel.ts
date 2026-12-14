@@ -84,6 +84,8 @@ export class ProjectsPanel {
         <h3 id="project-name"></h3>
         <p id="project-description" class="notice"></p>
         <p id="project-state" class="notice"></p>
+        <h4>Agentes del proyecto</h4>
+        <ul id="agent-list" class="notice"></ul>
         <div id="response-settings">
           <label for="response-directory">Carpeta para respuestas Markdown (relativa al proyecto)</label>
           <input id="response-directory" type="text" maxlength="260" placeholder="documentacion/respuestas" required>
@@ -196,7 +198,6 @@ export class ProjectsPanel {
     if (status.kind === 'none') return { status: 'none', projects, projectsError, chats };
     const { bundle } = status;
     const base = { status: status.kind, project: bundle.project, projects: [], chats };
-    if (status.kind === 'downloaded') return { ...base, agents: [], prompts: [] };
     return {
       ...base,
       agents: bundle.agents.map((agent) => ({

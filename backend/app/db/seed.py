@@ -2,7 +2,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_password_hash
-from app.models import LLMModelConfig, MCPServerConfig, PromptTemplate, User
+from app.models import MCPServerConfig, PromptTemplate, User
 from app.services.prompt_templates import snapshot_prompt, synchronize_prompt
 
 SEED_LOCK_ID = 7821301004
@@ -21,25 +21,6 @@ async def run_seed(session: AsyncSession) -> None:
     session.add(
         User(email=DEMO_EMAIL, hashed_password=password_hash, full_name="Usuario Demo Argos")
     )
-
-    model_specs = [
-        ("Groq Llama 3.3 70B (Rápido)", "groq", "groq/llama-3.3-70b-versatile", 0.1, True),
-        ("Gemini 2.5 Flash (Contexto Largo)", "gemini", "gemini/gemini-2.5-flash", 0.2, False),
-        ("Ollama Qwen 2.5 Coder (Local)", "ollama", "ollama/qwen2.5-coder:7b", 0.1, False),
-    ]
-    models: dict[str, LLMModelConfig] = {}
-    for name, provider, identifier, temperature, is_default in model_specs:
-        model = await session.scalar(select(LLMModelConfig).where(LLMModelConfig.name == name))
-        if model is None:
-            model = LLMModelConfig(
-                name=name,
-                provider=provider,
-                model_identifier=identifier,
-                temperature=temperature,
-                is_default=is_default,
-            )
-            session.add(model)
-        models[provider] = model
 
     prompt_specs = [
         (

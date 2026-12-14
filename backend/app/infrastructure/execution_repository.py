@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.executions import Execution, ExecutionInput, ExecutableAgent, failure_update
-from app.models import AgentConfig, ExecutionRun, LLMModelConfig, MCPServerConfig
+from app.models import AgentConfig, ExecutionRun, MCPServerConfig
 from app.models.project import Project
 
 
@@ -34,9 +34,6 @@ class SqlAlchemyExecutionRepository:
             .order_by(ExecutionRun.created_at.desc(), ExecutionRun.id.desc()).limit(limit).offset(offset)
         )).all()
         return [_snapshot(item) for item in executions]
-
-    async def model_exists(self, model_id: UUID) -> bool:
-        return await self._session.get(LLMModelConfig, model_id) is not None
 
     async def project_execution_target(self, project_id: UUID) -> str | None:
         return await self._session.scalar(select(Project.execution_target).where(

@@ -1,19 +1,19 @@
 """Model routing invariants independent of the provider SDK."""
 
-from typing import Protocol
+from dataclasses import dataclass
 
 from app.domain.errors import LLMGatewayError
 
 
-class ModelRoute(Protocol):
+@dataclass(frozen=True)
+class LLMRoute:
     provider: str
     model_identifier: str
-    is_available: bool | None
+    temperature: float = 0.2
+    max_tokens: int = 4096
 
 
-def validate_model_route(model: ModelRoute) -> None:
-    if model.is_available is False:
-        raise LLMGatewayError("The configured model is no longer available in its catalog")
+def validate_model_route(model: LLMRoute) -> None:
     if model.provider in ("groq", "gemini", "openrouter"):
         if not model.model_identifier.startswith(f"{model.provider}/"):
             raise LLMGatewayError("Model identifier does not match the configured provider")
@@ -25,5 +25,5 @@ def validate_model_route(model: ModelRoute) -> None:
             raise LLMGatewayError("Model identifier does not match the configured provider")
 
 
-def allows_unpriced_model(model: ModelRoute) -> bool:
+def allows_unpriced_model(model: LLMRoute) -> bool:
     return model.provider in ("ollama", "lmstudio") or model.model_identifier.endswith(":free")

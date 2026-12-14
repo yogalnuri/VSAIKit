@@ -74,9 +74,9 @@
   "main": "./vscode-extension/dist/extension.js",
   "scripts": {
     "vscode:prepublish": "npm run esbuild:prod",
-    "esbuild:watch": "esbuild ./vscode-extension/src/extension.ts --bundle --outfile=vscode-extension/dist/extension.js --external:vscode --format=cjs --platform=node --target=node20 --watch",
-    "esbuild:prod": "esbuild ./vscode-extension/src/extension.ts --bundle --outfile=vscode-extension/dist/extension.js --external:vscode --format=cjs --platform=node --target=node20 --minify",
-    "esbuild:dev": "esbuild ./vscode-extension/src/extension.ts --bundle --outfile=vscode-extension/dist/extension.js --external:vscode --format=cjs --platform=node --target=node20 --sourcemap",
+    "esbuild:watch": "esbuild ./vscode-extension/src/extension.ts --bundle --outfile=vscode-extension/dist/extension.js --external:vscode --format=cjs --platform=node --target=node20 --loader:.png=dataurl --watch",
+    "esbuild:prod": "esbuild ./vscode-extension/src/extension.ts --bundle --outfile=vscode-extension/dist/extension.js --external:vscode --format=cjs --platform=node --target=node20 --loader:.png=dataurl --minify",
+    "esbuild:dev": "esbuild ./vscode-extension/src/extension.ts --bundle --outfile=vscode-extension/dist/extension.js --external:vscode --format=cjs --platform=node --target=node20 --loader:.png=dataurl --sourcemap",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "lint": "eslint legacy-extension/src --ext ts --max-warnings 20",

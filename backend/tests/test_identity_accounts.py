@@ -582,8 +582,6 @@ async def test_resource_grants_enforce_group_scope(identity_session):
         await grant_resource(session, manager, second.id, ResourceType.SKILL, resource_id, exists)
     await grant_resource(session, admin, second.id, ResourceType.SKILL, resource_id, exists)
     assert not await authorize_resource(session, manager, ResourceType.SKILL, resource_id, modify=True)
-    with pytest.raises(ResourceAccessError):
-        await grant_resource(session, admin, first.id, ResourceType.MODEL, uuid.uuid4(), exists)
 
 
 @pytest.mark.asyncio

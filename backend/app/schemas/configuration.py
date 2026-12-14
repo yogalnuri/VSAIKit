@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.skill_package import SkillFormat, validate_skill_package
 from app.domain.skill_template import FIELD_NAMES as SKILL_FIELDS, adapt_skill_document, render_skill_document
-from app.domain.model_catalog import CatalogSource, ModelSource, catalog_presentation
 
 class Schema(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
@@ -28,65 +27,6 @@ class ReadSchema(Schema):
     id: UUID
     created_at: datetime
     updated_at: datetime
-
-
-class LLMModelCreate(Schema):
-    name: str = Field(min_length=1, max_length=1024)
-    provider: str = Field(min_length=1, max_length=50)
-    model_identifier: str = Field(min_length=1, max_length=1024)
-    temperature: float = 0.2
-    max_tokens: int = Field(default=4096, gt=0)
-    is_default: bool = False
-
-
-class LLMModelUpdate(UpdateSchema):
-    name: str | None = Field(default=None, min_length=1, max_length=1024)
-    provider: str | None = Field(default=None, min_length=1, max_length=50)
-    model_identifier: str | None = Field(default=None, min_length=1, max_length=1024)
-    temperature: float | None = None
-    max_tokens: int | None = Field(default=None, gt=0)
-    is_default: bool | None = None
-
-
-class LLMModelRead(LLMModelCreate, ReadSchema):
-    catalog_source: CatalogSource | None = None
-    metadata_json: dict[str, Any] = Field(default_factory=dict)
-    is_available: bool = True
-    endpoints: list[str] = Field(default_factory=list)
-    publisher: str = ""
-    modality: str | None = None
-    max_completion_tokens: int | None = None
-    context_length: int | None = None
-    description: str | None = None
-
-    @model_validator(mode="after")
-    def derive_catalog_presentation(self):
-        presentation = catalog_presentation(self.metadata_json, self.provider)
-        self.publisher = presentation.publisher
-        self.modality = presentation.modality
-        self.max_completion_tokens = presentation.max_completion_tokens
-        self.context_length = presentation.context_length
-        self.description = presentation.description
-        return self
-
-
-class LLMModelPage(Schema):
-    items: list[LLMModelRead]
-    total: int = Field(ge=0)
-    page: int = Field(ge=1)
-    page_size: int = Field(ge=1, le=100)
-    source: ModelSource | None = None
-    query: str = ""
-
-
-class ModelCatalogSync(Schema):
-    source: CatalogSource
-
-
-class ModelCatalogStatus(Schema):
-    source: CatalogSource
-    synced_at: datetime | None
-    last_error: str | None
 
 
 class PromptSections(Schema):

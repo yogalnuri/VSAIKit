@@ -5,9 +5,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.application.projects import AgentResource, ModelResource, ProjectResource, Resource, SkillResource
-from app.domain.authorization import ResourceType
-from app.models import AgentConfig, AgentSkill, LLMModelConfig, LLMProvider, PromptTemplate, SkillPackage
+from app.models import AgentConfig, AgentSkill, LLMProvider, PromptTemplate, SkillPackage
 
 
 class SqlAlchemyProjectAssignmentRepository:
@@ -21,13 +19,11 @@ class SqlAlchemyProjectAssignmentRepository:
     async def resource(self, kind: ResourceType, item_id: UUID) -> ProjectResource | None:
         model = {
             ResourceType.AGENT: AgentConfig, ResourceType.PROMPT: PromptTemplate,
-            ResourceType.SKILL: SkillPackage, ResourceType.MODEL: LLMModelConfig,
+            ResourceType.SKILL: SkillPackage,
         }[kind]
         item = await self._session.get(model, item_id, populate_existing=True)
         if item is None:
             return None
-        if isinstance(item, LLMModelConfig):
-            return ModelResource(Resource(item.id, None, False, item.is_available), item.provider)
         resource = Resource(item.id, item.deleted_at, item.is_draft, getattr(item, "is_active", True))
         if isinstance(item, AgentConfig):
             return AgentResource(

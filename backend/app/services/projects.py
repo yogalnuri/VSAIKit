@@ -12,7 +12,7 @@ from app.application.projects import (
 from app.composition import project_assignment_service
 from app.domain.authorization import ResourceType
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
-from app.models import AgentConfig, LLMModelConfig, PromptTemplate, SkillPackage
+from app.models import AgentConfig, PromptTemplate, SkillPackage
 from app.models.project import Project
 from app.schemas.project import ProjectAgentAssignment, ProjectAgentEffective, ProjectRead, ProjectWrite
 
@@ -20,7 +20,7 @@ from app.schemas.project import ProjectAgentAssignment, ProjectAgentEffective, P
 def assignment_data(value: ProjectAgentAssignment) -> AgentAssignment:
     return AgentAssignment(
         value.agent_id, value.prompt_id, list(value.skill_ids), dict(value.mcp_tools_json),
-        list(value.allowed_mcp_ids), list(value.parent_agent_ids), value.llm_model_id,
+        list(value.allowed_mcp_ids), list(value.parent_agent_ids),
     )
 
 
@@ -54,7 +54,7 @@ def project_read_schema(data: ProjectData) -> ProjectRead:
             ProjectAgentAssignment(
                 agent_id=item.agent_id, prompt_id=item.prompt_id, skill_ids=item.skill_ids,
                 allowed_mcp_ids=item.mcp_ids, mcp_tools_json=item.mcp_tools,
-                parent_agent_ids=item.parent_ids, llm_model_id=item.llm_model_id,
+                parent_agent_ids=item.parent_ids,
             ) for item in assignments.agents
         ],
     )
@@ -86,11 +86,11 @@ async def save_project_assignments(session: AsyncSession, project: Project, payl
 
 async def require_published(
     session: AsyncSession, kind: ResourceType, item_id: UUID, authorize: Authorize,
-) -> AgentConfig | PromptTemplate | SkillPackage | LLMModelConfig:
+) -> AgentConfig | PromptTemplate | SkillPackage:
     await project_assignment_service(session, authorize).require_published(kind, item_id)
     model = {
         ResourceType.AGENT: AgentConfig, ResourceType.PROMPT: PromptTemplate,
-        ResourceType.SKILL: SkillPackage, ResourceType.MODEL: LLMModelConfig,
+        ResourceType.SKILL: SkillPackage,
     }[kind]
     item = await session.get(model, item_id, populate_existing=True)
     if item is None:
