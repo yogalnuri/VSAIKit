@@ -1,6 +1,7 @@
 import {
   ChatMessage,
   BundleModel,
+  BundleProvider,
   InstallManifest,
   MAX_PROMPT_LENGTH,
   ProjectBundle,
@@ -33,7 +34,12 @@ export interface ProjectStore {
 }
 
 export interface AgentChat {
-  chat(system: string, messages: ChatMessage[], model?: BundleModel): Promise<string>;
+  chat(
+    system: string,
+    messages: ChatMessage[],
+    model?: BundleModel,
+    provider?: BundleProvider
+  ): Promise<string>;
 }
 
 export class ProjectsService {
@@ -184,16 +190,16 @@ export class ProjectsService {
       system += `\n\nUtiliza la siguiente plantilla como formato de respuesta. Devuelve únicamente Markdown, sin un bloque de código envolvente:\n\n${template}`;
     }
     let model: BundleModel | undefined;
+    let provider: BundleProvider | undefined;
     if (current.bundle.bundle_version === 2) {
       model = current.bundle.models?.find((item) => item.id === agent.llm_model_id);
       if (!model)
         throw new Error('El modelo asignado al agente no está en el proyecto descargado.');
-      if (model.provider !== 'ollama')
-        throw new Error(
-          `El proveedor ${model.provider} todavía no está disponible en el chat local.`
-        );
+      provider = current.bundle.providers?.find((item) => item.kind === model?.provider);
+      if (!provider)
+        throw new Error(`El proveedor ${model.provider} no está asignado al proyecto.`);
     }
-    const response = await this.chat.chat(system, messages, model);
+    const response = await this.chat.chat(system, messages, model, provider);
     if (template) await this.store.writeResponse(directory, agent.id, response);
     return response;
   }

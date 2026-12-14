@@ -1,12 +1,12 @@
 export type ProjectAgentAssignment = {
-  agent_id: string; prompt_id: string | null; skill_ids: string[];
+  agent_id: string; llm_model_id: string; prompt_id: string | null; skill_ids: string[];
   allowed_mcp_ids: string[]; mcp_tools_json: Record<string, string[]>;
 };
 
 export type ProjectChanges = {
   name: string; description: string; agents: ProjectAgentAssignment[];
   response_output_dir: string;
-  prompt_ids: string[]; skill_ids: string[]; model_ids: string[];
+  prompt_ids: string[]; skill_ids: string[]; provider_kinds: string[];
   allowed_mcp_ids: string[]; mcp_tools_json: Record<string, string[]>;
   is_draft?: boolean; expected_draft_revision?: number;
 };

@@ -20,7 +20,7 @@ import type { Project, ProjectAgentAssignment, ProjectAgentEffective, ProjectCha
 import { message, type ProjectAssignments } from '@/application/configuration';
 
 const empty: ProjectChanges = {
-  name: '', description: '', response_output_dir: '', agents: [], prompt_ids: [], skill_ids: [], model_ids: [], allowed_mcp_ids: [], mcp_tools_json: {},
+  name: '', description: '', response_output_dir: '', agents: [], prompt_ids: [], skill_ids: [], provider_kinds: [], allowed_mcp_ids: [], mcp_tools_json: {},
 };
 
 export function ProjectsPanel() {
@@ -32,6 +32,7 @@ export function ProjectsPanel() {
   const prompts = useResource({ kind: 'list', resource: 'prompts' });
   const skills = useResource({ kind: 'list', resource: 'skills' });
   const models = useResource({ kind: 'list', resource: 'models' });
+  const providers = useResource({ kind: 'list', resource: 'llm-providers' });
   const servers = useResource({ kind: 'list', resource: 'mcp-servers' });
   const [query, setQuery] = useState('');
   const [form, setForm] = useState<ProjectChanges>(empty);
@@ -47,12 +48,15 @@ export function ProjectsPanel() {
   const [assignError, setAssignError] = useState('');
   const [draftRevision, setDraftRevision] = useState<number>();
   const [publicationRefresh, setPublicationRefresh] = useState(0);
-  const resourceError = agents.error || prompts.error || skills.error || models.error || servers.error;
-  const resourcesLoading = !agents.data || !prompts.data || !skills.data || !models.data || !servers.data;
+  const resourceError = agents.error || prompts.error || skills.error || models.error || providers.error || servers.error;
+  const resourcesLoading = !agents.data || !prompts.data || !skills.data || !models.data || !providers.data || !servers.data;
   const publishedAgents = agents.data?.filter((agent) => !agent.is_draft) ?? [];
   const publishedPrompts = prompts.data?.filter((prompt) => prompt.is_active && !prompt.is_draft) ?? [];
   const publishedSkills = skills.data?.filter((skill) => skill.is_active && !skill.is_draft) ?? [];
   const availableModels = models.data?.filter((model) => model.is_available !== false) ?? [];
+  const enabledProviders = providers.data?.filter((provider) => provider.enabled) ?? [];
+  const modelsFor = (kinds: string[]) => availableModels.filter((model) => kinds.includes(model.provider));
+  const missingModel = form.agents.some((agent) => !agent.llm_model_id || !modelsFor(form.provider_kinds).some((model) => model.id === agent.llm_model_id));
   const projectServers = servers.data?.filter((server) => form.allowed_mcp_ids.includes(server.id)).map((server) => ({
     ...server, enabled_tools_json: server.enabled_tools_json.filter((name) => form.mcp_tools_json[server.id]?.includes(name)),
   })) ?? null;
@@ -74,7 +78,7 @@ export function ProjectsPanel() {
       setForm(working ? structuredClone({
         name: working.name, description: working.description, agents: working.agents,
         response_output_dir: working.response_output_dir ?? '',
-        prompt_ids: working.prompt_ids, skill_ids: working.skill_ids, model_ids: working.model_ids,
+        prompt_ids: working.prompt_ids, skill_ids: working.skill_ids, provider_kinds: working.provider_kinds,
         allowed_mcp_ids: working.allowed_mcp_ids, mcp_tools_json: working.mcp_tools_json,
       }) : structuredClone(empty));
       setOpen(true);
@@ -156,7 +160,7 @@ export function ProjectsPanel() {
           <Badge variant="secondary">{project.agents.length} agentes</Badge>
           <Badge variant="secondary">{project.prompt_ids.length} prompts</Badge>
           <Badge variant="secondary">{project.skill_ids.length} skills</Badge>
-          <Badge variant="secondary">{project.model_ids.length} modelos IA</Badge>
+          <Badge variant="secondary">{project.provider_kinds.length} proveedores IA</Badge>
           <Badge variant="secondary">{project.allowed_mcp_ids.length} MCP</Badge>
         </div>
         {project.agents.map((agent) => <div key={agent.agent_id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3">
@@ -191,7 +195,7 @@ export function ProjectsPanel() {
             <p className="text-xs text-slate-500">Ruta relativa al proyecto; también puedes cambiarla localmente en VS Code.</p>
             <Choices label="Agentes del proyecto" items={publishedAgents} ids={form.agents.map((agent) => agent.agent_id)}
               onChange={(ids) => setForm({ ...form, agents: ids.map((id) => form.agents.find((agent) => agent.agent_id === id) ?? {
-                agent_id: id, prompt_id: null, skill_ids: [], allowed_mcp_ids: [], mcp_tools_json: {},
+                agent_id: id, llm_model_id: '', prompt_id: null, skill_ids: [], allowed_mcp_ids: [], mcp_tools_json: {},
               }) })} />
             {agents.data && publishedAgents.length === 0 && <p role="status" className="text-sm text-slate-600">
               No hay agentes publicados disponibles. En <Link href="/agents" className="underline">Agentes</Link>,
@@ -205,9 +209,11 @@ export function ProjectsPanel() {
               ids={form.skill_ids} onChange={(ids) => setForm({ ...form, skill_ids: ids,
                 agents: form.agents.map((agent) => ({ ...agent, skill_ids: agent.skill_ids.filter((id) => ids.includes(id)) })),
               })} />
-            <Choices label="Modelos IA del proyecto" items={availableModels} ids={form.model_ids}
-              onChange={(ids) => setForm({ ...form, model_ids: ids })} />
-            <p className="text-xs text-slate-500">Puedes seleccionar varios modelos del catálogo almacenado. Esta lista no modifica el modelo preferido de los agentes.</p>
+            <Choices label="Proveedores IA del proyecto" items={enabledProviders.map((provider) => ({ id: provider.kind, name: provider.display_name }))}
+              ids={form.provider_kinds} onChange={(ids) => setForm({ ...form, provider_kinds: ids,
+                agents: form.agents.map((agent) => modelsFor(ids).some((model) => model.id === agent.llm_model_id) ? agent : { ...agent, llm_model_id: '' }),
+              })} />
+            <p className="text-xs text-slate-500">Solo se podrán elegir modelos de estos proveedores. Los proveedores se gestionan en el catálogo de Modelos IA.</p>
             <section className="space-y-3"><h3 className="font-semibold">MCP disponibles para este proyecto</h3>
               <MCPToolPicker selection="combo" label="MCP del proyecto" servers={servers.data}
                 ids={form.allowed_mcp_ids} tools={form.mcp_tools_json} onChange={changeMCP} />
@@ -217,7 +223,13 @@ export function ProjectsPanel() {
               const standard = agents.data?.find((agent) => agent.id === assignment.agent_id);
               return <section key={assignment.agent_id} className="space-y-4 rounded-lg border bg-slate-50 p-4">
                 <h3 className="font-semibold">{agentName(assignment.agent_id)} · configuración en este proyecto</h3>
-                <p className="text-xs text-slate-500">Hereda el modelo, las skills y las tools estándar. Aquí puedes añadir skills y MCP/tools exclusivamente para este proyecto.</p>
+                <Field label="Modelo IA en este proyecto"><select required className={selectClass} value={assignment.llm_model_id}
+                  onChange={(event) => changeAgent(assignment.agent_id, { llm_model_id: event.target.value })}>
+                  <option value="">Selecciona un modelo</option>
+                  {modelsFor(form.provider_kinds).map((model) => <option key={model.id} value={model.id}>{model.name} ({model.provider})</option>)}
+                </select></Field>
+                {form.provider_kinds.length === 0 && <p className="text-xs text-amber-700">Selecciona al menos un proveedor IA del proyecto para elegir modelo.</p>}
+                <p className="text-xs text-slate-500">Cada agente tiene su modelo en cada proyecto. Aquí puedes añadir skills y MCP/tools exclusivamente para este proyecto.</p>
                 {standard && <p className="text-xs text-slate-600">MCP estándar (solo lectura): {standard.allowed_mcp_ids.map(serverName).join(', ') || 'Ninguno'}</p>}
                 <Field label="Prompt para este proyecto"><select className={selectClass} value={assignment.prompt_id ?? ''}
                   onChange={(event) => changeAgent(assignment.agent_id, { prompt_id: event.target.value || null })}>
@@ -240,7 +252,7 @@ export function ProjectsPanel() {
           {resourcesLoading && !resourceError && <p role="status">Cargando recursos autorizados...</p>}
           <Notice error={resourceError || error} />
           <div className="flex gap-2">
-            <Button type="submit" disabled={busy || resourcesLoading || Boolean(resourceError)}>{busy ? 'Guardando...' : editing ? 'Guardar borrador' : 'Crear y publicar v1'}</Button>
+            <Button type="submit" disabled={busy || resourcesLoading || Boolean(resourceError) || missingModel}>{busy ? 'Guardando...' : editing ? 'Guardar borrador' : 'Crear y publicar v1'}</Button>
             <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>Cancelar</Button>
           </div>
         </form>

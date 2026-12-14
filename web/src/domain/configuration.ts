@@ -1,6 +1,11 @@
 import type { AgentSections } from './agent-template';
 import type { PromptSections } from './prompt-template';
 
+export type LLMProvider = {
+  id: string; kind: string; display_name: string; base_url: string | null;
+  enabled: boolean; notes: string | null; created_by: string | null;
+};
+
 export type Model = {
   id: string; name: string; provider: string; model_identifier: string;
   temperature: number; max_tokens: number; is_default: boolean;
@@ -37,7 +42,7 @@ export type MCPRegistryServer = {
   packages: MCPPackage[]; remotes: MCPTransport[]; metadata_json: Record<string, unknown>; is_available: boolean;
 };
 export type Agent = {
-  id: string; name: string; role: string; description: string | null; llm_model_id: string | null;
+  id: string; name: string; role: string; description: string | null;
   prompt_id: string | null; allowed_mcp_ids: string[]; requires_approval: boolean;
   routing_instructions?: string;
   response_template?: string; response_template_name?: string;

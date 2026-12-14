@@ -26,6 +26,14 @@ import {
   tokenKey,
 } from './providers/backendProvider';
 import { LocalGenkitProvider } from './providers/localGenkitProvider';
+import {
+  AnthropicAdapter,
+  apiKeySecretName,
+  ModelRouter,
+  OllamaAdapter,
+  OpenAiCompatibleAdapter,
+} from './providers/modelAdapters';
+import { CopilotAdapter } from './providers/copilotAdapter';
 
 export function activate(context: vscode.ExtensionContext): void {
   const logger = ExtensionLogger.getInstance();
@@ -65,6 +73,17 @@ export function activate(context: vscode.ExtensionContext): void {
       config.get<string>('ollamaUrl', 'http://127.0.0.1:11434')
     );
   };
+  const chatRouter = new ModelRouter(
+    [
+      new OllamaAdapter((system, messages, model) => local().chat(system, messages, model)),
+      new CopilotAdapter(),
+      new AnthropicAdapter(),
+      new OpenAiCompatibleAdapter(),
+    ],
+    {
+      get: async (kind) => context.secrets.get(apiKeySecretName(kind)),
+    }
+  );
   const withSession = async <T>(call: (token: string) => Promise<T>): Promise<T> => {
     try {
       return await call(await accounts.requireToken(origin()));
@@ -87,7 +106,12 @@ export function activate(context: vscode.ExtensionContext): void {
   const service = new ProjectsService(
     backend,
     new WorkspaceProjectStore(() => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath),
-    { chat: (system, messages, model) => local().chat(system, messages, model) }
+    {
+      chat: (system, messages, model, provider) =>
+        model && provider
+          ? chatRouter.chat(system, messages, model, provider)
+          : local().chat(system, messages),
+    }
   );
   const projects = new ProjectsPanel(context, service, logger, () => account.signOut());
   const account = new AccountPanel(

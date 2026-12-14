@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { AgentsPanel } from '@/components/agents-panel';
 import { KnowledgePanel } from '@/components/knowledge-panel';
 import { MCPPanel } from '@/components/mcp-panel';
+import { LLMProvidersPanel } from '@/components/llm-providers-panel';
 import { ModelsPanel } from '@/components/models-panel';
 import { PromptsPanel } from '@/components/prompts-panel';
 import { ProjectsPanel } from '@/components/projects-panel';
@@ -47,7 +48,7 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
       </div>
       <div className="mt-10">{section === 'agents' ? <AgentsPanel role={user.role ?? 'developer'} /> :
         section === 'prompts' ? <PromptsPanel role={user.role ?? 'developer'} /> :
-        section === 'models' ? <ModelsPanel role={user.role ?? 'developer'} /> :
+        section === 'models' ? <><ModelsPanel role={user.role ?? 'developer'} /><LLMProvidersPanel role={user.role ?? 'developer'} /></> :
         section === 'mcp' ? <MCPPanel role={user.role ?? 'developer'} /> :
         section === 'knowledge' ? <KnowledgePanel role={user.role ?? 'developer'} /> : <Panel />}</div>
     </div>

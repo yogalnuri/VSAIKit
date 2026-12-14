@@ -62,6 +62,7 @@ export const configurationHttp: ConfigurationPort = {
   syncModels: (source) => api('/models/sync', { method: 'POST', body: { source } }),
   async saveModel(id, body) { await api(id ? `/models/${id}` : '/models', { method: id ? 'PATCH' : 'POST', body }); },
   async removeModel(id) { await api(`/models/${id}`, { method: 'DELETE' }); },
+  async saveLLMProvider(id, body) { await api(id ? `/llm-providers/${id}` : '/llm-providers', { method: id ? 'PATCH' : 'POST', body }); },
   refreshMCP: () => api('/mcp-servers/catalog/refresh', { method: 'POST' }),
   async saveMCP(id, body) { await api(id ? `/mcp-servers/${id}` : '/mcp-servers', { method: id ? 'PATCH' : 'POST', body }); },
   discoverMCP: (id) => api(`/mcp-servers/${id}/discover`, { method: 'POST' }),

@@ -6,7 +6,7 @@ export type Resource = {
   id: string; name?: string; slug?: string; description?: string | null; role?: string;
   version?: number; system_prompt?: string; user_prompt_template?: string;
   output_schema_json?: Record<string, unknown> | null; is_active?: boolean;
-  llm_model_id?: string | null; prompt_id?: string | null; allowed_mcp_ids?: string[];
+  prompt_id?: string | null; allowed_mcp_ids?: string[];
   requires_approval?: boolean; routing_instructions?: string; format?: SkillFormat; entrypoint?: string; files?: Record<string, string>;
   response_template?: string; response_template_name?: string;
   is_draft: boolean; template_content: string; can_modify?: boolean;

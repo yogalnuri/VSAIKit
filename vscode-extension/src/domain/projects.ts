@@ -103,8 +103,15 @@ export interface ProjectBundle {
   skills: BundleSkill[];
   mcp_servers: BundleMcpServer[];
   models?: BundleModel[];
+  providers?: BundleProvider[];
   workflows?: ProjectWorkflow[];
   knowledge?: BundleKnowledgeChunk[];
+}
+
+export interface BundleProvider {
+  kind: string;
+  display_name: string;
+  base_url: string | null;
 }
 
 export interface InstallManifest {
@@ -353,6 +360,14 @@ function invalid(): never {
   throw new Error(INVALID);
 }
 
+function parseProvider(value: unknown): BundleProvider {
+  const item = record(value);
+  if (!item) throw new Error(INVALID);
+  const baseUrl = item.base_url;
+  if (baseUrl !== null && typeof baseUrl !== 'string') throw new Error(INVALID);
+  return { kind: text(item, 'kind'), display_name: text(item, 'display_name'), base_url: baseUrl };
+}
+
 function parseModel(value: unknown): BundleModel {
   const item = record(value);
   const temperature = optionalNumber(item, 'temperature');
@@ -405,6 +420,7 @@ export function parseProjectBundle(value: unknown): ProjectBundle {
   if (
     version === 2 &&
     (!Array.isArray(root.models) ||
+      !Array.isArray(root.providers) ||
       !Array.isArray(root.workflows) ||
       !Array.isArray(root.knowledge))
   )
@@ -458,6 +474,7 @@ export function parseProjectBundle(value: unknown): ProjectBundle {
     skills: list(root.skills, parseSkill),
     mcp_servers: list(root.mcp_servers, parseMcpServer),
     models: version === 2 ? list(root.models, parseModel) : undefined,
+    providers: version === 2 ? list(root.providers, parseProvider) : undefined,
     workflows: version === 2 ? parseProjectWorkflows(root.workflows) : undefined,
     knowledge: version === 2 ? list(root.knowledge, parseKnowledge) : undefined,
   };

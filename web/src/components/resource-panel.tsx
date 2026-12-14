@@ -25,7 +25,7 @@ type Kind = 'agents' | 'prompts' | 'skills';
 type Role = 'administrator' | 'manager' | 'developer';
 import type { Resource } from '@/domain/resources';
 type Form = {
-  name: string; description: string; role: string; model: string; prompt: string; mcp: string[];
+  name: string; description: string; role: string; prompt: string; mcp: string[];
   approval: boolean; schema: string;
   format: SkillFormat; entrypoint: string; files: string; active: boolean;
   tools: string; sections: AgentSections; routing: string;
@@ -39,7 +39,7 @@ const labels: Record<Kind, string> = { agents: 'agente', prompts: 'prompt', skil
 function formFor(kind: Kind, item?: Resource): Form {
   return {
     name: item?.name ?? item?.slug ?? '', description: item?.description ?? '',
-    role: item?.role ?? 'router', model: item?.llm_model_id ?? '', prompt: item?.prompt_id ?? '',
+    role: item?.role ?? 'router', prompt: item?.prompt_id ?? '',
     mcp: item?.allowed_mcp_ids ?? [], approval: item?.requires_approval ?? false,
     mcpTools: item?.mcp_tools_json ?? {},
     schema: item?.output_schema_json ? JSON.stringify(item.output_schema_json, null, 2) : '',
@@ -69,7 +69,6 @@ function objectJson(text: string): Record<string, unknown> {
 export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
   const { configuration, agentConfiguration, promptConfiguration, skillConfiguration } = useServices();
   const resources = useResource({ kind: 'list', resource: kind });
-  const models = useResource(kind === 'agents' ? { kind: 'list', resource: 'models' } : null);
   const prompts = useResource(kind === 'agents' ? { kind: 'list', resource: 'prompts' } : null);
   const servers = useResource(kind !== 'prompts' ? { kind: 'list', resource: 'mcp-servers' } : null);
   const [query, setQuery] = useState('');
@@ -108,11 +107,11 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
       if (kind === 'agents') {
         await agentConfiguration.save(editing?.id, { is_draft: draft, name: form.name.trim(), description: form.description || null,
           expected_draft_revision: draftRevision,
-          role: form.role, llm_model_id: form.model || null, prompt_id: form.prompt || null,
+          role: form.role, prompt_id: form.prompt || null,
           allowed_mcp_ids: form.mcp, requires_approval: form.approval, routing_instructions: form.routing,
           response_template: form.responseTemplate, response_template_name: form.responseTemplateName,
           tools: [...new Set(form.tools.split(',').map((tool) => tool.trim()).filter(Boolean))],
-          agent_sections: form.sections }, models.data ?? [], prompts.data ?? [],
+          agent_sections: form.sections }, prompts.data ?? [],
           editing?.version ? {
             expected_version: editing.current_version ?? editing.version, source_version: editing.version,
           } : undefined);
@@ -254,19 +253,12 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
                 {prompts.data?.filter((p) => p.is_active && !p.is_draft).map((p) => <option key={p.id} value={p.id}>{p.slug} · v{p.version}</option>)}
               </select></Field>
               <label className="flex gap-2"><input type="checkbox" checked={form.approval} onChange={(e) => field('approval', e.target.checked)} />Requiere aprobación humana</label>
-              <p className="text-xs text-slate-500">Para publicar y ejecutar se mantiene el modelo. El prompt asociado es opcional.</p>
+              <p className="text-xs text-slate-500">Para publicar y ejecutar el agente, el prompt asociado es opcional.</p>
             </details>}
             {kind === 'agents' && <>
               <details className="space-y-3 rounded-lg border p-4">
-                <summary className="cursor-pointer font-medium">2. Modelo y herramientas</summary>
-                <Field label="Modelo preferido"><select className={selectClass} value={form.model} onChange={(e) => field('model', e.target.value)}>
-                  <option value="">Sin seleccionar (borrador)</option>
-                  {models.data && form.model && !models.data.some((m) => m.id === form.model) &&
-                    <option value={form.model} disabled>Modelo de esta versión no disponible: selecciona otro</option>}
-                  {models.data?.map((m) => <option key={m.id} value={m.id} disabled={m.is_available === false}>
-                    {m.name}{m.is_available === false ? ' (no disponible)' : ''}
-                  </option>)}
-                </select></Field>
+                <summary className="cursor-pointer font-medium">2. Herramientas</summary>
+                <p className="text-xs text-slate-500">El modelo IA no se asigna al agente: se elige por proyecto en la configuración de cada proyecto.</p>
                 <Field label="Tools: nombres separados por comas"><Input value={form.tools}
                   placeholder="codebase, terminal, github" onChange={(e) => field('tools', e.target.value)} /></Field>
                 <p className="text-xs text-slate-500">Estos nombres describen herramientas en la plantilla; no conceden permisos de ejecución.</p>
@@ -338,7 +330,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
             </>}
             {kind !== 'agents' && <label className="flex gap-2"><input type="checkbox" checked={form.active} onChange={(e) => field('active', e.target.checked)} />Activo al publicar</label>}
           </fieldset>
-          <Notice error={error || (kind === 'agents' ? models.error || prompts.error || servers.error : kind === 'skills' ? servers.error : '')} />
+          <Notice error={error || (kind === 'agents' ? prompts.error || servers.error : kind === 'skills' ? servers.error : '')} />
           {canEdit && <div className="flex gap-2"><Button type="submit" disabled={busy}>{saveLabel}</Button>
             {!editing && <Button type="button" variant="outline" disabled={busy || !form.name.trim() || (kind === 'prompts' && !form.slug.trim())} onClick={() => void save(true)}>Guardar como borrador</Button>}</div>}
         </form>

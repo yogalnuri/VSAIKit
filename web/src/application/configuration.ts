@@ -1,4 +1,4 @@
-import type { Agent, KnowledgeResult, KnowledgeScope, KnowledgeSource, MCPRegistryServer, MCPServer, MCPTool, Model, Prompt } from '@/domain/configuration';
+import type { Agent, KnowledgeResult, KnowledgeScope, KnowledgeSource, LLMProvider, MCPRegistryServer, MCPServer, MCPTool, Model, Prompt } from '@/domain/configuration';
 import type { Resource } from '@/domain/resources';
 import type { Project } from '@/domain/projects';
 import type { Publication, PublicationKind, PublicationResources, PublishedVersion } from '@/domain/publications';
@@ -7,7 +7,7 @@ export type ResourceKind = 'agents' | 'prompts' | 'skills';
 export type GroupResourceKind = 'agent' | 'prompt' | 'model' | 'mcp' | 'skill' | 'project';
 export type Source = 'openrouter' | 'ollama' | 'lmstudio';
 export type Query =
-  | { kind: 'list'; resource: ResourceKind | 'models' | 'mcp-servers' | 'projects' | 'groups' | 'users' }
+  | { kind: 'list'; resource: ResourceKind | 'models' | 'llm-providers' | 'mcp-servers' | 'projects' | 'groups' | 'users' }
   | { kind: 'model-page'; page: number; pageSize: number; source: Source | 'manual'; query: string }
   | { kind: 'model-catalogs' }
   | { kind: 'mcp-page'; page: number; pageSize: number; group: 'local' | 'remote' | 'unconfigured'; query: string }
@@ -19,12 +19,13 @@ export type ModelCatalog = { source: Source; synced_at: string | null; last_erro
 export type MCPPage = { items: MCPRegistryServer[]; total: number; page: number; page_size: number; kind: 'local' | 'remote' | 'unconfigured'; query: string };
 export type MCPStatus = { synced_at: string | null; last_error: string | null };
 type Lists = { agents: (Agent & Resource)[]; prompts: (Prompt & Resource)[]; skills: Skill[];
-  models: Model[]; 'mcp-servers': MCPServer[]; projects: Project[]; groups: Group[]; users: Account[] };
+  models: Model[]; 'llm-providers': LLMProvider[]; 'mcp-servers': MCPServer[]; projects: Project[]; groups: Group[]; users: Account[] };
 export type QueryResult<Q extends Query> = Q extends { kind: 'list'; resource: infer R extends keyof Lists } ? Lists[R] :
   Q extends { kind: 'model-page' } ? ModelPage : Q extends { kind: 'model-catalogs' } ? ModelCatalog[] :
   Q extends { kind: 'mcp-page' } ? MCPPage : Q extends { kind: 'mcp-status' } ? MCPStatus :
   Q extends { kind: 'knowledge-sources' } ? KnowledgeSource[] : never;
 export type Trash = { id: string; kind: ResourceKind; name: string; expires_at: string };
+export type LLMProviderChanges = Pick<LLMProvider, 'kind' | 'display_name' | 'base_url' | 'enabled' | 'notes'>;
 export type ModelChanges = Pick<Model, 'name' | 'provider' | 'model_identifier' | 'temperature' | 'max_tokens' | 'is_default'>;
 export type MCPChanges = Pick<MCPServer, 'name' | 'transport_type' | 'command_or_url' | 'args_json' | 'env_vars_json' | 'enabled_tools_json' | 'is_active'> & {
   description: string; deployment_type: 'local' | 'remote'; registry_id: string | null; headers_json: Record<string, string>;
@@ -75,6 +76,7 @@ export interface ConfigurationPort {
   removeAccount(id: string): Promise<void>;
   syncModels(source: Source): Promise<{ models: number }>;
   saveModel(id: string | null, changes: ModelChanges): Promise<void>;
+  saveLLMProvider(id: string | null, changes: LLMProviderChanges): Promise<void>;
   removeModel(id: string): Promise<void>;
   refreshMCP(): Promise<{ servers: number }>;
   saveMCP(id: string | undefined, changes: MCPChanges): Promise<void>;

@@ -29,6 +29,7 @@ import {
 import { parseProjectWorkflows, type ProjectWorkflow } from '../src/domain/workflows';
 import { WorkspaceProjectStore } from '../src/infrastructure/workspaceProjectStore';
 import { LocalGenkitProvider } from '../src/providers/localGenkitProvider';
+import { ModelRouter, type ModelAdapter } from '../src/providers/modelAdapters';
 
 let server: Server;
 let origin: string;
@@ -203,6 +204,7 @@ const bundle: ProjectBundle = {
   ],
   workflows: [],
   knowledge: [],
+  providers: [{ kind: 'ollama', display_name: 'Ollama', base_url: null }],
 };
 
 const workflow: ProjectWorkflow = {
@@ -305,6 +307,7 @@ function completeBundle() {
         is_available: true,
       },
     ],
+    providers: [{ kind: 'ollama', display_name: 'Ollama', base_url: null }],
     workflows: [
       { ...workflow, steps: workflow.steps.map((step) => ({ ...step, agent_ids: ['a1'] })) },
     ],
@@ -837,4 +840,40 @@ test('workflow lookup discards results if the local project changes during the r
   await service.leave();
   release([workflow]);
   await assert.rejects(pending, /Instala el proyecto/);
+});
+
+test('model router dispatches by provider kind and passes the stored API key only to that adapter', async () => {
+  const seen: { adapter: string; apiKey?: string }[] = [];
+  const adapter = (name: string, kinds: string[]): ModelAdapter => ({
+    kinds,
+    chat: async (request) => {
+      seen.push({ adapter: name, apiKey: request.apiKey });
+      return `${name}:${request.model.model_identifier}`;
+    },
+  });
+  const router = new ModelRouter(
+    [adapter('anthropic', ['anthropic']), adapter('copilot', ['copilot'])],
+    { get: async (kind) => (kind === 'anthropic' ? 'secret-key' : undefined) }
+  );
+  const model = {
+    id: 'm1',
+    name: 'Claude',
+    provider: 'anthropic',
+    model_identifier: 'claude-x',
+    temperature: 0.2,
+    max_tokens: 100,
+    is_available: true,
+  };
+  const provider = { kind: 'anthropic', display_name: 'Anthropic', base_url: null };
+  assert.equal(await router.chat('s', [], model, provider), 'anthropic:claude-x');
+  assert.deepEqual(seen, [{ adapter: 'anthropic', apiKey: 'secret-key' }]);
+  await assert.rejects(
+    router.chat(
+      's',
+      [],
+      { ...model, provider: 'antigravity' },
+      { ...provider, kind: 'antigravity', display_name: 'Antigravity' }
+    ),
+    /Antigravity todavía no tiene un adaptador/
+  );
 });
