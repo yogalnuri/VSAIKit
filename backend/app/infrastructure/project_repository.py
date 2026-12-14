@@ -12,7 +12,8 @@ from app.application.projects import (
 )
 from app.models import AgentConfig, PromptTemplate, SkillPackage
 from app.models.project import (
-    Project, ProjectAgent, ProjectAgentMCP, ProjectAgentSkill, ProjectMCP, ProjectModel, ProjectPrompt, ProjectSkill,
+    Project, ProjectAgent, ProjectAgentMCP, ProjectAgentModel, ProjectAgentParent, ProjectAgentSkill, ProjectLLMProvider,
+    ProjectMCP, ProjectPrompt, ProjectSkill,
 )
 from app.infrastructure.publications import PublicationStore
 
@@ -23,7 +24,12 @@ class SqlAlchemyProjectRepository:
 
     async def _read(self, project: Project) -> ProjectData:
         prompts = (await self._session.scalars(select(ProjectPrompt).where(ProjectPrompt.project_id == project.id))).all()
-        models = (await self._session.scalars(select(ProjectModel).where(ProjectModel.project_id == project.id))).all()
+        providers = (await self._session.scalars(
+            select(ProjectLLMProvider).where(ProjectLLMProvider.project_id == project.id)
+        )).all()
+        agent_models = (await self._session.scalars(
+            select(ProjectAgentModel).where(ProjectAgentModel.project_id == project.id)
+        )).all()
         skills = (await self._session.scalars(select(ProjectSkill).where(ProjectSkill.project_id == project.id))).all()
         mcps = (await self._session.scalars(select(ProjectMCP).where(ProjectMCP.project_id == project.id))).all()
         agents = (await self._session.scalars(select(ProjectAgent).where(ProjectAgent.project_id == project.id))).all()
@@ -32,6 +38,9 @@ class SqlAlchemyProjectRepository:
         )).all()
         agent_mcps = (await self._session.scalars(
             select(ProjectAgentMCP).where(ProjectAgentMCP.project_id == project.id)
+        )).all()
+        agent_parents = (await self._session.scalars(
+            select(ProjectAgentParent).where(ProjectAgentParent.project_id == project.id)
         )).all()
         assignments = ProjectAssignments(
             [item.prompt_id for item in prompts],
@@ -44,9 +53,11 @@ class SqlAlchemyProjectRepository:
                     [skill.skill_id for skill in agent_skills if skill.agent_id == item.agent_id],
                     {str(mcp.server_id): mcp.tools_json for mcp in agent_mcps if mcp.agent_id == item.agent_id},
                     [mcp.server_id for mcp in agent_mcps if mcp.agent_id == item.agent_id],
+                    [parent.parent_agent_id for parent in agent_parents if parent.agent_id == item.agent_id],
+                    next((model.llm_model_id for model in agent_models if model.agent_id == item.agent_id), None),
                 ) for item in agents
             ],
-            model_ids=[item.model_id for item in models],
+            provider_kinds=[item.provider_kind for item in providers],
         )
         return ProjectData(
             project.id, project.owner_id, project.name, project.description,
@@ -101,7 +112,10 @@ class SqlAlchemyProjectRepository:
         return project.id
 
     async def clear_assignments(self, project_id: UUID) -> None:
-        for model in (ProjectAgentMCP, ProjectAgentSkill, ProjectAgent, ProjectMCP, ProjectSkill, ProjectPrompt, ProjectModel):
+        for model in (
+            ProjectAgentModel, ProjectAgentParent, ProjectAgentMCP, ProjectAgentSkill, ProjectAgent,
+            ProjectMCP, ProjectSkill, ProjectPrompt, ProjectLLMProvider,
+        ):
             await self._session.execute(delete(model).where(model.project_id == project_id))
 
     async def replace_assignments(self, project_id: UUID, data: ProjectWrite) -> None:
@@ -128,10 +142,11 @@ class SqlAlchemyProjectRepository:
             name=data.name, description=data.description, execution_target=data.execution_target,
             response_output_dir=data.response_output_dir if data.response_output_dir is not None else project.response_output_dir,
             is_draft=data.is_draft, prompt_ids=assignments.prompt_ids, skill_ids=assignments.skill_ids,
-            model_ids=assignments.model_ids, allowed_mcp_ids=assignments.mcp_ids, mcp_tools_json=assignments.mcp_tools,
+            provider_kinds=assignments.provider_kinds, allowed_mcp_ids=assignments.mcp_ids, mcp_tools_json=assignments.mcp_tools,
             agents=[{
                 "agent_id": item.agent_id, "prompt_id": item.prompt_id, "skill_ids": item.skill_ids,
                 "allowed_mcp_ids": item.mcp_ids, "mcp_tools_json": item.mcp_tools,
+                "parent_agent_ids": item.parent_ids, "llm_model_id": item.llm_model_id,
             } for item in assignments.agents],
         ).model_dump(mode="json")
         payload["workflows"] = (state.draft_snapshot if state and state.draft_snapshot else current).get("workflows", [])
@@ -190,12 +205,15 @@ class SqlAlchemyProjectRepository:
         specs = [
             (ProjectPrompt, ("prompt_id",), [{"prompt_id": item} for item in assignments.prompt_ids]),
             (ProjectSkill, ("skill_id",), [{"skill_id": item} for item in assignments.skill_ids]),
-            (ProjectModel, ("model_id",), [{"model_id": item} for item in assignments.model_ids]),
+            (ProjectLLMProvider, ("provider_kind",), [{"provider_kind": item} for item in assignments.provider_kinds]),
             (ProjectMCP, ("server_id",), [
                 {"server_id": item, "tools_json": assignments.mcp_tools[str(item)]} for item in assignments.mcp_ids
             ]),
             (ProjectAgent, ("agent_id",), [
                 {"agent_id": item.agent_id, "prompt_id": item.prompt_id} for item in assignments.agents
+            ]),
+            (ProjectAgentModel, ("agent_id",), [
+                {"agent_id": item.agent_id, "llm_model_id": item.llm_model_id} for item in assignments.agents
             ]),
             (ProjectAgentSkill, ("agent_id", "skill_id"), [
                 {"agent_id": agent.agent_id, "skill_id": item}
@@ -205,6 +223,10 @@ class SqlAlchemyProjectRepository:
                 {"agent_id": agent.agent_id, "server_id": item, "tools_json": agent.mcp_tools[str(item)]}
                 for agent in assignments.agents for item in agent.mcp_ids
             ]),
+            (ProjectAgentParent, ("agent_id", "parent_agent_id"), [
+                {"agent_id": agent.agent_id, "parent_agent_id": item}
+                for agent in assignments.agents for item in agent.parent_ids
+            ]),
         ]
         existing, desired = {}, {}
         for model, keys, values in specs:
@@ -213,12 +235,12 @@ class SqlAlchemyProjectRepository:
                                    model.project_id == project_id))).all()}
             desired[model] = {tuple(value[key] for key in keys): value for value in values}
         # Conserva IDs de relaciones sin cambios y respeta las FK compuestas en cada flush.
-        for model in (ProjectAgentMCP, ProjectAgentSkill, ProjectAgent):
+        for model in (ProjectAgentParent, ProjectAgentMCP, ProjectAgentSkill, ProjectAgentModel, ProjectAgent):
             for key, row in existing[model].items():
                 if key not in desired[model]:
                     await self._session.delete(row)
             await self._session.flush()
-        for group in (specs[:4], specs[4:5], specs[5:]):
+        for group in (specs[:4], specs[4:]):
             for model, _, _ in group:
                 for key, values in desired[model].items():
                     row = existing[model].get(key)
@@ -229,11 +251,12 @@ class SqlAlchemyProjectRepository:
                         for field, value in values.items():
                             setattr(row, field, value)
             await self._session.flush()
-        for model, _, _ in specs[:4]:
+        for model in (ProjectPrompt, ProjectSkill, ProjectLLMProvider, ProjectMCP):
             for key, row in existing[model].items():
                 if key not in desired[model]:
                     await self._session.delete(row)
         await self._session.flush()
+
 
     async def delete_project(self, project_id: UUID) -> None:
         await self.clear_assignments(project_id)

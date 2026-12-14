@@ -156,22 +156,14 @@ async def test_crud_models_prompts_and_agents(phase_client):
     )
     assert updated_prompt.status_code == 200
     assert updated_prompt.json()["system_prompt"].endswith("New system")
-    invalid = await client.post(
-        "/api/v1/agents", headers=headers,
-        json={"name": "Invalid", "role": "router", "llm_model_id": str(uuid.uuid4()),
-              "prompt_id": prompt["id"]},
-    )
-    assert invalid.status_code == 422
     invalid_prompt = await client.post(
         "/api/v1/agents", headers=headers,
-        json={"name": "Invalid", "role": "router", "llm_model_id": model["id"],
-              "prompt_id": str(uuid.uuid4())},
+        json={"name": "Invalid", "role": "router", "prompt_id": str(uuid.uuid4())},
     )
     assert invalid_prompt.status_code == 422
     agent_response = await client.post(
         "/api/v1/agents", headers=headers,
-        json={"name": "Test Agent", "role": "router", "llm_model_id": model["id"],
-              "prompt_id": prompt["id"]},
+        json={"name": "Test Agent", "role": "router", "prompt_id": prompt["id"]},
     )
     assert agent_response.status_code == 201, agent_response.text
     agent = agent_response.json()

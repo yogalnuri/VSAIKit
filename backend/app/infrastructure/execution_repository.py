@@ -54,7 +54,8 @@ class SqlAlchemyExecutionRepository:
 
     async def create(self, owner_id: UUID, data: ExecutionInput, trace: list[dict]) -> UUID:
         execution = ExecutionRun(
-            user_id=owner_id, input_ticket=data.ticket_text, workflow_type=data.workflow_type, trace_json=trace
+            user_id=owner_id, project_id=data.project_id, input_ticket=data.ticket_text,
+            workflow_type=data.workflow_type, trace_json=trace,
         )
         self._session.add(execution)
         await self._session.commit()

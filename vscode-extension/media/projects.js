@@ -19,15 +19,18 @@
   };
 
   function renderChat(state) {
-    const usable = state.agents.filter((agent) =>
-      agent.promptId || agent.hasResponseTemplate || agent.hasAgentInstructions);
+    const usable = state.agents.filter(
+      (agent) => agent.promptId || agent.hasResponseTemplate || agent.hasAgentInstructions
+    );
     const select = byId('chat-agent');
     const previous = select.value;
-    select.replaceChildren(...usable.map((agent) => {
-      const option = element('option', '', agent.name);
-      option.value = agent.id;
-      return option;
-    }));
+    select.replaceChildren(
+      ...usable.map((agent) => {
+        const option = element('option', '', agent.name);
+        option.value = agent.id;
+        return option;
+      })
+    );
     if (usable.some((agent) => agent.id === previous)) select.value = previous;
     const hasAgent = usable.length > 0;
     byId('chat-empty').hidden = hasAgent;
@@ -35,12 +38,16 @@
     byId('chat-input').disabled = !hasAgent || chatPending;
     byId('chat-send').disabled = !hasAgent || chatPending;
     const log = byId('chat-log');
-    log.replaceChildren(...(state.chats[select.value] || []).map((message) => {
-      const item = element('div', `chat-message ${message.role}`, '');
-      item.append(element('strong', '', message.role === 'user' ? 'Tú' : 'Agente'),
-        element('p', '', message.content));
-      return item;
-    }));
+    log.replaceChildren(
+      ...(state.chats[select.value] || []).map((message) => {
+        const item = element('div', `chat-message ${message.role}`, '');
+        item.append(
+          element('strong', '', message.role === 'user' ? 'Tú' : 'Agente'),
+          element('p', '', message.content)
+        );
+        return item;
+      })
+    );
     log.scrollTop = log.scrollHeight;
   }
 
@@ -49,9 +56,10 @@
     const installed = state.status === 'installed';
     byId('heading').textContent = installed ? 'AI Delivery · Chat' : 'AI Delivery · Proyectos';
     byId('status').hidden = installed;
-    byId('status').textContent = state.status === 'none'
-      ? 'Elige un proyecto para descargarlo.'
-      : 'Indica la carpeta de respuestas antes de instalar el proyecto.';
+    byId('status').textContent =
+      state.status === 'none'
+        ? 'Elige un proyecto para descargarlo.'
+        : 'Indica la carpeta de respuestas antes de instalar el proyecto.';
     byId('choose').hidden = state.status !== 'none';
     byId('current').hidden = state.status !== 'downloaded';
     byId('chat-box').hidden = !installed;
@@ -59,13 +67,16 @@
       directoryProject = undefined;
       const select = byId('project-select');
       const previous = select.value;
-      select.replaceChildren(...state.projects.map((project) => {
-        const option = element('option', '', project.name);
-        option.value = project.id;
-        return option;
-      }));
+      select.replaceChildren(
+        ...state.projects.map((project) => {
+          const option = element('option', '', project.name);
+          option.value = project.id;
+          return option;
+        })
+      );
       if (state.projects.some((project) => project.id === previous)) select.value = previous;
-      if (!state.projects.length) select.replaceChildren(element('option', '', 'No hay proyectos disponibles'));
+      if (!state.projects.length)
+        select.replaceChildren(element('option', '', 'No hay proyectos disponibles'));
       byId('download').disabled = !state.projects.length;
     } else if (state.status === 'downloaded') {
       byId('project-name').textContent = state.project.name;
@@ -73,7 +84,8 @@
       byId('project-state').textContent = 'Estado: descargado, pendiente de instalar';
       if (directoryProject !== state.project.id) {
         directoryProject = state.project.id;
-        byId('response-directory').value = state.project.response_output_dir || 'documentacion/respuestas';
+        byId('response-directory').value =
+          state.project.response_output_dir || 'documentacion/respuestas';
       }
     } else {
       renderChat(state);
@@ -84,6 +96,7 @@
     const projectId = byId('project-select').value;
     if (projectId) send('download', { projectId });
   };
+  byId('logout').onclick = () => send('logout');
   byId('install').onclick = () => {
     const directory = byId('response-directory').value;
     if (!directory.trim()) {
@@ -92,7 +105,9 @@
     }
     send('install', { directory });
   };
-  byId('chat-agent').onchange = () => { if (lastState) renderChat(lastState); };
+  byId('chat-agent').onchange = () => {
+    if (lastState) renderChat(lastState);
+  };
   byId('chat-send').onclick = () => {
     const agentId = byId('chat-agent').value;
     const content = byId('chat-input').value.trim();

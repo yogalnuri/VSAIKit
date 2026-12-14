@@ -59,11 +59,7 @@ async def client_for(identity_session, config_sessions):
 
 async def resource_payload(kind, sessions, draft=False):
     if kind == "agents":
-        async with sessions() as session:
-            model = LLMModelConfig(name="Synthetic", provider="synthetic", model_identifier="test")
-            session.add(model)
-            await session.commit()
-            return {"name": "Original", "role": "router", "llm_model_id": str(model.id), "is_draft": draft}
+        return {"name": "Original", "role": "router", "is_draft": draft}
     return {
         "prompts": {"slug": "original", "name": "Original", "system_prompt": "System",
                     "user_prompt_template": "User", "is_draft": draft},

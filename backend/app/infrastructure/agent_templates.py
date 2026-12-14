@@ -3,7 +3,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.agent_templates import AgentTemplate, prepare_template
-from app.models import AgentConfig, LLMModelConfig
+from app.models import AgentConfig
 from app.schemas.configuration import AgentSections
 
 
@@ -13,10 +13,9 @@ class PydanticAgentSectionsValidator:
 
 
 async def synchronize_template(session: AsyncSession, agent: AgentConfig) -> None:
-    model = await session.get(LLMModelConfig, agent.llm_model_id) if agent.llm_model_id else None
     result = prepare_template(
         AgentTemplate(
-            agent.name, agent.role, agent.description, model.model_identifier if model else "",
+            agent.name, agent.role, agent.description, "",
             agent.tools or [], agent.agent_sections or {}, agent.template_content,
         ),
         PydanticAgentSectionsValidator(),

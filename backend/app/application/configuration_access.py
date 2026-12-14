@@ -17,8 +17,6 @@ class AgentReferences(Protocol):
     @property
     def allowed_mcp_ids(self) -> list[str]: ...
     @property
-    def llm_model_id(self) -> UUID | None: ...
-    @property
     def prompt_id(self) -> UUID | None: ...
 
 
@@ -67,11 +65,9 @@ class ConfigurationAccess:
         return [(item, await self._authorize(kind, item.id, True)) for item in visible]
 
     async def validate_agent_references(
-        self, model_id: UUID | None, prompt_id: UUID | None, mcp_ids: list[UUID]
+        self, prompt_id: UUID | None, mcp_ids: list[UUID]
     ) -> None:
-        for kind, ids in (
-            (ResourceType.MODEL, [model_id]), (ResourceType.PROMPT, [prompt_id]), (ResourceType.MCP, mcp_ids)
-        ):
+        for kind, ids in ((ResourceType.PROMPT, [prompt_id]), (ResourceType.MCP, mcp_ids)):
             for item_id in set(ids):
                 if item_id is not None:
                     await self.require(kind, item_id)
@@ -83,9 +79,7 @@ class ConfigurationAccess:
             mcp_ids = [UUID(str(value)) for value in changes.get("allowed_mcp_ids", agent.allowed_mcp_ids)]
         except ValueError as exc:
             raise ConfigurationInvalid("Invalid MCP server configuration") from exc
-        await self.validate_agent_references(
-            changes.get("llm_model_id", agent.llm_model_id), changes.get("prompt_id", agent.prompt_id), mcp_ids
-        )
+        await self.validate_agent_references(changes.get("prompt_id", agent.prompt_id), mcp_ids)
 
 def execution_visible_agents(items: Sequence[Item], execution_scope: bool) -> list[Item]:
     if not execution_scope:

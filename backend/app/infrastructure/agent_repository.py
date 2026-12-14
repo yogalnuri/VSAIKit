@@ -10,17 +10,17 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.application.agents import Agent, AgentConflict, AgentInvalid, AgentVersion as AgentVersionData, ModelReference, PromptReference
+from app.application.agents import Agent, AgentConflict, AgentInvalid, AgentVersion as AgentVersionData, PromptReference
 from app.application.skill_management import SkillConflict, validate_agent_skill_bindings
 from app.infrastructure.agent_versions import snapshot_version
-from app.models import AgentConfig, AgentVersion, LLMModelConfig, PromptTemplate
+from app.models import AgentConfig, AgentVersion, PromptTemplate
 from app.infrastructure.publications import PublicationStore
 from app.models.skill import AgentSkill, SkillPackage
 
 
 def _snapshot(agent: AgentConfig) -> Agent:
     return Agent(
-        agent.id, agent.name, agent.role, agent.description, agent.llm_model_id, agent.prompt_id,
+        agent.id, agent.name, agent.role, agent.description, agent.prompt_id,
         list(agent.allowed_mcp_ids), dict(agent.mcp_tools_json), agent.requires_approval,
         agent.routing_instructions, list(agent.tools),
         dict(agent.agent_sections), agent.version, agent.is_draft, agent.template_content,
@@ -71,10 +71,6 @@ class SqlAlchemyAgentRepository:
         if agent is not None and lock:
             agent = await PublicationStore(self._session).working("agents", agent)
         return None if agent is None else _snapshot(agent)
-
-    async def model_reference(self, item_id: UUID) -> ModelReference | None:
-        model = await self._session.get(LLMModelConfig, item_id)
-        return None if model is None else ModelReference(model.is_available, model.model_identifier)
 
     async def prompt_reference(self, item_id: UUID) -> PromptReference | None:
         prompt = await self._session.get(PromptTemplate, item_id)

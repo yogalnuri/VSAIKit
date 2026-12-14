@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
     JWT_SECRET_KEY: str = Field(min_length=1)
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=1440, gt=0)
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=1, gt=0)
     IDENTITY_ENABLED: bool = False
     IDENTITY_ALLOW_INITIAL_ADMINISTRATOR: bool = False
     SSO_PROVIDERS_JSON: SecretStr = SecretStr("[]")

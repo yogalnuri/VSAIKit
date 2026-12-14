@@ -88,6 +88,6 @@ async def test_project_update_cannot_remove_an_agent_used_by_a_workflow(monkeypa
     session.scalars.return_value = result
     with pytest.raises(HTTPException) as exc:
         await require_workflow_agents_preserved(
-            session, uuid4(), ProjectWrite(name="Project", agents=[{"agent_id": value["router_agent_id"]}]),
+            session, uuid4(), ProjectWrite(name="Project", agents=[{"agent_id": value["router_agent_id"], "llm_model_id": uuid4()}]),
         )
     assert exc.value.status_code == 409

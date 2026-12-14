@@ -14,6 +14,20 @@ export interface TokenStore {
   remove(origin: string): Promise<void>;
 }
 
+/** Reads the JWT `exp` claim without verifying the signature; the backend remains the authority. */
+export function isTokenExpired(token: string, now = Date.now()): boolean {
+  const payload = token.split('.')[1];
+  if (!payload) return true;
+  try {
+    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      exp?: unknown;
+    };
+    return typeof claims.exp !== 'number' || claims.exp * 1000 <= now;
+  } catch {
+    return true;
+  }
+}
+
 export class AccountSession {
   constructor(
     private readonly gateway: IdentityGateway,
@@ -44,13 +58,21 @@ export class AccountSession {
   }
 
   async requireToken(origin: string): Promise<string> {
-    const token = await this.tokens.read(origin);
+    const token = await this.validToken(origin);
     if (!token) throw new Error('Inicia sesión en el backend antes de continuar.');
     return token;
   }
 
   hasSession(origin: string): Promise<string | undefined> {
-    return this.tokens.read(origin);
+    return this.validToken(origin);
+  }
+
+  private async validToken(origin: string): Promise<string | undefined> {
+    const token = await this.tokens.read(origin);
+    if (!token) return undefined;
+    if (!isTokenExpired(token)) return token;
+    await this.tokens.remove(origin);
+    return undefined;
   }
 
   async changePassword(origin: string, current: string, next: string): Promise<void> {

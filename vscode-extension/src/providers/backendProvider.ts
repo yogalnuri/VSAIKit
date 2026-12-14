@@ -10,6 +10,11 @@ import { parseProjectWorkflows, type ProjectWorkflow } from '../domain/workflows
 export type { LoginResult } from '../domain/types';
 
 export class BackendUnavailableError extends Error {}
+export class SessionExpiredError extends Error {
+  constructor() {
+    super('La sesión ha caducado. Vuelve a iniciar sesión.');
+  }
+}
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -58,6 +63,7 @@ export class BackendProvider {
         `No se puede conectar con el backend: ${error instanceof Error ? error.message : 'error de red'}`
       );
     }
+    if (response.status === 401) throw new SessionExpiredError();
     if (!response.ok) throw new Error(`El backend rechazó la solicitud (HTTP ${response.status}).`);
     return response;
   }

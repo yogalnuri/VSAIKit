@@ -19,7 +19,6 @@ class Agent:
     name: str
     role: str
     description: str | None
-    llm_model_id: UUID | None
     prompt_id: UUID | None
     allowed_mcp_ids: list[str]
     mcp_tools_json: dict[str, list[str]]
@@ -47,12 +46,6 @@ class AgentVersion:
 
 
 @dataclass(frozen=True)
-class ModelReference:
-    is_available: bool
-    identifier: str = ""
-
-
-@dataclass(frozen=True)
 class PromptReference:
     is_deleted: bool
     is_draft: bool
@@ -74,7 +67,6 @@ class AgentConflict(Exception):
 class AgentRepository(Protocol):
     async def list(self) -> list[Agent]: ...
     async def get(self, item_id: UUID, *, lock: bool = False) -> Agent | None: ...
-    async def model_reference(self, item_id: UUID) -> ModelReference | None: ...
     async def prompt_reference(self, item_id: UUID) -> PromptReference | None: ...
     async def version_exists(self, agent_id: UUID, version: int) -> bool: ...
     async def versions(self, agent_id: UUID) -> list[AgentVersion]: ...
@@ -91,11 +83,9 @@ class AgentService:
         self._validator = validator
 
     async def _prepare_template(self, values: dict[str, Any]) -> dict[str, Any]:
-        model_id = values.get("llm_model_id")
-        model = await self._repository.model_reference(model_id) if model_id else None
         result = prepare_template(AgentTemplate(
             values["name"], values["role"], values.get("description"),
-            model.identifier if model else "", values.get("tools") or [],
+            "", values.get("tools") or [],
             values.get("agent_sections") or {}, values.get("template_content") or "",
         ), self._validator)
         return {**values, "agent_sections": result.sections, "template_content": result.content}
@@ -109,14 +99,7 @@ class AgentService:
             raise AgentNotFound("Resource not found")
         return agent
 
-    async def validate_references(self, model_id: UUID | None, prompt_id: UUID | None, draft: bool = False) -> None:
-        if model_id is None and not draft:
-            raise AgentInvalid("Selecciona un modelo.")
-        model = await self._repository.model_reference(model_id) if model_id else None
-        if model_id is not None and model is None:
-            raise AgentInvalid("LLM model does not exist")
-        if model is not None and not model.is_available and not draft:
-            raise AgentInvalid("Selecciona un modelo disponible en el catálogo.")
+    async def validate_references(self, prompt_id: UUID | None, draft: bool = False) -> None:
         prompt = await self._repository.prompt_reference(prompt_id) if prompt_id else None
         if prompt_id is not None and (prompt is None or prompt.is_deleted):
             raise AgentInvalid("Prompt does not exist")
@@ -128,7 +111,7 @@ class AgentService:
         self._validate_response_template(
             values["role"], values.get("response_template", ""), values.get("response_template_name", ""),
         )
-        await self.validate_references(values["llm_model_id"], values["prompt_id"], values["is_draft"])
+        await self.validate_references(values["prompt_id"], values["is_draft"])
         ids = values["allowed_mcp_ids"]
         values["mcp_tools_json"] = await normalize_bindings(
             self._bindings, ids, values["mcp_tools_json"] if "mcp_tools_json" in fields_set else None,
@@ -156,8 +139,7 @@ class AgentService:
         if not await self._repository.version_exists(item_id, source):
             raise AgentInvalid("La versión de origen no existe.")
         await self.validate_references(
-            changes.get("llm_model_id", agent.llm_model_id), changes.get("prompt_id", agent.prompt_id),
-            changes.get("is_draft", agent.is_draft),
+            changes.get("prompt_id", agent.prompt_id), changes.get("is_draft", agent.is_draft),
         )
         ids = changes.get("allowed_mcp_ids", agent.allowed_mcp_ids)
         changes["mcp_tools_json"] = await normalize_bindings(
@@ -173,7 +155,7 @@ class AgentService:
             )
         template_values = {
             "name": agent.name, "role": agent.role, "description": agent.description,
-            "llm_model_id": agent.llm_model_id, "tools": agent.tools,
+            "tools": agent.tools,
             "agent_sections": agent.agent_sections, "template_content": agent.template_content,
             **changes,
         }

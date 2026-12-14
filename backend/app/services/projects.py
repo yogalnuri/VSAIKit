@@ -20,7 +20,7 @@ from app.schemas.project import ProjectAgentAssignment, ProjectAgentEffective, P
 def assignment_data(value: ProjectAgentAssignment) -> AgentAssignment:
     return AgentAssignment(
         value.agent_id, value.prompt_id, list(value.skill_ids), dict(value.mcp_tools_json),
-        list(value.allowed_mcp_ids),
+        list(value.allowed_mcp_ids), list(value.parent_agent_ids), value.llm_model_id,
     )
 
 
@@ -30,7 +30,7 @@ def project_write_data(value: ProjectWrite) -> ProjectWriteData:
         ProjectAssignments(
             list(value.prompt_ids), list(value.skill_ids), list(value.allowed_mcp_ids),
             dict(value.mcp_tools_json), [assignment_data(item) for item in value.agents],
-            model_ids=list(value.model_ids),
+            provider_kinds=list(value.provider_kinds),
         ),
         value.execution_target,
         value.response_output_dir,
@@ -48,15 +48,17 @@ def project_read_schema(data: ProjectData) -> ProjectRead:
         is_draft=data.is_draft,
         created_at=data.created_at, updated_at=data.updated_at,
         prompt_ids=assignments.prompt_ids, skill_ids=assignments.skill_ids,
-        model_ids=assignments.model_ids,
+        provider_kinds=assignments.provider_kinds,
         allowed_mcp_ids=assignments.mcp_ids, mcp_tools_json=assignments.mcp_tools,
         agents=[
             ProjectAgentAssignment(
                 agent_id=item.agent_id, prompt_id=item.prompt_id, skill_ids=item.skill_ids,
                 allowed_mcp_ids=item.mcp_ids, mcp_tools_json=item.mcp_tools,
+                parent_agent_ids=item.parent_ids, llm_model_id=item.llm_model_id,
             ) for item in assignments.agents
         ],
     )
+
 
 
 def effective_schema(data: EffectiveAgent) -> ProjectAgentEffective:

@@ -43,12 +43,27 @@ class ProjectSkill(Base):
     skill_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("skill_packages.id", ondelete="RESTRICT"))
 
 
-class ProjectModel(Base):
-    __tablename__ = "project_models"
-    __table_args__ = (UniqueConstraint("project_id", "model_id", name="uq_project_model"),)
+class ProjectLLMProvider(Base):
+    __tablename__ = "project_llm_providers"
+    __table_args__ = (UniqueConstraint("project_id", "provider_kind", name="uq_project_llm_provider"),)
 
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
-    model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("llm_model_configs.id", ondelete="RESTRICT"))
+    provider_kind: Mapped[str] = mapped_column(String(50))
+
+
+class ProjectAgentModel(Base):
+    __tablename__ = "project_agent_models"
+    __table_args__ = (
+        UniqueConstraint("project_id", "agent_id", name="uq_project_agent_model"),
+        ForeignKeyConstraint(
+            ["project_id", "agent_id"], ["project_agents.project_id", "project_agents.agent_id"],
+            name="fk_project_agent_model_agent", ondelete="CASCADE",
+        ),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_configs.id", ondelete="RESTRICT"))
+    llm_model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("llm_model_configs.id", ondelete="RESTRICT"))
 
 
 class ProjectMCP(Base):
@@ -73,6 +88,25 @@ class ProjectAgent(Base):
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_configs.id", ondelete="RESTRICT"))
     prompt_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+
+
+class ProjectAgentParent(Base):
+    __tablename__ = "project_agent_parents"
+    __table_args__ = (
+        UniqueConstraint("project_id", "agent_id", "parent_agent_id", name="uq_project_agent_parent"),
+        ForeignKeyConstraint(
+            ["project_id", "agent_id"], ["project_agents.project_id", "project_agents.agent_id"],
+            name="fk_project_agent_parent_child", ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "parent_agent_id"], ["project_agents.project_id", "project_agents.agent_id"],
+            name="fk_project_agent_parent_parent", ondelete="CASCADE",
+        ),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_configs.id", ondelete="RESTRICT"))
+    parent_agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_configs.id", ondelete="RESTRICT"))
 
 
 class ProjectAgentSkill(Base):

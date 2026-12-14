@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from app.application.mcp_bindings import MCPBindingRepository
 from app.application.projects import (
-    ProjectAssignmentRepository, ProjectAssignmentService, ProjectAssignments,
+    AgentAssignment, ModelResource, ProjectAssignmentRepository, ProjectAssignmentService,
     ProjectForbidden, ProjectRepository, ProjectService, Resource,
 )
 from app.domain.authorization import AccessContext, ResourceType, UserRole
@@ -30,17 +30,26 @@ async def test_developers_list_only_granted_projects_while_admins_list_all():
 
 
 @pytest.mark.asyncio
-async def test_project_models_validate_every_selected_model_and_permission():
-    ids = [uuid4(), uuid4()]
+async def test_agent_model_must_belong_to_an_allowed_provider():
+    model_id = uuid4()
     repository = AsyncMock(spec=ProjectAssignmentRepository)
-    repository.resource.side_effect = [Resource(item, None, False, True) for item in ids]
-    authorize = AsyncMock()
-    service = ProjectAssignmentService(repository, authorize, AsyncMock(spec=MCPBindingRepository))
+    repository.resource.return_value = ModelResource(Resource(model_id, None, False, True), "anthropic")
+    service = ProjectAssignmentService(repository, AsyncMock(), AsyncMock(spec=MCPBindingRepository))
+    assignment = AgentAssignment(uuid4(), uuid4(), [], {}, [], llm_model_id=model_id)
 
-    await service.validate(uuid4(), ProjectAssignments([], [], [], {}, [], model_ids=ids))
+    with pytest.raises(ProjectAssignmentError):
+        await service.require_agent_model(assignment, {"copilot"})
+    await service.require_agent_model(assignment, {"anthropic"})
 
-    assert authorize.await_args_list == [call(ResourceType.MODEL, item) for item in ids]
-    assert repository.resource.await_args_list == [call(ResourceType.MODEL, item) for item in ids]
+
+@pytest.mark.asyncio
+async def test_agent_without_model_is_rejected():
+    service = ProjectAssignmentService(AsyncMock(spec=ProjectAssignmentRepository), AsyncMock(),
+                                       AsyncMock(spec=MCPBindingRepository))
+    assignment = AgentAssignment(uuid4(), uuid4(), [], {}, [])
+
+    with pytest.raises(ProjectAssignmentError):
+        await service.require_agent_model(assignment, {"copilot"})
 
 
 @pytest.mark.asyncio
@@ -66,7 +75,6 @@ async def test_project_models_authorize_before_reading_the_model():
     repository.resource.assert_not_awaited()
 
 
-def test_project_models_reject_duplicate_selections():
-    item_id = uuid4()
+def test_project_write_requires_a_model_for_every_agent():
     with pytest.raises(ValidationError):
-        ProjectWrite(name="Project", model_ids=[item_id, item_id])
+        ProjectWrite(name="Project", agents=[{"agent_id": uuid4()}])

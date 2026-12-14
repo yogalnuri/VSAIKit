@@ -79,19 +79,22 @@ class AgentWorkflow:
     def _gate_route(state: AgentWorkflowState) -> Literal["review", "continue"]:
         return "review" if state["pending_role"] else "continue"
 
-    async def _router_agent(self) -> WorkflowAgent:
-        agents = await self.repository.agents_for_role("router")
+    @staticmethod
+    def _project_id(state: AgentWorkflowState) -> UUID:
+        raw = state.get("run_options", {}).get("project_id")
+        if raw is None:
+            raise WorkflowError("Execution must belong to a project")
+        return UUID(raw)
+
+    async def _router_agent(self, state: AgentWorkflowState) -> WorkflowAgent:
+        agents = await self.repository.agents_for_role("router", self._project_id(state))
         if len(agents) != 1:
-            raise WorkflowError("Expected exactly one agent for role router")
+            raise WorkflowError("Expected exactly one router agent in the project")
         return agents[0]
 
-    async def _child_agents(self, role: str) -> dict[str, WorkflowAgent]:
-        children = {
-            "router": "subagente_tipo_1", "subagente_tipo_1": "subagente_tipo_2",
-        }.get(role)
-        if children is None:
-            return {}
-        return {str(agent.id): agent for agent in await self.repository.agents_for_role(children)}
+    async def _child_agents(self, parent: WorkflowAgent, state: AgentWorkflowState) -> dict[str, WorkflowAgent]:
+        children = await self.repository.child_agents(parent.id, self._project_id(state))
+        return {str(agent.id): agent for agent in children}
 
     async def _configuration(self, agent: WorkflowAgent) -> tuple[WorkflowAgent, WorkflowModel, WorkflowPrompt | None]:
         role = agent.role
@@ -152,7 +155,10 @@ class AgentWorkflow:
             "approval_status": None, "human_feedback": None,
             "events_log": list(execution.trace_json) if self.access else [],
             "total_tokens": 0, "total_cost": 0.0, "entry_node": "router_gate", "pending_role": None,
-            "run_options": {**(run_options or {}), "workflow_type": execution.workflow_type},
+            "run_options": {
+                **(run_options or {}), "workflow_type": execution.workflow_type,
+                "project_id": str(execution.project_id) if execution.project_id else None,
+            },
         }
         state = await self._save(state, "running", {"event": "workflow_started"})
         return await self._invoke(state)
@@ -196,7 +202,7 @@ class AgentWorkflow:
             except (TypeError, ValueError, AttributeError) as exc:
                 raise WorkflowError("Invalid execution resource selection") from exc
             await self.access.require(selected_resources)
-            await self._configuration(await self._router_agent())
+            await self._configuration(await self._router_agent(state))
         state["approval_status"] = "approved" if approved else "rejected"
         state["human_feedback"] = feedback
         state["pending_role"] = None
@@ -241,7 +247,7 @@ class AgentWorkflow:
                 agent.name, agent.description, model.model_identifier,
                 agent.tools or [], agent.agent_sections,
             ) if agent.agent_sections else agent.template_content
-            children = await self._child_agents(role)
+            children = await self._child_agents(agent, state)
             if children and agent.routing_instructions.strip():
                 agent_instructions = "\n\n".join((
                     agent_instructions,
@@ -323,7 +329,7 @@ class AgentWorkflow:
         return result, messages, updated
 
     async def _router_gate(self, state: AgentWorkflowState) -> AgentWorkflowState:
-        agent = await self._router_agent()
+        agent = await self._router_agent(state)
         state["pending_role"] = "router" if agent.requires_approval else None
         return state
 
@@ -346,7 +352,7 @@ class AgentWorkflow:
         self, state: AgentWorkflowState, agent: WorkflowAgent, task: str | None = None,
     ) -> tuple[str, AgentWorkflowState]:
         available, tools = await self._mcp_tools(agent, state)
-        children = await self._child_agents(agent.role)
+        children = await self._child_agents(agent, state)
         if children:
             tools.append(self._subagent_tool(children))
         messages = None
@@ -429,7 +435,7 @@ class AgentWorkflow:
         state = await self._save(state, "running", {"event": "node_started", "node": "router"})
         await self._check_trace(state["events_log"])
         state = await self._retrieve(state)
-        agent = await self._router_agent()
+        agent = await self._router_agent(state)
         output, state = await self._run_agent(state, agent)
         state["final_output"] = output
         return await self._save(state, "running", {
@@ -510,7 +516,8 @@ class AgentWorkflow:
             raise WorkflowError("MCP tool arguments must be an object")
         server_id, name, snapshot = available[alias]
         current_agent = next(
-            (item for item in await self.repository.agents_for_role(agent.role) if item.id == agent.id),
+            (item for item in await self.repository.agents_for_role(agent.role, self._project_id(state))
+             if item.id == agent.id),
             None,
         )
         if current_agent is None:

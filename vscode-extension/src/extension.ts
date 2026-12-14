@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import { ExtensionLogger } from './infrastructure/logger';
 import { AccountPanel } from './presentation/accountPanel';
+import { createOpenPanelButton } from './presentation/statusBarButton';
+import { registerActivityBarEntry } from './presentation/activityBarEntry';
 import { ProjectsPanel } from './presentation/projectsPanel';
 import { AccountSession } from './application/accounts';
 import { ProjectsService, type ProjectsBackend } from './application/projects';
@@ -13,6 +15,7 @@ import {
   activateAccount,
   backendOrigin,
   BackendProvider,
+  SessionExpiredError,
   changePassword,
   identify,
   initialAdministrator,
@@ -62,22 +65,31 @@ export function activate(context: vscode.ExtensionContext): void {
       config.get<string>('ollamaUrl', 'http://127.0.0.1:11434')
     );
   };
+  const withSession = async <T>(call: (token: string) => Promise<T>): Promise<T> => {
+    try {
+      return await call(await accounts.requireToken(origin()));
+    } catch (error) {
+      if (error instanceof SessionExpiredError) {
+        await accounts.logout(origin());
+        account.signIn();
+      }
+      throw error;
+    }
+  };
   const backend: ProjectsBackend = {
-    listAccessible: async () =>
-      new BackendProvider(origin(), await accounts.requireToken(origin())).listAccessible(),
-    projectBundle: async (projectId) =>
-      new BackendProvider(origin(), await accounts.requireToken(origin())).projectBundle(projectId),
-    projectWorkflows: async (projectId) =>
-      new BackendProvider(origin(), await accounts.requireToken(origin())).projectWorkflows(
-        projectId
-      ),
+    listAccessible: () =>
+      withSession((token) => new BackendProvider(origin(), token).listAccessible()),
+    projectBundle: (projectId) =>
+      withSession((token) => new BackendProvider(origin(), token).projectBundle(projectId)),
+    projectWorkflows: (projectId) =>
+      withSession((token) => new BackendProvider(origin(), token).projectWorkflows(projectId)),
   };
   const service = new ProjectsService(
     backend,
     new WorkspaceProjectStore(() => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath),
     { chat: (system, messages, model) => local().chat(system, messages, model) }
   );
-  const projects = new ProjectsPanel(context, service, logger);
+  const projects = new ProjectsPanel(context, service, logger, () => account.signOut());
   const account = new AccountPanel(
     context,
     {
@@ -101,18 +113,21 @@ export function activate(context: vscode.ExtensionContext): void {
       );
     }
   };
+  const openPanel = vscode.commands.registerCommand(
+    'argosAgents.openProjects',
+    run(async () => {
+      if (!(await accounts.hasSession(origin()))) {
+        account.signIn();
+        return;
+      }
+      projects.open();
+    })
+  );
   context.subscriptions.push(
     account,
-    vscode.commands.registerCommand(
-      'argosAgents.openProjects',
-      run(async () => {
-        if (!(await accounts.hasSession(origin()))) {
-          account.signIn();
-          return;
-        }
-        projects.open();
-      })
-    ),
+    openPanel,
+    createOpenPanelButton('argosAgents.openProjects'),
+    registerActivityBarEntry('argosAgents.openProjects', logger),
     vscode.commands.registerCommand(
       'argosAgents.removeLocalProject',
       run(() => projects.removeLocalProject())

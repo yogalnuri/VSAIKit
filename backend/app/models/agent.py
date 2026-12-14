@@ -15,9 +15,6 @@ class AgentConfig(ResourceLifecycle, Base):
     name: Mapped[str] = mapped_column(String(100), unique=True)
     role: Mapped[str] = mapped_column(String(50))
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    llm_model_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("llm_model_configs.id", ondelete="RESTRICT"), nullable=True
-    )
     prompt_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("prompt_templates.id", ondelete="RESTRICT"), nullable=True
     )

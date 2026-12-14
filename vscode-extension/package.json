@@ -18,6 +18,9 @@
   ],
   "icon": "media/marketplace.png",
   "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "commands": [
       {
@@ -51,6 +54,30 @@
       {
         "command": "argosAgents.logout",
         "title": "AI Delivery: Cerrar sesión"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "argosAgents",
+          "title": "AI Delivery",
+          "icon": "media/argos-activity.png"
+        }
+      ]
+    },
+    "views": {
+      "argosAgents": [
+        {
+          "id": "argosAgents.entry",
+          "name": "AI Delivery",
+          "type": "tree"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "argosAgents.entry",
+        "contents": "Abre AI Delivery Control Plane en el editor.\n[Abrir](command:argosAgents.openProjects)"
       }
     ],
     "configuration": {

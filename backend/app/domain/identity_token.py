@@ -4,7 +4,7 @@ from datetime import timedelta
 from typing import Any, Literal
 
 TokenScope = Literal["configuration", "execution"]
-SESSION_MINUTES_MIN = 5
+SESSION_MINUTES_MIN = 1
 SESSION_MINUTES_MAX = 43200
 
 

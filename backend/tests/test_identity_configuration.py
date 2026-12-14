@@ -114,7 +114,7 @@ async def test_configuration_permissions_and_agent_references(identity_session, 
             "env_vars_json": {"SECRET": "synthetic-secret"},
         }, headers=admin_headers)).json()
         agent = (await client.post("/api/v1/agents", json={
-            "name": "Example", "role": "router", "llm_model_id": model["id"],
+            "name": "Example", "role": "router",
             "prompt_id": prompt["id"], "allowed_mcp_ids": [mcp["id"]],
         }, headers=admin_headers)).json()
         assert (await client.get("/api/v1/models", headers=developer_headers)).json() == []
@@ -136,14 +136,6 @@ async def test_configuration_permissions_and_agent_references(identity_session, 
             path = f"/api/v1/{resource}/{item['id']}"
             assert (await client.patch(path, json=changes, headers=developer_headers)).status_code == 404
             assert (await client.delete(path, headers=developer_headers)).status_code == 403
-        assert (await client.patch(
-            f"/api/v1/agents/{agent['id']}", json={"llm_model_id": second["id"]}, headers=manager_headers,
-        )).status_code == 404
-        grant = f"/api/v1/groups/{group.id}/resources/model/{second['id']}"
-        assert (await client.put(grant, headers=admin_headers)).status_code == 204
-        assert (await client.patch(
-            f"/api/v1/agents/{agent['id']}", json={"llm_model_id": second["id"]}, headers=manager_headers,
-        )).status_code == 200
         skill = (await client.post("/api/v1/skills", json={
             "name": "workflow", "format": "agent_skill", "entrypoint": "SKILL.md",
             "files": {"SKILL.md": "Follow this workflow", "scripts/run.py": "raise RuntimeError()"},

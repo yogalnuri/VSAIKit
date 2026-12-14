@@ -16,3 +16,5 @@ jest.config.js
 docs/
 media/**/*.psd
 **/.git
+.env
+.env.*

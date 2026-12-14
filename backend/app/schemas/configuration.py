@@ -292,7 +292,6 @@ class AgentCreate(Schema):
     name: str = Field(min_length=1, max_length=100)
     role: str = Field(min_length=1, max_length=50)
     description: str | None = None
-    llm_model_id: UUID | None = None
     prompt_id: UUID | None = None
     allowed_mcp_ids: list[UUID] = Field(default_factory=list)
     mcp_tools_json: dict[str, list[str]] = Field(default_factory=dict)
@@ -304,7 +303,7 @@ class AgentCreate(Schema):
 
 class AgentUpdate(UpdateSchema):
     expected_draft_revision: int | None = Field(default=None, ge=1)
-    nullable_fields = frozenset({"description", "llm_model_id", "prompt_id"})
+    nullable_fields = frozenset({"description", "prompt_id"})
     is_draft: bool | None = None
     template_content: str | None = Field(default=None, max_length=210000)
     tools: list[AgentTool] | None = Field(default=None, max_length=64)
@@ -314,7 +313,6 @@ class AgentUpdate(UpdateSchema):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     role: str | None = Field(default=None, min_length=1, max_length=50)
     description: str | None = None
-    llm_model_id: UUID | None = None
     prompt_id: UUID | None = None
     allowed_mcp_ids: list[UUID] | None = None
     mcp_tools_json: dict[str, list[str]] | None = None

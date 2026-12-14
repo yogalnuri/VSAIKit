@@ -1,0 +1,15 @@
+{
+  "root": false,
+  "ignorePatterns": ["dist/"],
+  "overrides": [
+    {
+      "files": ["media/**/*.js"],
+      "env": {
+        "browser": true
+      },
+      "globals": {
+        "acquireVsCodeApi": "readonly"
+      }
+    }
+  ]
+}

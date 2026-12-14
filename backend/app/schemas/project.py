@@ -11,14 +11,18 @@ class ProjectAgentAssignment(BaseModel):
 
     agent_id: UUID
     prompt_id: UUID | None = None
+    llm_model_id: UUID
     skill_ids: list[UUID] = Field(default_factory=list, max_length=100)
     allowed_mcp_ids: list[UUID] = Field(default_factory=list, max_length=100)
     mcp_tools_json: dict[str, list[str]] = Field(default_factory=dict)
+    parent_agent_ids: list[UUID] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
     def unique_assignments(self):
         if len(set(self.skill_ids)) != len(self.skill_ids) or len(set(self.allowed_mcp_ids)) != len(self.allowed_mcp_ids):
             raise ValueError("Las asignaciones no pueden repetirse.")
+        if len(set(self.parent_agent_ids)) != len(self.parent_agent_ids) or self.agent_id in self.parent_agent_ids:
+            raise ValueError("Los agentes padre no pueden repetirse ni ser el propio agente.")
         if set(self.mcp_tools_json) != {str(item) for item in self.allowed_mcp_ids}:
             raise ValueError("Las tools deben corresponder exactamente a los MCP seleccionados.")
         return self
@@ -39,7 +43,7 @@ class ProjectWrite(BaseModel):
     agents: list[ProjectAgentAssignment] = Field(default_factory=list, max_length=100)
     prompt_ids: list[UUID] = Field(default_factory=list, max_length=100)
     skill_ids: list[UUID] = Field(default_factory=list, max_length=100)
-    model_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    provider_kinds: list[str] = Field(default_factory=list, max_length=50)
     allowed_mcp_ids: list[UUID] = Field(default_factory=list, max_length=100)
     mcp_tools_json: dict[str, list[str]] = Field(default_factory=dict)
 
@@ -64,7 +68,7 @@ class ProjectWrite(BaseModel):
 
     @model_validator(mode="after")
     def validate_assignments(self):
-        for ids in ([item.agent_id for item in self.agents], self.prompt_ids, self.skill_ids, self.allowed_mcp_ids, self.model_ids):
+        for ids in ([item.agent_id for item in self.agents], self.prompt_ids, self.skill_ids, self.allowed_mcp_ids, self.provider_kinds):
             if len(set(ids)) != len(ids):
                 raise ValueError("Las asignaciones no pueden repetirse.")
         if set(self.mcp_tools_json) != {str(item) for item in self.allowed_mcp_ids}:
@@ -76,6 +80,9 @@ class ProjectWrite(BaseModel):
                 raise ValueError("Las skills del agente deben estar asignadas al proyecto.")
             if not set(agent.allowed_mcp_ids).issubset(self.allowed_mcp_ids):
                 raise ValueError("Los MCP del agente deben estar asignados al proyecto.")
+            assigned = {item.agent_id for item in self.agents}
+            if not set(agent.parent_agent_ids).issubset(assigned):
+                raise ValueError("Los agentes padre deben estar asignados al proyecto.")
         return self
 
 
@@ -110,9 +117,9 @@ class ProjectBundleAgent(BaseModel):
     routing_instructions: str
     agent_sections: dict[str, str]
     template_content: str
-    llm_model_id: UUID | None
     response_template: str = ""
     response_template_name: str = ""
+    llm_model_id: UUID | None = None
 
 
 class ProjectBundleModel(BaseModel):
@@ -125,6 +132,12 @@ class ProjectBundleModel(BaseModel):
     temperature: float
     max_tokens: int
     is_available: bool
+
+
+class ProjectBundleProvider(BaseModel):
+    kind: str
+    display_name: str
+    base_url: str | None
 
 
 class ProjectBundlePrompt(BaseModel):
@@ -177,5 +190,6 @@ class ProjectBundle(BaseModel):
     skills: list[ProjectBundleSkill]
     mcp_servers: list[ProjectBundleMCP]
     models: list[ProjectBundleModel]
+    providers: list[ProjectBundleProvider]
     workflows: list[ProjectWorkflowRead]
     knowledge: list[ProjectBundleKnowledgeChunk]

@@ -68,26 +68,17 @@ async def test_defaults_and_json_values_are_independent(session: AsyncSession):
 
 
 @pytest.mark.asyncio
-async def test_agent_restricts_deletion_of_referenced_model_and_prompt(session: AsyncSession):
-    model = LLMModelConfig(name=str(uuid.uuid4()), provider="test", model_identifier="test/model")
+async def test_agent_restricts_deletion_of_referenced_prompt(session: AsyncSession):
     prompt = PromptTemplate(slug="test", system_prompt="system", user_prompt_template="user")
-    session.add_all([model, prompt])
+    session.add(prompt)
     await session.flush()
-    session.add(
-        AgentConfig(
-            name=str(uuid.uuid4()),
-            role="router",
-            llm_model_id=model.id,
-            prompt_id=prompt.id,
-        )
-    )
+    session.add(AgentConfig(name=str(uuid.uuid4()), role="router", prompt_id=prompt.id))
     await session.flush()
 
-    for parent in (model, prompt):
-        with pytest.raises(IntegrityError):
-            async with session.begin_nested():
-                await session.delete(parent)
-                await session.flush()
+    with pytest.raises(IntegrityError):
+        async with session.begin_nested():
+            await session.delete(prompt)
+            await session.flush()
 
 
 @pytest.mark.asyncio

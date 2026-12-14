@@ -3,6 +3,7 @@
   padding: 10px;
   border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent));
   border-radius: 6px;
+  background: var(--vscode-editorWidget-background, transparent);
 }
 .agent-header {
   display: flex;

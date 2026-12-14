@@ -16,6 +16,9 @@ class ExecutionRun(Base):
     user_id: Mapped[uuid.UUID] = (
         mapped_column() if settings.IDENTITY_ENABLED else mapped_column(ForeignKey("users.id"))
     )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     input_ticket: Mapped[str] = mapped_column(Text)
     workflow_type: Mapped[str] = mapped_column(String(50), default="auto")
     status: Mapped[str] = mapped_column(String(30), default="running")

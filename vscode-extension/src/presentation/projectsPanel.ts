@@ -24,7 +24,8 @@ export class ProjectsPanel {
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly service: ProjectsService,
-    private readonly logger: { error(message: string): void }
+    private readonly logger: { error(message: string): void },
+    private readonly onSignOut: () => Promise<void>
   ) {}
 
   open(): void {
@@ -70,6 +71,7 @@ export class ProjectsPanel {
       <link rel="stylesheet" href="${css}"><link rel="stylesheet" href="${projectsCss}">
       <title>AI Delivery · Proyectos</title></head><body>
       <h2 id="heading">AI Delivery · Proyectos</h2>
+      <button id="logout" type="button" class="secondary">Cerrar sesión</button>
       <p id="status" role="status">Cargando…</p>
       <p id="error" role="alert" class="error" hidden></p>
       <section id="choose" class="box" hidden>
@@ -119,6 +121,10 @@ export class ProjectsPanel {
       case 'chat':
         await this.chat(requireString(message, 'agentId'), requireString(message, 'content'));
         break;
+      case 'logout':
+        this.panel?.dispose();
+        await this.onSignOut();
+        return;
       default:
         throw new Error('Acción desconocida.');
     }

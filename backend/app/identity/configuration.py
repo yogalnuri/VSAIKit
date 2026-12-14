@@ -242,10 +242,10 @@ async def delete_server(item_id: UUID, session: DB, identity: Session, actor: Cu
 
 async def validate_agent_access(
     session: AsyncSession, identity: AsyncSession, actor: CurrentUser,
-    model_id: UUID | None, prompt_id: UUID | None, mcp_ids: list[UUID],
+    prompt_id: UUID | None, mcp_ids: list[UUID],
 ) -> None:
     try:
-        await _access(session, identity, actor).validate_agent_references(model_id, prompt_id, mcp_ids)
+        await _access(session, identity, actor).validate_agent_references(prompt_id, mcp_ids)
     except ConfigurationNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -264,7 +264,7 @@ async def list_agents(session: DB, identity: Session, actor: CurrentUser, token:
 async def create_agent(payload: AgentCreate, session: DB, identity: Session, actor: CurrentUser):
     require_admin(actor)
     await validate_agent_access(
-        session, identity, actor, payload.llm_model_id, payload.prompt_id, payload.allowed_mcp_ids,
+        session, identity, actor, payload.prompt_id, payload.allowed_mcp_ids,
     )
     return await agents.create_agent(payload, session)
 

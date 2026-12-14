@@ -74,7 +74,7 @@ export class AccountPanel {
     webview.html = `<!doctype html><html lang="es"><head><meta charset="UTF-8">
       <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src ${webview.cspSource} 'nonce-${nonce}';">
       <meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${css}">
-      <title>AI Delivery</title></head><body>
+      <title>AI Delivery</title></head><body class="account-page"><main class="account-card">
       <h2>AI Delivery</h2><p id="status" role="status">Preparado.</p>
       <section id="auth" class="box">
         <h3 id="auth-title">Iniciar sesión</h3><p id="auth-description" class="notice">Introduce tu correo para continuar.</p>
@@ -98,7 +98,7 @@ export class AccountPanel {
         <button id="settings" class="secondary">Configuración</button>
         <button id="logout" class="secondary">Cerrar sesión</button>
       </section>
-      <script nonce="${nonce}" src="${script}"></script></body></html>`;
+      </main><script nonce="${nonce}" src="${script}"></script></body></html>`;
     webview.onDidReceiveMessage((message: unknown) => {
       void this.handle(message).catch((error: unknown) => this.report(error));
     });

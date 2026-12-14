@@ -11,15 +11,15 @@ from app.application.projects import ProjectConflict, ProjectForbidden, ProjectN
 from app.composition import project_assignment_service, project_service
 from app.domain.authorization import AccessContext, ResourceType, UserRole
 from app.domain.errors import MCPBindingError
-from app.domain.projects import ProjectAssignmentError, can_manage_projects
+from app.domain.projects import ProjectAssignmentError, can_manage_projects, require_reachable_from_router
 from app.identity.api import CurrentUser, IdentityRoute, Session
 from app.identity.grants import authorize_resource, granted_resource_ids
 from app.identity.models import IdentityUser
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
-from app.models import AgentConfig, KnowledgeChunk, LLMModelConfig, MCPServerConfig, PromptTemplate, SkillPackage
-from app.models.project import Project, ProjectAgent, ProjectWorkflow
+from app.models import AgentConfig, KnowledgeChunk, LLMModelConfig, LLMProvider, MCPServerConfig, PromptTemplate, SkillPackage
+from app.models.project import Project, ProjectAgent, ProjectAgentParent, ProjectWorkflow
 from app.schemas.project import (
-    ProjectAgentEffective, ProjectBundle, ProjectBundleAgent, ProjectBundleMCP, ProjectBundleModel,
+    ProjectAgentEffective, ProjectBundle, ProjectBundleAgent, ProjectBundleMCP, ProjectBundleModel, ProjectBundleProvider,
     ProjectBundlePrompt, ProjectBundleSkill, ProjectBundleKnowledgeChunk, ProjectRead, ProjectWrite,
 )
 from app.services.projects import (
@@ -81,13 +81,29 @@ async def validate_workflow_agents(
 ) -> None:
     state = await PublicationStore(session).find("projects", project_id)
     if state and state.draft_snapshot is not None:
-        assigned = {UUID(item["agent_id"]) for item in state.draft_snapshot.get("agents", [])}
+        agents = state.draft_snapshot.get("agents", [])
+        assigned = {UUID(item["agent_id"]) for item in agents}
+        parents = {
+            UUID(item["agent_id"]): [UUID(parent) for parent in item.get("parent_agent_ids", [])]
+            for item in agents
+        }
     else:
         assigned = set((await session.scalars(
             select(ProjectAgent.agent_id).where(ProjectAgent.project_id == project_id)
         )).all())
     if not definition.agent_ids().issubset(assigned):
         raise HTTPException(status_code=422, detail="Todos los agentes del flujo deben estar asignados al proyecto.")
+    if not (state and state.draft_snapshot is not None):
+        parents: dict[UUID, list[UUID]] = {}
+        for child_id, parent_id in (await session.execute(
+            select(ProjectAgentParent.agent_id, ProjectAgentParent.parent_agent_id)
+            .where(ProjectAgentParent.project_id == project_id)
+        )).all():
+            parents.setdefault(child_id, []).append(parent_id)
+    try:
+        require_reachable_from_router(definition.router_agent_id, definition.agent_ids(), parents)
+    except ProjectAssignmentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     assignments = project_assignment_service(session, resource_authorizer(identity, actor))
     for agent_id in definition.agent_ids():
         try:
@@ -337,12 +353,11 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
             prompt_id=item.prompt_id, skill_ids=item.skill_ids, mcp_tools_json=item.mcp_tools,
             tools=list(agent.tools), requires_approval=agent.requires_approval,
             routing_instructions=agent.routing_instructions,
-            agent_sections=dict(agent.agent_sections), template_content=agent.template_content, llm_model_id=agent.llm_model_id,
+            agent_sections=dict(agent.agent_sections), template_content=agent.template_content,
+            llm_model_id=item.llm_model_id,
             response_template=agent.response_template, response_template_name=agent.response_template_name,
         ))
-    model_ids = {
-        *data.assignments.model_ids, *(agent.llm_model_id for agent in agents if agent.llm_model_id is not None),
-    }
+    model_ids = {item.llm_model_id for item in effective if item.llm_model_id is not None}
     models = []
     for model_id in model_ids:
         await resource_authorizer(identity, actor)(ResourceType.MODEL, model_id)
@@ -353,6 +368,12 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
             id=model.id, name=model.name, provider=model.provider, model_identifier=model.model_identifier,
             temperature=model.temperature, max_tokens=model.max_tokens, is_available=model.is_available,
         ))
+    providers = []
+    for kind in data.assignments.provider_kinds:
+        provider = await session.scalar(select(LLMProvider).where(LLMProvider.kind == kind))
+        if provider is None:
+            raise HTTPException(status_code=409, detail="Un proveedor del proyecto ya no está disponible.")
+        providers.append(ProjectBundleProvider(kind=provider.kind, display_name=provider.display_name, base_url=provider.base_url))
     prompts = []
     for prompt_id in prompt_ids:
         prompt = await session.get(PromptTemplate, prompt_id)
@@ -403,6 +424,6 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
         await resource_authorizer(identity, actor)(ResourceType.AGENT, agent.id)
     return ProjectBundle(
         project=project_read_schema(data), agents=agents, prompts=prompts, skills=skills,
-        mcp_servers=mcp_servers, models=models, workflows=[workflow_schema(item) for item in workflows],
+        mcp_servers=mcp_servers, models=models, providers=providers, workflows=[workflow_schema(item) for item in workflows],
         knowledge=knowledge,
     )

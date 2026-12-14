@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.resource_lifecycle import AffectedAgent
 from app.application.agent_templates import AgentTemplate
-from app.models import AgentConfig, LLMModelConfig, PromptTemplate, SkillPackage
+from app.models import AgentConfig, SkillPackage, PromptTemplate
 from app.models import AgentSkill
 from app.models.project import ProjectAgent, ProjectPrompt, ProjectSkill
 from app.infrastructure.publications import PublicationStore
@@ -39,9 +39,8 @@ class SqlAlchemyExpiredResourceRepository:
         self._agents = {item.id: item for item in agents}
         result = []
         for item in agents:
-            model = await self._session.get(LLMModelConfig, item.llm_model_id) if item.llm_model_id else None
             result.append(AffectedAgent(item.id, item.version, AgentTemplate(
-                item.name, item.role, item.description, model.model_identifier if model else "",
+                item.name, item.role, item.description, "",
                 item.tools or [], item.agent_sections or {}, item.template_content,
             )))
         return result
