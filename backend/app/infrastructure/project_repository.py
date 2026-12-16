@@ -24,6 +24,9 @@ class SqlAlchemyProjectRepository:
 
     async def _read(self, project: Project) -> ProjectData:
         prompts = (await self._session.scalars(select(ProjectPrompt).where(ProjectPrompt.project_id == project.id))).all()
+        skills = (await self._session.scalars(select(ProjectSkill).where(ProjectSkill.project_id == project.id))).all()
+        mcps = (await self._session.scalars(select(ProjectMCP).where(ProjectMCP.project_id == project.id))).all()
+        agents = (await self._session.scalars(select(ProjectAgent).where(ProjectAgent.project_id == project.id))).all()
         providers = (await self._session.scalars(
             select(ProjectLLMProvider).where(ProjectLLMProvider.project_id == project.id)
         )).all()

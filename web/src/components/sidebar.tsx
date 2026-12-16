@@ -32,6 +32,18 @@ export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdmin
     }
   }
 
+  const visibleSections = sections.filter((item) => !['/projects', '/knowledge'].includes(item.path) || isAdministrator || canManageGroups);
+  const renderSection = ({ path, label, icon: Icon }: (typeof sections)[number]) => (
+    <Link
+      key={path} href={path} aria-current={pathname === path ? 'page' : undefined}
+      className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+        pathname === path ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
+      }`}
+    >
+      <Icon className="size-4" aria-hidden="true" /> {label}
+    </Link>
+  );
+
   return (
     <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:min-h-screen lg:w-64 lg:border-r lg:border-b-0 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center gap-3 px-5 py-5">
@@ -45,39 +57,32 @@ export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdmin
         Navegación
       </p>
       <nav aria-label="Navegación principal" className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:overflow-visible">
-        {sections.filter((item) => !['/projects', '/knowledge'].includes(item.path) || isAdministrator || canManageGroups).map(({ path, label, icon: Icon }) => (
-          <Link
-            key={path} href={path} aria-current={pathname === path ? 'page' : undefined}
-            className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-              pathname === path ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
-            }`}
-          >
-            <Icon className="size-4" aria-hidden="true" /> {label}
-          </Link>
-        ))}
+        {visibleSections.slice(0, 2).map(renderSection)}
         {canViewSkills && <Link href="/skills" aria-current={pathname === '/skills' ? 'page' : undefined}
           className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
             pathname === '/skills' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
           }`}>
           <BookOpen className="size-4" aria-hidden="true" /> Skills
         </Link>}
+        {visibleSections.slice(2).filter(({ path }) => path !== '/providers').map(renderSection)}
+        {visibleSections.filter(({ path }) => path === '/providers').map(renderSection)}
         {isAdministrator && <Link href="/users" aria-current={pathname === '/users' ? 'page' : undefined}
           className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
             pathname === '/users' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
           }`}>
           <Users className="size-4" aria-hidden="true" /> Usuarios
         </Link>}
-        {isAdministrator && <Link href="/identity-providers" aria-current={pathname === '/identity-providers' ? 'page' : undefined}
-          className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
-            pathname === '/identity-providers' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
-          }`}>
-          <KeyRound className="size-4" aria-hidden="true" /> Proveedores de identidad
-        </Link>}
         {canManageGroups && <Link href="/groups" aria-current={pathname === '/groups' ? 'page' : undefined}
           className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
             pathname === '/groups' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
           }`}>
           <UsersRound className="size-4" aria-hidden="true" /> Grupos
+        </Link>}
+        {isAdministrator && <Link href="/identity-providers" aria-current={pathname === '/identity-providers' ? 'page' : undefined}
+          className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+            pathname === '/identity-providers' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'
+          }`}>
+          <KeyRound className="size-4" aria-hidden="true" /> Proveedores de identidad
         </Link>}
       </nav>
       <div className="mt-auto border-t border-slate-100 px-5 py-4">
