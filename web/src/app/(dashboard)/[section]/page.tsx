@@ -4,7 +4,6 @@ import { AgentsPanel } from '@/components/agents-panel';
 import { KnowledgePanel } from '@/components/knowledge-panel';
 import { MCPPanel } from '@/components/mcp-panel';
 import { LLMProvidersPanel } from '@/components/llm-providers-panel';
-import { ModelsPanel } from '@/components/models-panel';
 import { PromptsPanel } from '@/components/prompts-panel';
 import { ProjectsPanel } from '@/components/projects-panel';
 import { Badge } from '@/components/ui/badge';
@@ -13,7 +12,7 @@ import { sections } from '@/components/navigation';
 import { currentUser, type User } from '@/lib/session';
 
 const panels = {
-  agents: AgentsPanel, prompts: PromptsPanel, models: ModelsPanel,
+  agents: AgentsPanel, prompts: PromptsPanel, providers: LLMProvidersPanel,
   mcp: MCPPanel, knowledge: KnowledgePanel,
   projects: ProjectsPanel,
 };
@@ -48,7 +47,7 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
       </div>
       <div className="mt-10">{section === 'agents' ? <AgentsPanel role={user.role ?? 'developer'} /> :
         section === 'prompts' ? <PromptsPanel role={user.role ?? 'developer'} /> :
-        section === 'models' ? <><ModelsPanel role={user.role ?? 'developer'} /><LLMProvidersPanel role={user.role ?? 'developer'} /></> :
+        section === 'providers' ? <LLMProvidersPanel role={user.role ?? 'developer'} /> :
         section === 'mcp' ? <MCPPanel role={user.role ?? 'developer'} /> :
         section === 'knowledge' ? <KnowledgePanel role={user.role ?? 'developer'} /> : <Panel />}</div>
     </div>

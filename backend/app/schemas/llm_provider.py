@@ -9,6 +9,12 @@ class LLMProviderUpdate(BaseModel):
     enabled: bool
 
 
+class LLMProviderModelRead(BaseModel):
+    id: str
+    name: str
+    context_length: int | None
+
+
 class LLMProviderRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

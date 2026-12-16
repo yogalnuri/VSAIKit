@@ -34,8 +34,9 @@ function allowed(method: string, parts: string[]): boolean {
       parts[4] === 'effective' && method === 'GET';
   }
   if (resource === 'llm-providers') {
-    if (parts.length === 1) return ['GET', 'POST'].includes(method);
-    return parts.length === 2 && uuid.test(id) && ['GET', 'PATCH', 'DELETE'].includes(method);
+    if (parts.length === 1) return method === 'GET';
+    if (parts.length === 2 && uuid.test(id)) return ['GET', 'PATCH'].includes(method);
+    return parts.length === 3 && uuid.test(id) && action === 'models' && method === 'GET';
   }
   if (resource === 'trash') {
     return (parts.length === 1 && method === 'GET') ||
@@ -65,7 +66,7 @@ function allowed(method: string, parts: string[]): boolean {
       return ['PUT', 'DELETE'].includes(method);
     }
     return parts.length === 5 && action === 'resources' &&
-      ['agent', 'prompt', 'model', 'mcp', 'skill', 'project'].includes(parts[3]) &&
+      ['agent', 'prompt', 'mcp', 'skill', 'project'].includes(parts[3]) &&
       uuid.test(parts[4]) && ['PUT', 'DELETE'].includes(method);
   }
   if (resource === 'skills') {
@@ -73,15 +74,11 @@ function allowed(method: string, parts: string[]): boolean {
     if (!uuid.test(id)) return false;
     return parts.length === 2 && ['GET', 'PATCH', 'DELETE'].includes(method);
   }
-  if (['models', 'prompts', 'mcp-servers', 'agents'].includes(resource)) {
+  if (['prompts', 'mcp-servers', 'agents'].includes(resource)) {
     if (parts.length === 1) return ['GET', 'POST'].includes(method);
     if (resource === 'mcp-servers' && id === 'catalog' && parts.length === 3) {
       return (['page', 'status'].includes(action) && method === 'GET') ||
         (action === 'refresh' && method === 'POST');
-    }
-    if (resource === 'models' && parts.length === 2) {
-      if (id === 'sync') return method === 'POST';
-      if (id === 'catalogs' || id === 'page') return method === 'GET';
     }
     if (!uuid.test(id)) return false;
     if (parts.length === 2) return ['GET', 'PATCH', 'DELETE'].includes(method);

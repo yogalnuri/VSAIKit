@@ -11,8 +11,9 @@ from app.domain.authorization import UserRole
 from app.domain.projects import can_manage_projects
 from app.identity.api import CurrentUser, IdentityRoute
 from app.identity.models import IdentityUser
+from app.infrastructure.openrouter_catalog import OpenRouterCatalogError, fetch_models_for_provider
 from app.models import LLMProvider
-from app.schemas.llm_provider import LLMProviderRead, LLMProviderUpdate
+from app.schemas.llm_provider import LLMProviderModelRead, LLMProviderRead, LLMProviderUpdate
 
 router = APIRouter(prefix="/llm-providers", tags=["llm-providers"], route_class=IdentityRoute)
 DB = Annotated[AsyncSession, Depends(get_db)]
@@ -27,6 +28,16 @@ def require_catalog_manager(actor: IdentityUser) -> None:
 async def list_llm_providers(session: DB, actor: CurrentUser):
     rows = await session.scalars(select(LLMProvider).order_by(LLMProvider.kind))
     return [LLMProviderRead.model_validate(row) for row in rows.all()]
+
+
+@router.get("/{item_id}/models", response_model=list[LLMProviderModelRead])
+async def list_llm_provider_models(item_id: UUID, session: DB, actor: CurrentUser):
+    provider = await get_or_404(session, LLMProvider, item_id)
+    try:
+        models = await fetch_models_for_provider(provider.kind)
+    except OpenRouterCatalogError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return [] if models is None else [LLMProviderModelRead(**model) for model in models]
 
 
 @router.patch("/{item_id}", response_model=LLMProviderRead)

@@ -16,6 +16,7 @@ depends_on = None
 FIXED_PROVIDERS = [
     ("openai", "OpenAI", "https://api.openai.com/v1", False, "api_key"),
     ("microsoft_copilot", "Microsoft Copilot", None, False, "vscode_account"),
+    ("github_copilot", "GitHub Copilot", None, False, "vscode_account"),
     ("google_ai_studio", "Google AI Studio", "https://generativelanguage.googleapis.com", False, "api_key"),
     ("anthropic", "Anthropic", "https://api.anthropic.com", False, "api_key"),
     ("amazon_bedrock", "Amazon Bedrock", "https://bedrock-runtime.{region}.amazonaws.com", False, "aws_bedrock_key"),

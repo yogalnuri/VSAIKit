@@ -15,7 +15,7 @@ type Role = 'administrator' | 'manager' | 'developer';
 type Group = { id: string; name: string; description: string | null; can_manage: boolean };
 type User = { id: string; email: string; role: Role; is_active: boolean };
 type Member = User & { is_manager: boolean };
-type Kind = 'agent' | 'prompt' | 'model' | 'mcp' | 'skill' | 'project';
+type Kind = 'agent' | 'prompt' | 'mcp' | 'skill' | 'project';
 type Grant = { resource_type: Kind; resource_id: string };
 type Resource = { id: string; name?: string; slug?: string; version?: number };
 type Resources = Record<Kind, Resource[]>;
@@ -23,7 +23,6 @@ type Resources = Record<Kind, Resource[]>;
 const kinds: Record<Kind, { label: string }> = {
   agent: { label: 'Agente' },
   prompt: { label: 'Prompt' },
-  model: { label: 'Modelo' },
   mcp: { label: 'Servidor MCP' },
   skill: { label: 'Skill' },
   project: { label: 'Proyecto' },

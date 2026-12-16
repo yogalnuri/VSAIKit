@@ -5,6 +5,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.projects import AgentResource, ProjectResource, Resource, SkillResource
+from app.domain.authorization import ResourceType
 from app.models import AgentConfig, AgentSkill, LLMProvider, PromptTemplate, SkillPackage
 
 

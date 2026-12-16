@@ -3,17 +3,10 @@ import type { PromptSections } from './prompt-template';
 
 export type LLMProvider = {
   id: string; kind: string; display_name: string; base_url: string | null;
-  enabled: boolean; notes: string | null; created_by: string | null;
+  enabled: boolean; is_local: boolean; auth_type: string; notes: string | null;
 };
 
-export type Model = {
-  id: string; name: string; provider: string; model_identifier: string;
-  temperature: number; max_tokens: number; is_default: boolean;
-  catalog_source?: 'openrouter' | 'ollama' | 'lmstudio' | null;
-  metadata_json?: Record<string, unknown>; is_available?: boolean;
-  publisher?: string; modality?: string | null; max_completion_tokens?: number | null;
-  context_length?: number | null; description?: string | null; endpoints?: string[];
-};
+export type LLMProviderModel = { id: string; name: string; context_length: number | null };
 
 export type Prompt = {
   id: string; slug: string; version: number; system_prompt: string;

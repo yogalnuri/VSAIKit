@@ -12,9 +12,7 @@ function knowledgeParams(scope: KnowledgeScope = {}): URLSearchParams {
 function queryPath(query: Query): string {
   switch (query.kind) {
     case 'list': return `/${query.resource}`;
-    case 'model-catalogs': return '/models/catalogs';
     case 'mcp-status': return '/mcp-servers/catalog/status';
-    case 'model-page': return `/models/page?page=${query.page}&page_size=${query.pageSize}&source=${query.source}&q=${encodeURIComponent(query.query)}`;
     case 'mcp-page': return `/mcp-servers/catalog/page?kind=${query.group}&page=${query.page}&page_size=${query.pageSize}&q=${encodeURIComponent(query.query)}`;
     case 'knowledge-sources': return `/knowledge/sources?${knowledgeParams(query.scope)}`;
   }
@@ -38,14 +36,14 @@ export const configurationHttp: ConfigurationPort = {
   },
   load: (query) => api(queryPath(query)),
   async groupDetails(id) {
-    const [members, users, grants, agent, prompt, model, mcp, skill, project] = await Promise.all([
+    const [members, users, grants, agent, prompt, mcp, skill, project] = await Promise.all([
       api<GroupDetails['members']>(`/groups/${id}/members`), api<GroupDetails['users']>('/users'),
       api<GroupDetails['grants']>(`/groups/${id}/resources`), api<GroupDetails['resources']['agent']>('/agents'),
-      api<GroupDetails['resources']['prompt']>('/prompts'), api<GroupDetails['resources']['model']>('/models'),
+      api<GroupDetails['resources']['prompt']>('/prompts'),
       api<GroupDetails['resources']['mcp']>('/mcp-servers'), api<GroupDetails['resources']['skill']>('/skills'),
       api<GroupDetails['resources']['project']>('/projects'),
     ]);
-    return { members, users, grants, resources: { agent, prompt, model, mcp, skill, project } };
+    return { members, users, grants, resources: { agent, prompt, mcp, skill, project } };
   },
   async saveGroup(id, body) { await api(id ? `/groups/${id}` : '/groups', { method: id ? 'PATCH' : 'POST', body }); },
   async removeGroup(id) { await api(`/groups/${id}`, { method: 'DELETE' }); },
@@ -59,10 +57,8 @@ export const configurationHttp: ConfigurationPort = {
   async sendInvitation(id) { await api(`/users/${id}/activation`, { method: 'POST' }); },
   async revokeInvitation(id) { await api(`/users/${id}/activation`, { method: 'DELETE' }); },
   async removeAccount(id) { await api(`/users/${id}`, { method: 'DELETE' }); },
-  syncModels: (source) => api('/models/sync', { method: 'POST', body: { source } }),
-  async saveModel(id, body) { await api(id ? `/models/${id}` : '/models', { method: id ? 'PATCH' : 'POST', body }); },
-  async removeModel(id) { await api(`/models/${id}`, { method: 'DELETE' }); },
-  async saveLLMProvider(id, body) { await api(id ? `/llm-providers/${id}` : '/llm-providers', { method: id ? 'PATCH' : 'POST', body }); },
+  async setLLMProviderEnabled(id, enabled) { await api(`/llm-providers/${id}`, { method: 'PATCH', body: { enabled } }); },
+  providerModels: (id) => api(`/llm-providers/${id}/models`),
   refreshMCP: () => api('/mcp-servers/catalog/refresh', { method: 'POST' }),
   async saveMCP(id, body) { await api(id ? `/mcp-servers/${id}` : '/mcp-servers', { method: id ? 'PATCH' : 'POST', body }); },
   discoverMCP: (id) => api(`/mcp-servers/${id}/discover`, { method: 'POST' }),
