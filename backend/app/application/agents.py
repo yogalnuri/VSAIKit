@@ -50,6 +50,7 @@ class PromptReference:
     is_deleted: bool
     is_draft: bool
     is_active: bool
+    prompt_type: str = "user"
 
 
 class AgentNotFound(Exception):
@@ -103,21 +104,21 @@ class AgentService:
         prompt = await self._repository.prompt_reference(prompt_id) if prompt_id else None
         if prompt_id is not None and (prompt is None or prompt.is_deleted):
             raise AgentInvalid("Prompt does not exist")
+        if prompt is not None and prompt.prompt_type != "user":
+            raise AgentInvalid("El prompt asociado al agente debe ser de usuario.")
         if prompt is not None and not draft and (prompt.is_draft or not prompt.is_active):
             raise AgentInvalid("Prompt must be published and active")
 
     async def create(self, values: dict[str, Any], fields_set: set[str]) -> Agent:
         values = dict(values)
+        if values.get("allowed_mcp_ids") or values.get("mcp_tools_json"):
+            raise AgentInvalid("Los MCP se seleccionan exclusivamente en la configuración del proyecto.")
         self._validate_response_template(
             values["role"], values.get("response_template", ""), values.get("response_template_name", ""),
         )
         await self.validate_references(values["prompt_id"], values["is_draft"])
-        ids = values["allowed_mcp_ids"]
-        values["mcp_tools_json"] = await normalize_bindings(
-            self._bindings, ids, values["mcp_tools_json"] if "mcp_tools_json" in fields_set else None,
-            draft=values["is_draft"],
-        )
-        values["allowed_mcp_ids"] = [str(item) for item in ids]
+        values["allowed_mcp_ids"] = []
+        values["mcp_tools_json"] = {}
         if "agent_sections" not in fields_set:
             values["agent_sections"] = adapt_legacy_template(
                 values["template_content"], values["role"], values["description"],
@@ -127,6 +128,8 @@ class AgentService:
     async def update(self, item_id: UUID, changes: dict[str, Any]) -> Agent:
         agent = await self.get(item_id, lock=True)
         changes = dict(changes)
+        if changes.get("allowed_mcp_ids") or changes.get("mcp_tools_json"):
+            raise AgentInvalid("Los MCP se seleccionan exclusivamente en la configuración del proyecto.")
         changes.setdefault("is_draft", True)
         self._validate_response_template(
             changes.get("role", agent.role), changes.get("response_template", agent.response_template),
@@ -141,13 +144,8 @@ class AgentService:
         await self.validate_references(
             changes.get("prompt_id", agent.prompt_id), changes.get("is_draft", agent.is_draft),
         )
-        ids = changes.get("allowed_mcp_ids", agent.allowed_mcp_ids)
-        changes["mcp_tools_json"] = await normalize_bindings(
-            self._bindings, ids, changes.get("mcp_tools_json"), agent.mcp_tools_json,
-            draft=changes.get("is_draft", agent.is_draft),
-        )
-        if "allowed_mcp_ids" in changes:
-            changes["allowed_mcp_ids"] = [str(item) for item in changes["allowed_mcp_ids"]]
+        changes["allowed_mcp_ids"] = []
+        changes["mcp_tools_json"] = {}
         if "template_content" in changes and "agent_sections" not in changes:
             changes["agent_sections"] = adapt_legacy_template(
                 changes["template_content"], changes.get("role", agent.role),

@@ -62,11 +62,9 @@ def upgrade() -> None:
         metadata, sections = adapt_skill_document(item["files"].get(item["entrypoint"], ""))
         description = item["description"] or metadata.get("description") or None
         if description and len(description) > 1024:
-            sections["legacy_description"] = description
             description = description[:1024]
         title = metadata.get("title") or item["name"]
         if len(title) > 200:
-            sections["legacy_instructions"] += "\nTítulo anterior: " + title
             title = title[:200]
         license = metadata.get("license", "")
         compatibility = metadata.get("compatibility", "")
@@ -80,7 +78,7 @@ def upgrade() -> None:
         if sum(len(value) for value in sections.values()) > 200000:
             raise ValueError("Existing skill exceeds the structured content limit")
         draft = item["is_draft"] or not any(
-            sections[key].strip() for key in FIELD_NAMES if key not in ("legacy_metadata", "legacy_description")
+            sections[key].strip() for key in FIELD_NAMES
         )
         document = render_skill_document(
             names[item["id"]], description, title, license, compatibility, "", tools, sections,

@@ -17,6 +17,9 @@ class Project(Base):
     description: Mapped[str] = mapped_column(Text, default="", server_default="")
     execution_target: Mapped[str] = mapped_column(String(20), default="client", server_default="client")
     response_output_dir: Mapped[str] = mapped_column(String(260), default="", server_default="")
+    system_prompt_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("prompt_templates.id", ondelete="RESTRICT"), nullable=True
+    )
 
 
 class ProjectWorkflow(Base):

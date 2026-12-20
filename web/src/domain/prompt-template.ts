@@ -15,27 +15,39 @@ export const emptyPromptSections: PromptSections = {
 };
 
 export const promptTemplateSections: {
-  title: string; fields: { key: keyof PromptSections; label: string; placeholder?: string }[];
+  type: PromptType; title: string; fields: { key: keyof PromptSections; label: string; placeholder?: string }[];
 }[] = [
-  { title: 'SYSTEM · 1. Rol y Objetivo', fields: [
+  { type: 'system', title: '1. Rol y Objetivo', fields: [
     { key: 'role', label: 'Rol' }, { key: 'objective', label: 'Objetivo y tarea exacta' },
   ] },
-  { title: 'SYSTEM · 2. Reglas y Restricciones', fields: [
+  { type: 'system', title: '2. Reglas y Restricciones', fields: [
     { key: 'context_rule', label: 'Contexto permitido y cómo tratar información faltante' },
     { key: 'style_rule', label: 'Estilo de respuesta' }, { key: 'domain_rules', label: 'Reglas de dominio' },
   ] },
-  { title: 'SYSTEM · 3. Formato de Salida Obligatorio', fields: [
+  { type: 'system', title: '3. Formato de Salida Obligatorio', fields: [
     { key: 'technical_summary', label: 'Resumen técnico' }, { key: 'affected_components', label: 'Componentes afectados' },
     { key: 'estimation', label: 'Desglose de estimación: formato y columnas' }, { key: 'risks', label: 'Riesgos y dependencias' },
   ] },
-  { title: 'SYSTEM · 4. Ejemplo de Referencia (Few-Shot)', fields: [
+  { type: 'system', title: '4. Ejemplo de Referencia (Few-Shot)', fields: [
     { key: 'example_input', label: 'Entrada de ejemplo' },
     { key: 'example_output', label: 'Salida esperada de ejemplo' },
   ] },
-  { title: 'USER · 5. Datos dinámicos de entrada', fields: [
+  { type: 'user', title: 'Datos dinámicos de entrada', fields: [
     { key: 'user_instruction', label: 'Instrucción de la solicitud' },
     { key: 'title', label: 'Título', placeholder: '{{ticket_title}}' },
     { key: 'client_description', label: 'Descripción del cliente', placeholder: '{{ticket_description}}' },
     { key: 'architecture_context', label: 'Contexto técnico del repositorio / Knowledge', placeholder: '{{architecture_context}}' },
   ] },
 ];
+export type PromptType = 'system' | 'user';
+
+export function sectionsForPromptType(sections: PromptSections, type: PromptType): PromptSections {
+  const keys = promptTemplateSections.filter((section) => section.type === type)
+    .flatMap((section) => section.fields.map((field) => field.key));
+  return {
+    ...emptyPromptSections,
+    ...Object.fromEntries(keys.map((key) => [key, sections[key]])),
+    [`legacy_${type}`]: sections[`legacy_${type}`],
+    legacy_documentation: sections.legacy_documentation,
+  };
+}

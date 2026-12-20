@@ -199,7 +199,7 @@ async def list_agents(session: DB, identity: Session, actor: CurrentUser, token:
 async def create_agent(payload: AgentCreate, session: DB, identity: Session, actor: CurrentUser):
     require_admin(actor)
     await validate_agent_access(
-        session, identity, actor, payload.prompt_id, payload.allowed_mcp_ids,
+        session, identity, actor, payload.prompt_id, [],
     )
     return await agents.create_agent(payload, session)
 

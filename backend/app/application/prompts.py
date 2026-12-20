@@ -31,6 +31,7 @@ class Prompt:
     deleted_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    prompt_type: str = "user"
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,7 @@ class PromptRepository(Protocol):
 
 def prompt_values(prompt: Prompt) -> dict[str, Any]:
     fields = (
-        "slug", "version", "name", "description", "tools", "variables", "prompt_sections",
+        "slug", "version", "name", "description", "tools", "variables", "prompt_sections", "prompt_type",
         "system_prompt", "user_prompt_template", "template_content", "output_schema_json",
         "is_active", "is_draft",
     )
@@ -80,10 +81,9 @@ def prompt_values(prompt: Prompt) -> dict[str, Any]:
 
 
 def validate_publication(values: dict[str, Any]) -> None:
-    if not values["is_draft"] and (
-        not values["system_prompt"].strip() or not values["user_prompt_template"].strip()
-    ):
-        raise PromptInvalid("Completa las instrucciones de sistema y de usuario.")
+    content = values["system_prompt"] if values["prompt_type"] == "system" else values["user_prompt_template"]
+    if not values["is_draft"] and not content.strip():
+        raise PromptInvalid("Completa las instrucciones del prompt.")
     missing = set(template_variables(values["user_prompt_template"])) - set(values["variables"])
     if not values["is_draft"] and missing:
         raise PromptInvalid("Declara las variables utilizadas: " + ", ".join(sorted(missing)))
@@ -125,6 +125,9 @@ class PromptService:
         values = {**values, "name": result.name, "tools": result.tools, "variables": result.variables,
                   "prompt_sections": result.sections, "system_prompt": result.system_prompt,
                   "user_prompt_template": result.user_prompt_template, "template_content": result.content}
+        other = result.user_prompt_template if values["prompt_type"] == "system" else result.system_prompt
+        if other.strip():
+            raise PromptInvalid("Un prompt solo puede contener instrucciones de su propio tipo.")
         self._validator.validate_prompt(values)
         validate_publication(values)
         return values
@@ -141,6 +144,8 @@ class PromptService:
     async def update(self, item_id: UUID, changes: dict[str, Any]) -> Prompt:
         prompt = await self.get(item_id, lock=True)
         changes = dict(changes)
+        if "prompt_type" in changes and changes["prompt_type"] != prompt.prompt_type:
+            raise PromptInvalid("No se puede cambiar el tipo de un prompt existente.")
         changes.setdefault("is_draft", True)
         expected_revision = changes.pop("expected_draft_revision", None)
         expected = changes.pop("expected_version", None)

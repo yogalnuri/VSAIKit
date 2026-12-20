@@ -75,11 +75,7 @@ class ConfigurationAccess:
                         raise ConfigurationNotFound("Resource not found")
 
     async def validate_agent_update(self, agent: AgentReferences, changes: dict[str, Any]) -> None:
-        try:
-            mcp_ids = [UUID(str(value)) for value in changes.get("allowed_mcp_ids", agent.allowed_mcp_ids)]
-        except ValueError as exc:
-            raise ConfigurationInvalid("Invalid MCP server configuration") from exc
-        await self.validate_agent_references(changes.get("prompt_id", agent.prompt_id), mcp_ids)
+        await self.validate_agent_references(changes.get("prompt_id", agent.prompt_id), [])
 
 def execution_visible_agents(items: Sequence[Item], execution_scope: bool) -> list[Item]:
     if not execution_scope:

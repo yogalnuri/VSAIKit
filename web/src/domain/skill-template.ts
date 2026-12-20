@@ -6,7 +6,6 @@ export type SkillSections = {
   inspection: string; model_generation: string; schema_generation: string; router_generation: string;
   registration: string; testing: string; validation: string;
   type_quality: string; sensitive_quality: string; test_quality: string;
-  legacy_instructions: string; legacy_metadata: string; legacy_description: string;
 };
 
 export const emptySkillSections: SkillSections = {
@@ -14,7 +13,6 @@ export const emptySkillSections: SkillSections = {
   inspection: '', model_generation: '', schema_generation: '', router_generation: '',
   registration: '', testing: '', validation: '',
   type_quality: '', sensitive_quality: '', test_quality: '',
-  legacy_instructions: '', legacy_metadata: '', legacy_description: '',
 };
 
 export const skillTemplateSections: {

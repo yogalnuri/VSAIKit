@@ -39,6 +39,7 @@ class ProjectWrite(BaseModel):
     description: str = Field(default="", max_length=10000)
     execution_target: ExecutionTarget = "client"
     response_output_dir: str | None = Field(default=None, max_length=260)
+    system_prompt_id: UUID | None = None
     agents: list[ProjectAgentAssignment] = Field(default_factory=list, max_length=100)
     prompt_ids: list[UUID] = Field(default_factory=list, max_length=100)
     skill_ids: list[UUID] = Field(default_factory=list, max_length=100)
@@ -72,6 +73,8 @@ class ProjectWrite(BaseModel):
                 raise ValueError("Las asignaciones no pueden repetirse.")
         if set(self.mcp_tools_json) != {str(item) for item in self.allowed_mcp_ids}:
             raise ValueError("Las tools deben corresponder exactamente a los MCP del proyecto.")
+        if self.system_prompt_id is not None and self.system_prompt_id not in self.prompt_ids:
+            raise ValueError("El prompt SYSTEM debe estar asignado al proyecto.")
         for agent in self.agents:
             if agent.prompt_id is not None and agent.prompt_id not in self.prompt_ids:
                 raise ValueError("El prompt del agente debe estar asignado al proyecto.")
@@ -136,6 +139,7 @@ class ProjectBundlePrompt(BaseModel):
     name: str
     description: str | None
     version: int
+    prompt_type: Literal["system", "user"]
     system_prompt: str
     user_prompt_template: str
     output_schema_json: dict[str, Any] | None

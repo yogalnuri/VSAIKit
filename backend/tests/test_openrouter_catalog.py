@@ -27,6 +27,14 @@ async def test_filters_models_by_vendor_prefix():
     assert models[1]["context_length"] is None
 
 
+async def test_openrouter_lists_whole_public_catalog():
+    payload = {"data": [{"id": "meta/llama-3"}, {"id": "openai/gpt-4o"}]}
+
+    models = await fetch_models_for_provider("openrouter", transport=_transport(payload))
+
+    assert [model["id"] for model in models] == ["meta/llama-3", "openai/gpt-4o"]
+
+
 async def test_provider_without_mapping_returns_none():
     assert await fetch_models_for_provider("ollama", transport=_transport({"data": []})) is None
 

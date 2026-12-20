@@ -114,20 +114,26 @@ class AgentWorkflow:
 
     async def _configuration(
         self, agent: WorkflowAgent, state: AgentWorkflowState
-    ) -> tuple[WorkflowAgent, LLMRoute, WorkflowPrompt | None]:
+    ) -> tuple[WorkflowAgent, LLMRoute, WorkflowPrompt | None, WorkflowPrompt]:
         role = agent.role
         model = _model_route(state)
         prompt = None
         if agent.prompt_id is not None:
             prompt = await self.repository.prompt(agent.prompt_id)
-            if prompt is None or not prompt.is_active or prompt.is_draft or prompt.is_deleted:
+            if prompt is None or not prompt.is_active or prompt.is_draft or prompt.is_deleted or prompt.prompt_type != "user":
                 raise WorkflowError(f"Assigned prompt is not active for role {role}")
+        if agent.system_prompt_id is None:
+            raise WorkflowError("Selecciona un prompt de sistema para el proyecto.")
+        system_prompt = await self.repository.prompt(agent.system_prompt_id)
+        if (system_prompt is None or not system_prompt.is_active or system_prompt.is_draft
+                or system_prompt.is_deleted or system_prompt.prompt_type != "system"):
+            raise WorkflowError("El prompt de sistema del proyecto no está disponible.")
         if self.access:
-            resources = [(ResourceType.AGENT, agent.id)]
+            resources = [(ResourceType.AGENT, agent.id), (ResourceType.PROMPT, system_prompt.id)]
             if prompt is not None:
                 resources.append((ResourceType.PROMPT, prompt.id))
             await self.access.require(resources)
-        return agent, model, prompt
+        return agent, model, prompt, system_prompt
 
     async def _save(
         self, state: AgentWorkflowState, status: str, event: dict[str, Any]
@@ -247,7 +253,7 @@ class AgentWorkflow:
         messages: list[dict[str, Any]] | None = None, tools: list[dict[str, Any]] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]], AgentWorkflowState]:
         role = agent.role
-        agent, model, prompt = await self._configuration(agent, state)
+        agent, model, prompt, system_prompt = await self._configuration(agent, state)
         if messages is None:
             agent_instructions = render_agent_template(
                 agent.name, agent.description, model.model_identifier,
@@ -273,7 +279,7 @@ class AgentWorkflow:
             }
             messages = [
                 {"role": "system", "content": "\n\n".join(
-                    content for content in ((prompt.system_prompt if prompt else ""), agent_instructions)
+                    content for content in (system_prompt.system_prompt, agent_instructions)
                     if content.strip()
                 )},
                 {"role": "user", "content": _render_template(
@@ -306,7 +312,7 @@ class AgentWorkflow:
                 ):
                     raise WorkflowError("Skill requires MCP tools not granted to this agent")
                 skill_mcp_resources.append((ResourceType.MCP, UUID(server_id)))
-        resources = [(ResourceType.AGENT, agent.id)]
+        resources = [(ResourceType.AGENT, agent.id), (ResourceType.PROMPT, system_prompt.id)]
         if prompt is not None:
             resources.append((ResourceType.PROMPT, prompt.id))
         resources += [

@@ -24,6 +24,7 @@ def _snapshot(prompt: PromptTemplate) -> Prompt:
         list(prompt.tools), list(prompt.variables), dict(prompt.prompt_sections), prompt.system_prompt,
         prompt.user_prompt_template, prompt.template_content, prompt.output_schema_json,
         prompt.is_active, prompt.is_draft, prompt.deleted_at, prompt.created_at, prompt.updated_at,
+        prompt.prompt_type,
     )
 
 

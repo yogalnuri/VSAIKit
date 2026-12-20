@@ -105,8 +105,13 @@ async def test_configuration_permissions_and_agent_references(identity_session, 
         }, headers=admin_headers)).json()
         agent = (await client.post("/api/v1/agents", json={
             "name": "Example", "role": "router",
-            "prompt_id": prompt["id"], "allowed_mcp_ids": [mcp["id"]],
+            "prompt_id": prompt["id"],
         }, headers=admin_headers)).json()
+        rejected = await client.post("/api/v1/agents", json={
+            "name": "MCP Rejected", "role": "router",
+            "allowed_mcp_ids": [mcp["id"]],
+        }, headers=admin_headers)
+        assert rejected.status_code == 422
         assert (await client.get(f"/api/v1/agents/{agent['id']}", headers=developer_headers)).status_code == 404
         for kind, resource in (("prompt", prompt), ("mcp", mcp), ("agent", agent)):
             path = f"/api/v1/groups/{group.id}/resources/{kind}/{resource['id']}"

@@ -19,6 +19,7 @@ import {
 import { ProjectsService, StoredProject } from '../src/application/projects';
 import { SsoLogin } from '../src/application/sso';
 import {
+  ChatMessage,
   InstallManifest,
   ProjectBundle,
   effectivePrompt,
@@ -358,6 +359,57 @@ test('complete project snapshots retain runtime configuration and scoped knowled
   assert.throws(() =>
     parseProjectBundle({ ...raw, knowledge: [{ ...raw.knowledge[0], agent_id: undefined }] })
   );
+});
+
+test('split prompts use the project SYSTEM and agent USER with local overrides', async () => {
+  const raw = completeBundle();
+  const systemPrompt = {
+    ...raw.prompts[0], id: 'system1', slug: 'system1', prompt_type: 'system',
+    system_prompt: 'Project instructions', user_prompt_template: '',
+  };
+  const userPrompt = {
+    ...raw.prompts[0], prompt_type: 'user', system_prompt: '',
+    user_prompt_template: 'Analiza {ticket}',
+  };
+  const parsed = parseProjectBundle({
+    ...raw,
+    project: { ...raw.project, system_prompt_id: 'system1', prompt_ids: ['pr1', 'system1'] },
+    prompts: [userPrompt, systemPrompt],
+  });
+  let system = '';
+  let messages: ChatMessage[] = [];
+  const service = new ProjectsService(projectBackend(parsed), memoryStore(), {
+    chat: async (value, input) => {
+      system = value;
+      messages = input;
+      return 'respuesta';
+    },
+  });
+  await service.download('p1');
+  await service.install('docs');
+  await service.savePrompt('system1', 'Local system');
+  await service.savePrompt('pr1', 'Local user: {ticket}');
+  await service.chatWithAgent('a1', [{ role: 'user', content: 'Mi tarea' }]);
+  assert.match(system, /Local system/);
+  assert.doesNotMatch(system, /Local user/);
+  assert.match(messages[messages.length - 1].content, /Local user: Mi tarea/);
+  assert.throws(() => parseProjectBundle({
+    ...raw,
+    project: { ...raw.project, system_prompt_id: 'pr1' },
+    prompts: [userPrompt],
+  }));
+});
+
+test('accepts current backend bundles without the removed model catalog', () => {
+  const raw = completeBundle();
+  const parsed = parseProjectBundle({
+    ...raw,
+    models: undefined,
+    project: { ...raw.project, model_ids: undefined },
+    agents: raw.agents.map((agent) => ({ ...agent, llm_model_id: undefined })),
+  });
+  assert.equal(parsed.models, undefined);
+  assert.equal(parsed.agents[0].llm_model_id, null);
 });
 
 test('chat searches downloaded knowledge locally and preserves agent scope', async () => {

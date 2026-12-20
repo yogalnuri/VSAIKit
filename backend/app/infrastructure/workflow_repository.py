@@ -10,7 +10,7 @@ from app.application.workflow_ports import (
 )
 from app.application.workflow_state import AgentWorkflowState
 from app.models import AgentConfig, ExecutionRun, MCPServerConfig, PromptTemplate, SkillPackage
-from app.models.project import ProjectAgent, ProjectAgentParent
+from app.models.project import Project, ProjectAgent, ProjectAgentMCP, ProjectAgentParent, ProjectMCP
 
 
 class SqlAlchemyWorkflowRepository:
@@ -21,7 +21,8 @@ class SqlAlchemyWorkflowRepository:
         return await self._agents(
             select(AgentConfig).join(
                 ProjectAgent, ProjectAgent.agent_id == AgentConfig.id,
-            ).where(ProjectAgent.project_id == project_id, AgentConfig.role == role)
+            ).where(ProjectAgent.project_id == project_id, AgentConfig.role == role),
+            project_id,
         )
 
     async def child_agents(self, parent_id: UUID, project_id: UUID) -> list[WorkflowAgent]:
@@ -30,22 +31,52 @@ class SqlAlchemyWorkflowRepository:
                 ProjectAgentParent,
                 (ProjectAgentParent.agent_id == AgentConfig.id)
                 & (ProjectAgentParent.project_id == project_id),
-            ).where(ProjectAgentParent.parent_agent_id == parent_id)
+            ).where(ProjectAgentParent.parent_agent_id == parent_id),
+            project_id,
         )
 
-    async def _agents(self, query) -> list[WorkflowAgent]:
+    async def _agents(self, query, project_id: UUID) -> list[WorkflowAgent]:
         rows = (await self._session.scalars(
             query.where(AgentConfig.is_draft.is_(False), AgentConfig.deleted_at.is_(None))
             .order_by(AgentConfig.name)
             .execution_options(populate_existing=True)
         )).all()
-        return [
-            WorkflowAgent(
-                a.id, a.name, a.description, a.prompt_id, list(a.tools or []),
-                dict(a.agent_sections or {}), a.template_content, a.requires_approval,
-                list(a.allowed_mcp_ids), dict(a.mcp_tools_json), a.routing_instructions, a.role,
-            ) for a in rows
-        ]
+        project_rows = (await self._session.scalars(
+            select(ProjectMCP).where(ProjectMCP.project_id == project_id)
+        )).all()
+        project_tools = {
+            str(item.server_id): list(item.tools_json or [])
+            for item in project_rows
+        }
+        project = await self._session.get(Project, project_id, populate_existing=True)
+        if project is None or project.is_draft:
+            return []
+        project_agents = (await self._session.scalars(
+            select(ProjectAgent).where(ProjectAgent.project_id == project_id)
+        )).all()
+        overrides = {item.agent_id: item.prompt_id for item in project_agents}
+        result = []
+        for agent in rows:
+            assignment_rows = (await self._session.scalars(
+                select(ProjectAgentMCP).where(
+                    ProjectAgentMCP.project_id == project_id,
+                    ProjectAgentMCP.agent_id == agent.id,
+                )
+            )).all()
+            additions = {
+                str(item.server_id): list(item.tools_json or [])
+                for item in assignment_rows
+            }
+            mcp_tools = {
+                key: list(dict.fromkeys([*project_tools.get(key, []), *additions.get(key, [])]))
+                for key in dict.fromkeys([*project_tools, *additions])
+            }
+            result.append(WorkflowAgent(
+                agent.id, agent.name, agent.description, overrides.get(agent.id) or agent.prompt_id, list(agent.tools or []),
+                dict(agent.agent_sections or {}), agent.template_content, agent.requires_approval,
+                list(mcp_tools), mcp_tools, agent.routing_instructions, agent.role, project.system_prompt_id,
+            ))
+        return result
 
     async def prompt(self, item_id: UUID) -> WorkflowPrompt | None:
         prompt = await self._session.get(PromptTemplate, item_id, populate_existing=True)
@@ -53,7 +84,7 @@ class SqlAlchemyWorkflowRepository:
             return None
         return WorkflowPrompt(
             prompt.id, prompt.is_active, prompt.is_draft, prompt.deleted_at is not None,
-            prompt.system_prompt, prompt.user_prompt_template,
+            prompt.system_prompt, prompt.user_prompt_template, prompt.prompt_type,
         )
 
     async def skill(self, item_id: UUID) -> WorkflowSkill | None:

@@ -75,7 +75,7 @@ class SqlAlchemyAgentRepository:
     async def prompt_reference(self, item_id: UUID) -> PromptReference | None:
         prompt = await self._session.get(PromptTemplate, item_id)
         return None if prompt is None else PromptReference(
-            prompt.deleted_at is not None, prompt.is_draft, prompt.is_active
+            prompt.deleted_at is not None, prompt.is_draft, prompt.is_active, prompt.prompt_type
         )
 
     async def version_exists(self, agent_id: UUID, version: int) -> bool:

@@ -24,6 +24,7 @@ from app.identity.api import router as identity_router
 from app.identity.sso_api import router as identity_sso_router
 from app.identity.configuration import router as identity_configuration_router
 from app.identity.cutover import require_matching_cutover
+from app.identity.prompt_split import copy_split_prompt_grants
 from app.identity.resource_lookup import resource_lookup
 from app.identity.session import create_identity_engine
 from app.identity.skills import router as identity_skills_router
@@ -99,6 +100,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_ID}
             )
             await connection.run_sync(upgrade_schema)
+            if settings.IDENTITY_ENABLED:
+                await copy_split_prompt_grants(connection, identity_sessions)
         async with AsyncSessionLocal() as session, session.begin():
             await enable_pgvector(session)
             if not settings.IDENTITY_ENABLED:

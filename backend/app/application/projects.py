@@ -22,6 +22,7 @@ class Resource:
     deleted_at: datetime | None
     is_draft: bool
     is_active: bool
+    prompt_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,7 @@ class ProjectAssignments:
     mcp_tools: dict[str, list[str]]
     agents: list[AgentAssignment]
     provider_kinds: list[str] = field(default_factory=list)
+    system_prompt_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -157,11 +159,12 @@ class ProjectAssignmentService:
         if not isinstance(agent, AgentResource):
             raise ProjectAssignmentError("La asignación no corresponde a un agente.")
         require_project_tools(assignment.mcp_tools, project_tools)
-        standard_tools = {key: agent.mcp_tools.get(key, []) for key in agent.allowed_mcp_ids}
-        merged_tools = merge_mcp_tools(standard_tools, assignment.mcp_tools)
+        merged_tools = merge_mcp_tools(project_tools, assignment.mcp_tools)
         prompt_id = assignment.prompt_id or agent.prompt_id
         if prompt_id is not None:
-            await self.require_published(ResourceType.PROMPT, prompt_id)
+            prompt = await self.require_published(ResourceType.PROMPT, prompt_id)
+            if isinstance(prompt, Resource) and prompt.prompt_type != "user":
+                raise ProjectAssignmentError("El prompt del agente debe ser de usuario.")
         standard_skills = [
             item.id for item in await self._repository.standard_skills(agent.resource.id)
             if item.deleted_at is None and not item.is_draft
@@ -185,6 +188,10 @@ class ProjectAssignmentService:
             raise ProjectAssignmentError("Los proveedores del proyecto deben estar habilitados en el catálogo.")
         for item in assignments.prompt_ids:
             await self.require_published(ResourceType.PROMPT, item)
+        if assignments.system_prompt_id is not None:
+            prompt = await self.require_published(ResourceType.PROMPT, assignments.system_prompt_id)
+            if not isinstance(prompt, Resource) or prompt.prompt_type != "system":
+                raise ProjectAssignmentError("El prompt general del proyecto debe ser de sistema.")
         for item in assignments.skill_ids:
             await self.require_published(ResourceType.SKILL, item)
         for item in assignments.mcp_ids:

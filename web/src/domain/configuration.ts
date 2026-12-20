@@ -1,5 +1,6 @@
 import type { AgentSections } from './agent-template';
 import type { PromptSections } from './prompt-template';
+import type { PromptType } from './prompt-template';
 
 export type LLMProvider = {
   id: string; kind: string; display_name: string; base_url: string | null;
@@ -9,7 +10,7 @@ export type LLMProvider = {
 export type LLMProviderModel = { id: string; name: string; context_length: number | null };
 
 export type Prompt = {
-  id: string; slug: string; version: number; system_prompt: string;
+  id: string; slug: string; version: number; prompt_type: PromptType; system_prompt: string;
   user_prompt_template: string; output_schema_json: Record<string, unknown> | null; is_active: boolean;
   is_draft?: boolean; template_content?: string;
   name?: string; description?: string | null;

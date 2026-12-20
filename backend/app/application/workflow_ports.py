@@ -24,6 +24,7 @@ class WorkflowAgent:
     mcp_tools_json: dict[str, list[str]]
     routing_instructions: str
     role: str
+    system_prompt_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,7 @@ class WorkflowPrompt:
     is_deleted: bool
     system_prompt: str
     user_prompt_template: str
+    prompt_type: str = "user"
 
 
 @dataclass(frozen=True)

@@ -5,10 +5,11 @@ from uuid import uuid4
 
 import pytest
 
-from app.application.workflow import AgentWorkflow
+from app.application.workflow import AgentWorkflow, WorkflowError
 from app.application.workflow_ports import WorkflowAgent, WorkflowPrompt
 
 pytestmark = pytest.mark.asyncio
+SYSTEM_ID = uuid4()
 
 
 def make_agent(role: str, routing: str = "") -> WorkflowAgent:
@@ -16,6 +17,7 @@ def make_agent(role: str, routing: str = "") -> WorkflowAgent:
         id=uuid4(), name=f"{role}-agent", description=None, prompt_id=uuid4(),
         tools=[], agent_sections={}, template_content="Agent instructions", requires_approval=False,
         allowed_mcp_ids=[], mcp_tools_json={}, role=role, routing_instructions=routing,
+        system_prompt_id=SYSTEM_ID,
     )
 
 
@@ -25,7 +27,11 @@ class FakeRepository:
         self.children = children or {}
         self.prompt_row = WorkflowPrompt(
             id=uuid4(), is_active=True, is_draft=False, is_deleted=False,
-            system_prompt="System prompt", user_prompt_template="Ticket: {ticket}",
+            system_prompt="", user_prompt_template="Ticket: {ticket}", prompt_type="user",
+        )
+        self.system_row = WorkflowPrompt(
+            id=SYSTEM_ID, is_active=True, is_draft=False, is_deleted=False,
+            system_prompt="System prompt", user_prompt_template="", prompt_type="system",
         )
 
     async def agents_for_role(self, role: str, project_id) -> list[WorkflowAgent]:
@@ -38,7 +44,7 @@ class FakeRepository:
         return True
 
     async def prompt(self, item_id):
-        return self.prompt_row
+        return self.system_row if item_id == SYSTEM_ID else self.prompt_row
 
 
 def state(**overrides):
@@ -96,6 +102,8 @@ async def test_routing_instructions_are_added_only_when_agent_has_children():
 
     await workflow._generate(state(run_options=PROJECT_OPTIONS), router)
     system = gateway.generate.await_args.args[1][0]["content"]
+    assert "System prompt" in system
+    assert gateway.generate.await_args.args[1][1]["content"] == "Ticket: Build a feature"
     assert "## Agent Routing\nElige el subagente tipo 1 adecuado" in system
     assert "Agentes hijos permitidos: subagente_tipo_1-agent" in system
 
@@ -104,3 +112,12 @@ async def test_routing_instructions_are_added_only_when_agent_has_children():
     workflow, gateway = workflow_with([leaf])
     await workflow._generate(state(run_options=PROJECT_OPTIONS), leaf)
     assert "Agent Routing" not in gateway.generate.await_args.args[1][0]["content"]
+
+
+async def test_missing_project_system_prompt_is_rejected():
+    from dataclasses import replace
+
+    router = replace(make_agent("router"), system_prompt_id=None)
+    workflow, _ = workflow_with([router])
+    with pytest.raises(WorkflowError, match="prompt de sistema"):
+        await workflow._generate(state(run_options=PROJECT_OPTIONS), router)

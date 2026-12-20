@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
       'token_type' in data && data.token_type === 'bearer' &&
       'access_token' in data && isJwt(data.access_token)) {
       accessToken = data.access_token;
-      destination = '/agents';
+      destination = '/projects';
     } else throw new Error('Invalid SSO token');
   } catch (error) {
     console.error('SSO callback failed', error instanceof Error ? error.name : 'Error');

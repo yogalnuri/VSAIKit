@@ -14,6 +14,7 @@ class PromptTemplate(ResourceLifecycle, Base):
     __table_args__ = (UniqueConstraint("slug", "version", name="uq_prompt_slug_version"),)
 
     slug: Mapped[str] = mapped_column(String(100), index=True)
+    prompt_type: Mapped[str] = mapped_column(String(10), default="user", server_default="user")
     version: Mapped[int] = mapped_column(Integer, default=1)
     system_prompt: Mapped[str] = mapped_column(Text)
     user_prompt_template: Mapped[str] = mapped_column(Text)

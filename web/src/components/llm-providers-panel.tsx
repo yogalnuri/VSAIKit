@@ -10,7 +10,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { message } from '@/application/configuration';
-import type { LLMProvider, LLMProviderModel } from '@/domain/configuration';
+import type { LLMProvider } from '@/domain/configuration';
+
+// Providers whose access is configured in the VS Code extension. Add a kind here when its extension configuration is ready.
+const EXTENSION_CONFIGURED_KINDS = new Set(['ollama', 'lm_studio', 'github_copilot']);
 
 export function LLMProvidersPanel({ role = 'developer' }: { role?: 'administrator' | 'manager' | 'developer' }) {
   const { configuration } = useServices();
@@ -18,8 +21,6 @@ export function LLMProvidersPanel({ role = 'developer' }: { role?: 'administrato
   const providers = data ?? [];
   const canManage = role === 'administrator' || role === 'manager';
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [models, setModels] = useState<Record<string, LLMProviderModel[]>>({});
   const [error, setError] = useState('');
 
   async function toggle(provider: LLMProvider) {
@@ -28,18 +29,6 @@ export function LLMProvidersPanel({ role = 'developer' }: { role?: 'administrato
       await configuration.setLLMProviderEnabled(provider.id, !provider.enabled);
       await reload();
     } catch (reason) { setError(message(reason)); }
-    finally { setBusyId(null); }
-  }
-
-  async function showModels(provider: LLMProvider) {
-    if (openId === provider.id) { setOpenId(null); return; }
-    setOpenId(provider.id); setError('');
-    if (models[provider.id]) return;
-    setBusyId(provider.id);
-    try {
-      const list = await configuration.providerModels(provider.id);
-      setModels((current) => ({ ...current, [provider.id]: list }));
-    } catch (reason) { setError(message(reason)); setOpenId(null); }
     finally { setBusyId(null); }
   }
 
@@ -65,22 +54,15 @@ export function LLMProvidersPanel({ role = 'developer' }: { role?: 'administrato
                 <TableCell>
                   <span className="font-medium">{provider.display_name}</span>{' '}
                   {provider.is_local && <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-700">Local</Badge>}
-                  {openId === provider.id && models[provider.id] && (
-                    <ul className="mt-2 max-h-48 overflow-y-auto text-xs text-slate-600">
-                      {models[provider.id].length === 0 ? <li>Sin modelos disponibles.</li> :
-                        models[provider.id].map((model) => <li key={model.id}><code>{model.id}</code></li>)}
-                    </ul>
-                  )}
                 </TableCell>
                 <TableCell><code>{provider.kind}</code></TableCell>
                 <TableCell className="text-sm text-slate-600">{provider.auth_type}</TableCell>
                 <TableCell>{provider.enabled ? <Badge variant="secondary">Activo</Badge> : <Badge variant="outline">Desactivado</Badge>}</TableCell>
-                <TableCell className="space-x-2">
-                  <Button size="sm" variant="outline" disabled={busyId === provider.id} onClick={() => showModels(provider)}>
-                    {openId === provider.id ? 'Ocultar modelos' : 'Ver modelos'}
-                  </Button>
+                <TableCell>
                   {canManage && (
-                    <Button size="sm" variant="outline" disabled={busyId === provider.id} onClick={() => toggle(provider)}>
+                    <Button size="sm" variant="outline" disabled={busyId === provider.id || !EXTENSION_CONFIGURED_KINDS.has(provider.kind)}
+                      title={EXTENSION_CONFIGURED_KINDS.has(provider.kind) ? undefined : 'Configura primero el acceso a este proveedor en la extensión'}
+                      onClick={() => toggle(provider)}>
                       {provider.enabled ? 'Desactivar' : 'Activar'}
                     </Button>
                   )}

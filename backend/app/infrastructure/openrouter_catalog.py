@@ -12,6 +12,9 @@ VENDOR_PREFIX_BY_PROVIDER: dict[str, str] = {
     "google_ai_studio": "google",
 }
 
+# OpenRouter itself is a provider: its whole public catalog is listed.
+ALL_MODELS_PROVIDERS = {"openrouter"}
+
 
 class OpenRouterCatalogError(Exception):
     pass
@@ -22,7 +25,7 @@ async def fetch_models_for_provider(
 ) -> list[dict[str, Any]] | None:
     """Return OpenRouter models for a provider, or None when it has no mapping."""
     prefix = VENDOR_PREFIX_BY_PROVIDER.get(provider_kind)
-    if prefix is None:
+    if prefix is None and provider_kind not in ALL_MODELS_PROVIDERS:
         return None
     try:
         async with httpx.AsyncClient(timeout=15, follow_redirects=False, transport=transport) as client:
@@ -38,7 +41,7 @@ async def fetch_models_for_provider(
     for item in data:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str):
             continue
-        if not item["id"].startswith(f"{prefix}/"):
+        if prefix is not None and not item["id"].startswith(f"{prefix}/"):
             continue
         context_length = item.get("context_length")
         models.append({

@@ -7,7 +7,6 @@ FIELD_NAMES = (
     "use_case_1", "use_case_2", "exclusions", "references", "assets", "scripts",
     "inspection", "model_generation", "schema_generation", "router_generation",
     "registration", "testing", "validation", "type_quality", "sensitive_quality", "test_quality",
-    "legacy_instructions", "legacy_metadata", "legacy_description",
 )
 
 
@@ -38,21 +37,13 @@ def adapt_skill_document(content: str) -> tuple[dict[str, str], dict[str, str]]:
     metadata: dict[str, str] = {}
     values = {key: "" for key in FIELD_NAMES}
     body = content
-    frontmatter_source = ""
-    extra_frontmatter = False
     if content.startswith("---"):
         frontmatter = re.match(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", content, re.DOTALL)
         if frontmatter:
-            frontmatter_source = frontmatter[0].strip()
-            values["legacy_metadata"] = frontmatter_source
             for line in frontmatter[1].splitlines():
                 match = re.match(r"^([\w-]+):\s*(.*)$", line)
                 if match:
                     metadata[match[1]] = _scalar(match[2])
-                if line.strip() and not line.lstrip().startswith("#") and (
-                    not match or match[1] not in ("name", "description", "license", "compatibility", "allowed-tools", "model")
-                ):
-                    extra_frontmatter = True
             body = content[frontmatter.end():]
     groups: dict[str, list[str]] = {}
     heading = ""
@@ -127,21 +118,19 @@ def adapt_skill_document(content: str) -> tuple[dict[str, str], dict[str, str]]:
                 values[current] += "\n" + line
             else:
                 leftovers.append(line)
-    for title, key in (
-        ("Contenido anterior conservado", "legacy_instructions"),
-        ("Metadatos anteriores conservados", "legacy_metadata"),
-        ("Descripción anterior conservada", "legacy_description"),
-    ):
-        if _label(title) in groups:
-            values[key] = "\n".join(groups.pop(_label(title))).strip()
-            if key == "legacy_metadata" and extra_frontmatter and frontmatter_source not in values[key]:
-                values[key] = "\n".join(filter(None, (values[key], frontmatter_source)))
+    legacy = "\n".join(groups.pop(_label("Contenido anterior conservado"), [])).strip()
+    for title in ("Metadatos anteriores conservados", "Descripción anterior conservada"):
+        groups.pop(_label(title), None)
     for heading, lines in groups.items():
         if any(line.strip() for line in lines):
             leftovers.extend([original_headings.get(heading, ""), *lines])
-    values["legacy_instructions"] = "\n".join(filter(None, (
-        values["legacy_instructions"], "\n".join(leftovers).strip(),
-    )))
+    if leftovers and not values["inspection"]:
+        values["inspection"] = "\n".join(leftovers).strip()
+    if legacy:
+        _, legacy_values = adapt_skill_document(legacy)
+        for key in FIELD_NAMES:
+            if not values[key]:
+                values[key] = legacy_values[key]
     return metadata, values
 
 
@@ -175,9 +164,4 @@ def render_skill_document(
     for key, label in (("type_quality", "Tipos y validaciones"), ("sensitive_quality", "Campos sensibles"), ("test_quality", "Resultado de tests")):
         if sections.get(key):
             lines.extend((f"- [ ] **{label}:**", sections[key]))
-    for key, title in (("legacy_instructions", "Contenido anterior conservado"),
-                       ("legacy_metadata", "Metadatos anteriores conservados"),
-                       ("legacy_description", "Descripción anterior conservada")):
-        if sections.get(key):
-            lines.extend(("", "## " + title, sections[key]))
     return "\n".join(lines) + "\n"

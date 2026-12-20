@@ -86,7 +86,7 @@ export function LoginForm({ showDemo }: { showDemo: boolean }) {
       if (typeof result !== 'object' || result === null || !('ok' in result) || result.ok !== true) {
         throw new Error('Respuesta de inicio de sesión no válida.');
       }
-      router.replace('/agents');
+      router.replace('/projects');
     } catch {
       setError('No se puede conectar con la aplicación. Inténtalo de nuevo.');
     } finally {

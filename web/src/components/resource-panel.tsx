@@ -14,7 +14,7 @@ import { AgentTemplateFields } from '@/components/agent-template-fields';
 import { agentTemplateSections, emptyAgentSections, type AgentSections } from '@/domain/agent-template';
 import { ResourceVersionHistory } from '@/components/resource-version-history';
 import { PromptTemplateFields } from '@/components/prompt-template-fields';
-import { emptyPromptSections, type PromptSections } from '@/domain/prompt-template';
+import { emptyPromptSections, sectionsForPromptType, type PromptSections, type PromptType } from '@/domain/prompt-template';
 import { SkillTemplateFields } from '@/components/skill-template-fields';
 import { emptySkillSections, type SkillFormat, type SkillSections } from '@/domain/skill-template';
 import { parseSkillFiles } from '@/application/skills';
@@ -31,6 +31,7 @@ type Form = {
   tools: string; sections: AgentSections; routing: string;
   responseTemplate: string; responseTemplateName: string;
   slug: string; variables: string; promptSections: PromptSections;
+  promptType: PromptType;
   title: string; license: string; compatibility: string; skillSections: SkillSections;
   mcpTools: Record<string, string[]>;
 };
@@ -53,10 +54,14 @@ function formFor(kind: Kind, item?: Resource): Form {
     routing: item?.routing_instructions ?? '',
     responseTemplate: item?.response_template ?? '', responseTemplateName: item?.response_template_name ?? '',
     slug: item?.slug ?? '', variables: item?.variables?.join(', ') ?? 'ticket_title, ticket_description, architecture_context',
+    promptType: item?.prompt_type ?? 'user',
     promptSections: { ...emptyPromptSections, ...item?.prompt_sections },
     active: item?.is_active ?? true,
     title: item?.title ?? '', license: item?.license ?? 'MIT', compatibility: item?.compatibility ?? '',
-    skillSections: { ...emptySkillSections, ...item?.skill_sections },
+    skillSections: (Object.keys(emptySkillSections) as (keyof SkillSections)[]).reduce(
+      (sections, key) => ({ ...sections, [key]: item?.skill_sections?.[key] ?? sections[key] }),
+      { ...emptySkillSections },
+    ),
   };
 }
 
@@ -108,7 +113,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
         await agentConfiguration.save(editing?.id, { is_draft: draft, name: form.name.trim(), description: form.description || null,
           expected_draft_revision: draftRevision,
           role: form.role, prompt_id: form.prompt || null,
-          allowed_mcp_ids: form.mcp, requires_approval: form.approval, routing_instructions: form.routing,
+          allowed_mcp_ids: [], mcp_tools_json: {}, requires_approval: form.approval, routing_instructions: form.routing,
           response_template: form.responseTemplate, response_template_name: form.responseTemplateName,
           tools: [...new Set(form.tools.split(',').map((tool) => tool.trim()).filter(Boolean))],
           agent_sections: form.sections }, prompts.data ?? [],
@@ -121,9 +126,10 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
         await promptConfiguration.save(editing?.id, {
           expected_draft_revision: draftRevision,
           is_draft: draft, name: form.name.trim(), slug: form.slug.trim(), description: form.description || null,
+          prompt_type: form.promptType,
           tools: [...new Set(form.tools.split(',').map((tool) => tool.trim()).filter(Boolean))],
           variables: [...new Set(form.variables.split(',').map((key) => key.trim().replace(/^\{\{(.+)\}\}$/, '$1')).filter(Boolean))],
-          prompt_sections: form.promptSections,
+          prompt_sections: sectionsForPromptType(form.promptSections, form.promptType),
           system_prompt: '', user_prompt_template: '',
           output_schema_json: form.schema.trim() ? objectJson(form.schema) : null, is_active: form.active,
         }, editing?.version ? {
@@ -199,6 +205,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
     {!visibleResources ? <p>Cargando...</p> : <div className="grid gap-4 xl:grid-cols-2">
       {visibleResources.map((item) => <Card key={item.id}><CardContent className="space-y-3">
         <h2 className="text-lg font-semibold">{(kind === 'skills' ? item.title || item.name : item.name) ?? item.slug}{item.version ? ` · v${item.version}` : ''}</h2>
+        {kind === 'prompts' && <p className="text-xs font-medium">{item.prompt_type === 'system' ? 'Proyecto' : 'Agente'}</p>}
         {kind === 'skills' && item.title && <p className="text-xs text-slate-500">{item.name}</p>}
         <p className="text-sm text-slate-500">{item.description || item.role || item.format}</p>
         <p className="text-sm">{item.is_draft ? 'Borrador' : item.is_active === false ? 'Inactivo' : 'Publicado'}</p>
@@ -229,13 +236,47 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
             publícalo desde la tarjeta cuando esté listo.
           </p>}
           <fieldset disabled={!canEdit || busy} className="space-y-4">
-            <Field label="Nombre"><Input required maxLength={kind === 'skills' ? 64 : 100}
-              pattern={kind === 'skills' ? '[a-z0-9]+(?:-[a-z0-9]+)*' : undefined}
-              placeholder={kind === 'skills' ? 'fastapi-crud-generator' : undefined}
-              value={form.name} onChange={(e) => field('name', e.target.value)} /></Field>
-            <Field label="Descripción y cuándo utilizarlo"><Textarea
-              maxLength={kind === 'skills' ? 1024 : kind === 'prompts' ? 4000 : undefined}
-              value={form.description} onChange={(e) => field('description', e.target.value)} /></Field>
+            {kind === 'prompts' && <div className="space-y-2 rounded-lg border p-4">
+              <Field label="Tipo de prompt"><select className={selectClass} value={form.promptType}
+                disabled={Boolean(editing)} onChange={(e) => field('promptType', e.target.value)}>
+                <option value="user">USER · tareas del agente</option>
+                <option value="system">SYSTEM · contexto del proyecto</option>
+              </select></Field>
+              <p className="text-xs text-slate-500">{editing
+                ? 'El tipo no se puede cambiar después de crear el prompt.'
+                : 'Selecciona el tipo para mostrar los campos correspondientes.'}</p>
+            </div>}
+            {kind === 'skills' ? <details className="space-y-3 rounded-lg border p-4">
+              <summary className="cursor-pointer font-medium">Datos generales</summary>
+              <Field label="Nombre"><Input required maxLength={64} pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                placeholder="fastapi-crud-generator" value={form.name}
+                onInvalid={(e) => { e.currentTarget.closest('details')!.open = true; }}
+                onChange={(e) => field('name', e.target.value)} /></Field>
+              <Field label="Descripción y cuándo utilizarlo"><Textarea maxLength={1024}
+                value={form.description} onChange={(e) => field('description', e.target.value)} /></Field>
+              <Field label="Título legible"><Input maxLength={200} value={form.title} onChange={(e) => field('title', e.target.value)} /></Field>
+              <Field label="Licencia"><Input maxLength={100} value={form.license} onChange={(e) => field('license', e.target.value)} /></Field>
+              <Field label="Compatibilidad y requisitos"><Textarea maxLength={2000} value={form.compatibility}
+                onChange={(e) => field('compatibility', e.target.value)} /></Field>
+              <Field label="Allowed-tools: nombres separados por comas"><Input value={form.tools}
+                placeholder="codebase, terminal" onChange={(e) => field('tools', e.target.value)} /></Field>
+              <p className="text-xs text-slate-500">Las tools son metadatos. No conceden permisos ni ejecutan scripts automáticamente; el modelo lo configura el agente.</p>
+            </details> : kind === 'prompts' ? <details className="space-y-3 rounded-lg border p-4">
+              <summary className="cursor-pointer font-medium">Datos generales</summary>
+              <Field label="Nombre"><Input required maxLength={100} value={form.name}
+                onInvalid={(e) => { e.currentTarget.closest('details')!.open = true; }}
+                onChange={(e) => field('name', e.target.value)} /></Field>
+              <Field label="Descripción y cuándo utilizarlo"><Textarea maxLength={4000}
+                value={form.description} onChange={(e) => field('description', e.target.value)} /></Field>
+              <Field label="Slug / identificador"><Input required maxLength={100} value={form.slug}
+                onInvalid={(e) => { e.currentTarget.closest('details')!.open = true; }}
+                onChange={(e) => field('slug', e.target.value)} /></Field>
+            </details> : <>
+              <Field label="Nombre"><Input required maxLength={100}
+                value={form.name} onChange={(e) => field('name', e.target.value)} /></Field>
+              <Field label="Descripción y cuándo utilizarlo"><Textarea
+                value={form.description} onChange={(e) => field('description', e.target.value)} /></Field>
+            </>}
             {kind === 'agents' && <details className="space-y-3 rounded-lg border p-4">
               <summary className="cursor-pointer font-medium">1. Configuración de ejecución</summary>
               <Field label="Tipo de agente">
@@ -250,7 +291,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
                 <option value="">Sin seleccionar (borrador)</option>
                 {prompts.data && form.prompt && !prompts.data.some((p) => p.id === form.prompt && p.is_active && !p.is_draft) &&
                   <option value={form.prompt} disabled>Prompt de esta versión no disponible para publicación</option>}
-                {prompts.data?.filter((p) => p.is_active && !p.is_draft).map((p) => <option key={p.id} value={p.id}>{p.slug} · v{p.version}</option>)}
+                {prompts.data?.filter((p) => p.is_active && !p.is_draft && p.prompt_type === 'user').map((p) => <option key={p.id} value={p.id}>{p.slug} · v{p.version}</option>)}
               </select></Field>
               <label className="flex gap-2"><input type="checkbox" checked={form.approval} onChange={(e) => field('approval', e.target.checked)} />Requiere aprobación humana</label>
               <p className="text-xs text-slate-500">Para publicar y ejecutar el agente, el prompt asociado es opcional.</p>
@@ -296,39 +337,44 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
             </>}
 
             {kind === 'prompts' && <>
-              <Field label="Slug / identificador"><Input required maxLength={100} value={form.slug} onChange={(e) => field('slug', e.target.value)} /></Field>
-              <Field label="Tools: nombres separados por comas"><Input value={form.tools}
-                placeholder="codebase, terminal, github" onChange={(e) => field('tools', e.target.value)} /></Field>
-              <Field label="Variables: nombres o {{variable}}, separados por comas"><Input value={form.variables}
-                onChange={(e) => field('variables', e.target.value)} /></Field>
-              <p className="text-xs text-slate-500">El workflow aporta ticket_title, ticket_description, architecture_context, ticket, documentation, workspace_context y human_feedback. Las tools no conceden permisos; el modelo lo configura el agente.</p>
-              <PromptTemplateFields value={form.promptSections} onChange={(key, text) =>
+              <details className="space-y-3 rounded-lg border p-4">
+                <summary className="cursor-pointer font-medium">Herramientas y variables</summary>
+                <Field label="Tools: nombres separados por comas"><Input value={form.tools}
+                  placeholder="codebase, terminal, github" onChange={(e) => field('tools', e.target.value)} /></Field>
+                <Field label="Variables: nombres o {{variable}}, separados por comas"><Input value={form.variables}
+                  onChange={(e) => field('variables', e.target.value)} /></Field>
+                <p className="text-xs text-slate-500">El workflow aporta ticket_title, ticket_description, architecture_context, ticket, documentation, workspace_context y human_feedback. Las tools no conceden permisos; el modelo lo configura el agente.</p>
+              </details>
+              <PromptTemplateFields type={form.promptType} value={form.promptSections} onChange={(key, text) =>
                 setForm((previous) => ({ ...previous, promptSections: { ...previous.promptSections, [key]: text } }))} />
-              <Field label="Esquema JSON de salida (opcional)"><Textarea value={form.schema} onChange={(e) => field('schema', e.target.value)} /></Field>
+              <details className="space-y-3 rounded-lg border p-4">
+                <summary className="cursor-pointer font-medium">Salida y publicación</summary>
+                <Field label="Esquema JSON de salida (opcional)"><Textarea value={form.schema} onChange={(e) => field('schema', e.target.value)} /></Field>
+                <label className="flex gap-2"><input type="checkbox" checked={form.active} onChange={(e) => field('active', e.target.checked)} />Activo al publicar</label>
+              </details>
             </>}
             {kind === 'skills' && <>
-              <Field label="Título legible"><Input maxLength={200} value={form.title} onChange={(e) => field('title', e.target.value)} /></Field>
-              <Field label="Licencia"><Input maxLength={100} value={form.license} onChange={(e) => field('license', e.target.value)} /></Field>
-              <Field label="Compatibilidad y requisitos"><Textarea maxLength={2000} value={form.compatibility}
-                onChange={(e) => field('compatibility', e.target.value)} /></Field>
-              <Field label="Allowed-tools: nombres separados por comas"><Input value={form.tools}
-                placeholder="codebase, terminal" onChange={(e) => field('tools', e.target.value)} /></Field>
-              <p className="text-xs text-slate-500">Las tools son metadatos. No conceden permisos ni ejecutan scripts automáticamente; el modelo lo configura el agente.</p>
               <SkillTemplateFields value={form.skillSections} onChange={(key, text) =>
                 setForm((previous) => ({ ...previous, skillSections: { ...previous.skillSections, [key]: text } }))} />
-              <Field label="Formato"><select className={selectClass} value={form.format} onChange={(e) => field('format', e.target.value)}>
-                <option value="agent_skill">Agent Skill</option><option value="copilot_instructions">Copilot instructions</option><option value="generic_instructions">Instrucciones genéricas</option>
-              </select></Field>
-              <Field label="Archivo principal"><Input required value={form.entrypoint} onChange={(e) => field('entrypoint', e.target.value)} /></Field>
-              <Field label="Archivos auxiliares: ruta y contenido (JSON)"><Textarea rows={10} value={form.files} onChange={(e) => field('files', e.target.value)} /></Field>
-              <p className="text-xs text-slate-500">El backend genera el archivo principal desde los campos de la plantilla. Aquí solo se editan archivos auxiliares.</p>
+              <details className="space-y-3 rounded-lg border p-4">
+                <summary className="cursor-pointer font-medium">Archivos y publicación</summary>
+                <Field label="Formato"><select className={selectClass} value={form.format} onChange={(e) => field('format', e.target.value)}>
+                  <option value="agent_skill">Agent Skill</option><option value="copilot_instructions">Copilot instructions</option><option value="generic_instructions">Instrucciones genéricas</option>
+                </select></Field>
+                <Field label="Archivo principal"><Input required value={form.entrypoint}
+                  onInvalid={(e) => { e.currentTarget.closest('details')!.open = true; }}
+                  onChange={(e) => field('entrypoint', e.target.value)} /></Field>
+                <Field label="Archivos auxiliares: ruta y contenido (JSON)"><Textarea rows={10} value={form.files} onChange={(e) => field('files', e.target.value)} /></Field>
+                <p className="text-xs text-slate-500">El backend genera el archivo principal desde los campos de la plantilla. Aquí solo se editan archivos auxiliares.</p>
+                <label className="flex gap-2"><input type="checkbox" checked={form.active} onChange={(e) => field('active', e.target.checked)} />Activo al publicar</label>
+              </details>
+              <details className="space-y-3 rounded-lg border p-4">
+                <summary className="cursor-pointer font-medium">Requisitos MCP</summary>
+                <MCPToolPicker servers={servers.data} ids={form.mcp} tools={form.mcpTools}
+                  onChange={(mcp, mcpTools) => setForm((previous) => ({ ...previous, mcp, mcpTools }))} />
+                <p className="text-xs text-slate-500">Estos MCP son requisitos de la skill. Se habilitan para el agente en la configuración del proyecto.</p>
+              </details>
             </>}
-            {kind !== 'prompts' && <>
-              <MCPToolPicker servers={servers.data} ids={form.mcp} tools={form.mcpTools}
-                onChange={(mcp, mcpTools) => setForm((previous) => ({ ...previous, mcp, mcpTools }))} />
-              {kind === 'skills' && <p className="text-xs text-slate-500">Estos MCP son requisitos de la skill. El agente que la utilice debe tener habilitados los mismos servidores y tools; la skill no amplía sus permisos.</p>}
-            </>}
-            {kind !== 'agents' && <label className="flex gap-2"><input type="checkbox" checked={form.active} onChange={(e) => field('active', e.target.checked)} />Activo al publicar</label>}
           </fieldset>
           <Notice error={error || (kind === 'agents' ? prompts.error || servers.error : kind === 'skills' ? servers.error : '')} />
           {canEdit && <div className="flex gap-2"><Button type="submit" disabled={busy}>{saveLabel}</Button>

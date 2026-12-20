@@ -20,7 +20,7 @@ import type { Project, ProjectAgentAssignment, ProjectAgentEffective, ProjectCha
 import { message, type ProjectAssignments } from '@/application/configuration';
 
 const empty: ProjectChanges = {
-  name: '', description: '', response_output_dir: '', agents: [], prompt_ids: [], skill_ids: [], provider_kinds: [], allowed_mcp_ids: [], mcp_tools_json: {},
+  name: '', description: '', response_output_dir: '', system_prompt_id: null, agents: [], prompt_ids: [], skill_ids: [], provider_kinds: [], allowed_mcp_ids: [], mcp_tools_json: {},
 };
 
 export function ProjectsPanel() {
@@ -74,6 +74,7 @@ export function ProjectsPanel() {
       setForm(working ? structuredClone({
         name: working.name, description: working.description, agents: working.agents,
         response_output_dir: working.response_output_dir ?? '',
+        system_prompt_id: working.system_prompt_id ?? null,
         prompt_ids: working.prompt_ids, skill_ids: working.skill_ids, provider_kinds: working.provider_kinds,
         allowed_mcp_ids: working.allowed_mcp_ids, mcp_tools_json: working.mcp_tools_json,
       }) : structuredClone(empty));
@@ -182,48 +183,77 @@ export function ProjectsPanel() {
           <DialogDescription>Las asignaciones son propias de este proyecto. Añadir MCP o skills a un agente aquí no modifica su plantilla estándar ni sus versiones.</DialogDescription></DialogHeader>
         {editing && <p className="text-sm text-slate-600">Los cambios de asignaciones y flujos se preparan en la siguiente versión.
           La versión publicada sigue activa hasta publicar el borrador desde la tarjeta.</p>}
-        <form onSubmit={save} className="space-y-5">
+        <form onSubmit={save} onInvalid={(event) => {
+          let parent = event.target instanceof HTMLElement ? event.target.parentElement : null;
+          while (parent && parent !== event.currentTarget) {
+            if (parent instanceof HTMLDetailsElement) parent.open = true;
+            parent = parent.parentElement;
+          }
+        }} className="space-y-5">
           <fieldset disabled={busy || resourcesLoading || Boolean(resourceError)} className="space-y-5">
-            <Field label="Nombre"><Input required maxLength={200} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>
-            <Field label="Descripción"><Textarea maxLength={10000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field>
-            <Field label="Carpeta para respuestas Markdown"><Input maxLength={260} value={form.response_output_dir}
-              placeholder="documentacion/respuestas" onChange={(event) => setForm({ ...form, response_output_dir: event.target.value })} /></Field>
-            <p className="text-xs text-slate-500">Ruta relativa al proyecto; también puedes cambiarla localmente en VS Code.</p>
-            <Choices label="Agentes del proyecto" items={publishedAgents} ids={form.agents.map((agent) => agent.agent_id)}
-              onChange={(ids) => setForm({ ...form, agents: ids.map((id) => form.agents.find((agent) => agent.agent_id === id) ?? {
-                agent_id: id, prompt_id: null, skill_ids: [], allowed_mcp_ids: [], mcp_tools_json: {},
-              }) })} />
-            {agents.data && publishedAgents.length === 0 && <p role="status" className="text-sm text-slate-600">
-              No hay agentes publicados disponibles. En <Link href="/agents" className="underline">Agentes</Link>,
-              guarda el agente como publicado para poder asignarlo a un proyecto.
-            </p>}
-            <Choices label="Prompts del proyecto" items={publishedPrompts.map((prompt) => ({ id: prompt.id, name: prompt.name || prompt.slug }))}
-              ids={form.prompt_ids} onChange={(ids) => setForm({ ...form, prompt_ids: ids,
-                agents: form.agents.map((agent) => ({ ...agent, prompt_id: agent.prompt_id && ids.includes(agent.prompt_id) ? agent.prompt_id : null })),
-              })} />
-            <Choices label="Skills del proyecto" items={publishedSkills.map((skill) => ({ id: skill.id, name: skill.title || skill.name }))}
-              ids={form.skill_ids} onChange={(ids) => setForm({ ...form, skill_ids: ids,
-                agents: form.agents.map((agent) => ({ ...agent, skill_ids: agent.skill_ids.filter((id) => ids.includes(id)) })),
-              })} />
-            <Choices label="Proveedores IA del proyecto" items={enabledProviders.map((provider) => ({ id: provider.kind, name: provider.display_name }))}
-              ids={form.provider_kinds} onChange={(ids) => setForm({ ...form, provider_kinds: ids })} />
-            <p className="text-xs text-slate-500">Los modelos se eligen en la extensión de VS Code a partir de estos proveedores.</p>
-            {enabledProviders.length === 0 && <p className="text-xs text-amber-700">No hay proveedores IA activos. Actívalos en la sección Proveedores IA.</p>}
-            <section className="space-y-3"><h3 className="font-semibold">MCP disponibles para este proyecto</h3>
+            <details className="space-y-3 rounded-lg border p-4">
+              <summary className="cursor-pointer font-medium">Datos generales</summary>
+              <Field label="Nombre"><Input required maxLength={200} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>
+              <Field label="Descripción"><Textarea maxLength={10000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field>
+              <Field label="Carpeta para respuestas Markdown"><Input maxLength={260} value={form.response_output_dir}
+                placeholder="documentacion/respuestas" onChange={(event) => setForm({ ...form, response_output_dir: event.target.value })} /></Field>
+              <p className="text-xs text-slate-500">Ruta relativa al proyecto; también puedes cambiarla localmente en VS Code.</p>
+            </details>
+            <details className="space-y-3 rounded-lg border p-4">
+              <summary className="cursor-pointer font-medium">Agentes del proyecto</summary>
+              <Choices label="Agentes del proyecto" items={publishedAgents} ids={form.agents.map((agent) => agent.agent_id)}
+                onChange={(ids) => setForm({ ...form, agents: ids.map((id) => form.agents.find((agent) => agent.agent_id === id) ?? {
+                  agent_id: id, prompt_id: null, skill_ids: [], allowed_mcp_ids: [], mcp_tools_json: {},
+                }) })} />
+              {agents.data && publishedAgents.length === 0 && <p role="status" className="text-sm text-slate-600">
+                No hay agentes publicados disponibles. En <Link href="/agents" className="underline">Agentes</Link>,
+                guarda el agente como publicado para poder asignarlo a un proyecto.
+              </p>}
+            </details>
+            <details className="space-y-3 rounded-lg border p-4">
+              <summary className="cursor-pointer font-medium">Prompts del proyecto</summary>
+              <Choices label="Prompts del proyecto" items={publishedPrompts.map((prompt) => ({ id: prompt.id, name: prompt.name || prompt.slug }))}
+                ids={form.prompt_ids} onChange={(ids) => setForm({ ...form, prompt_ids: ids,
+                  system_prompt_id: form.system_prompt_id && ids.includes(form.system_prompt_id) ? form.system_prompt_id : null,
+                  agents: form.agents.map((agent) => ({ ...agent, prompt_id: agent.prompt_id && ids.includes(agent.prompt_id) ? agent.prompt_id : null })),
+                })} />
+              <Field label="Prompt SYSTEM general del proyecto"><select className={selectClass} value={form.system_prompt_id ?? ''}
+                onChange={(event) => setForm({ ...form, system_prompt_id: event.target.value || null })}>
+                <option value="">Sin seleccionar</option>
+                {publishedPrompts.filter((prompt) => prompt.prompt_type === 'system' && form.prompt_ids.includes(prompt.id))
+                  .map((prompt) => <option key={prompt.id} value={prompt.id}>{prompt.name || prompt.slug}</option>)}
+              </select></Field>
+              {!form.system_prompt_id && <p className="text-xs text-amber-700">Selecciona un prompt SYSTEM para ejecutar los agentes del proyecto.</p>}
+            </details>
+            <details className="space-y-3 rounded-lg border p-4">
+              <summary className="cursor-pointer font-medium">Skills del proyecto</summary>
+              <Choices label="Skills del proyecto" items={publishedSkills.map((skill) => ({ id: skill.id, name: skill.title || skill.name }))}
+                ids={form.skill_ids} onChange={(ids) => setForm({ ...form, skill_ids: ids,
+                  agents: form.agents.map((agent) => ({ ...agent, skill_ids: agent.skill_ids.filter((id) => ids.includes(id)) })),
+                })} />
+            </details>
+            <details className="space-y-3 rounded-lg border p-4">
+              <summary className="cursor-pointer font-medium">Proveedores IA del proyecto</summary>
+              <Choices label="Proveedores IA del proyecto" items={enabledProviders.map((provider) => ({ id: provider.kind, name: provider.display_name }))}
+                ids={form.provider_kinds} onChange={(ids) => setForm({ ...form, provider_kinds: ids })} />
+              <p className="text-xs text-slate-500">Los modelos se eligen en la extensión de VS Code a partir de estos proveedores.</p>
+              {enabledProviders.length === 0 && <p className="text-xs text-amber-700">No hay proveedores IA activos. Actívalos en la sección Proveedores IA.</p>}
+            </details>
+            <details className="space-y-3 rounded-lg border p-4">
+              <summary className="cursor-pointer font-medium">MCP disponibles para este proyecto</summary>
               <MCPToolPicker selection="combo" label="MCP del proyecto" servers={servers.data}
                 ids={form.allowed_mcp_ids} tools={form.mcp_tools_json} onChange={changeMCP} />
               <p className="text-xs text-slate-500">No se conceden automáticamente a los agentes. Al retirar un recurso del proyecto se retiran también sus asignaciones específicas a los agentes.</p>
-            </section>
+            </details>
             {form.agents.map((assignment) => {
               const standard = agents.data?.find((agent) => agent.id === assignment.agent_id);
-              return <section key={assignment.agent_id} className="space-y-4 rounded-lg border bg-slate-50 p-4">
-                <h3 className="font-semibold">{agentName(assignment.agent_id)} · configuración en este proyecto</h3>
+              return <details key={assignment.agent_id} className="space-y-4 rounded-lg border bg-slate-50 p-4">
+                <summary className="cursor-pointer font-medium">{agentName(assignment.agent_id)} · configuración en este proyecto</summary>
                 <p className="text-xs text-slate-500">Aquí puedes añadir skills y MCP/tools exclusivamente para este proyecto.</p>
-                {standard && <p className="text-xs text-slate-600">MCP estándar (solo lectura): {standard.allowed_mcp_ids.map(serverName).join(', ') || 'Ninguno'}</p>}
                 <Field label="Prompt para este proyecto"><select className={selectClass} value={assignment.prompt_id ?? ''}
                   onChange={(event) => changeAgent(assignment.agent_id, { prompt_id: event.target.value || null })}>
                   <option value="">Heredar prompt estándar{standard?.prompt_id ? `: ${promptName(standard.prompt_id)}` : ''}</option>
-                  {publishedPrompts.filter((prompt) => form.prompt_ids.includes(prompt.id)).map((prompt) =>
+                  {publishedPrompts.filter((prompt) => prompt.prompt_type === 'user' && form.prompt_ids.includes(prompt.id)).map((prompt) =>
                     <option key={prompt.id} value={prompt.id}>{prompt.name || prompt.slug}</option>)}
                   {assignment.prompt_id && !publishedPrompts.some((prompt) => prompt.id === assignment.prompt_id) &&
                     <option value={assignment.prompt_id}>Prompt no disponible: {assignment.prompt_id}</option>}
@@ -235,7 +265,7 @@ export function ProjectsPanel() {
                   servers={projectServers} ids={assignment.allowed_mcp_ids} tools={assignment.mcp_tools_json}
                   onChange={(ids, tools) => changeAgent(assignment.agent_id, { allowed_mcp_ids: ids, mcp_tools_json: tools })} />
                 <p className="text-xs text-slate-500">Solo puedes añadir tools habilitadas para el proyecto. Las skills no amplían permisos: selecciona los MCP/tools que necesitan.</p>
-              </section>;
+              </details>;
             })}
           </fieldset>
           {resourcesLoading && !resourceError && <p role="status">Cargando recursos autorizados...</p>}

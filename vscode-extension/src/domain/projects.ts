@@ -12,6 +12,7 @@ export interface ProjectSummary {
   updated_at?: string;
   agents?: ProjectAgentAssignment[];
   prompt_ids?: string[];
+  system_prompt_id?: string | null;
   skill_ids?: string[];
   model_ids?: string[];
   allowed_mcp_ids?: string[];
@@ -49,6 +50,7 @@ export interface BundlePrompt {
   id: string;
   name: string;
   system_prompt: string;
+  prompt_type?: 'system' | 'user';
   slug?: string;
   description?: string | null;
   version?: number;
@@ -279,6 +281,7 @@ function parseProject(value: unknown): ProjectSummary {
     updated_at: optionalCompatibleText(item, 'updated_at'),
     agents: optionalList(item, 'agents', parseAssignment),
     prompt_ids: optionalStringList(item, 'prompt_ids'),
+    system_prompt_id: item?.system_prompt_id === undefined ? undefined : nullableText(item, 'system_prompt_id'),
     skill_ids: optionalStringList(item, 'skill_ids'),
     model_ids: optionalStringList(item, 'model_ids'),
     allowed_mcp_ids: optionalStringList(item, 'allowed_mcp_ids'),
@@ -314,10 +317,13 @@ function parseAgent(value: unknown): BundleAgent {
 
 function parsePrompt(value: unknown): BundlePrompt {
   const item = record(value);
+  if (item?.prompt_type !== undefined && item.prompt_type !== 'system' && item.prompt_type !== 'user')
+    throw new Error(INVALID);
   return {
     id: text(item, 'id'),
     name: text(item, 'name'),
     system_prompt: text(item, 'system_prompt'),
+    prompt_type: item?.prompt_type,
     slug: optionalCompatibleText(item, 'slug'),
     description: nullableText(item, 'description'),
     version: optionalNumber(item, 'version'),
@@ -419,7 +425,7 @@ export function parseProjectBundle(value: unknown): ProjectBundle {
   if (version !== 1 && version !== 2) throw new Error('Versión del proyecto no compatible.');
   if (
     version === 2 &&
-    (!Array.isArray(root.models) ||
+    ((root.models !== undefined && !Array.isArray(root.models)) ||
       !Array.isArray(root.providers) ||
       !Array.isArray(root.workflows) ||
       !Array.isArray(root.knowledge))
@@ -434,7 +440,6 @@ export function parseProjectBundle(value: unknown): ProjectBundle {
       'agents',
       'prompt_ids',
       'skill_ids',
-      'model_ids',
       'allowed_mcp_ids',
       'mcp_tools_json',
       'response_output_dir',
@@ -442,7 +447,6 @@ export function parseProjectBundle(value: unknown): ProjectBundle {
     for (const agent of list(root.agents, (entry) => entry))
       requireFields(agent, [
         'version',
-        'llm_model_id',
         'agent_sections',
         'template_content',
         'routing_instructions',
@@ -473,7 +477,7 @@ export function parseProjectBundle(value: unknown): ProjectBundle {
     prompts: list(root.prompts, parsePrompt),
     skills: list(root.skills, parseSkill),
     mcp_servers: list(root.mcp_servers, parseMcpServer),
-    models: version === 2 ? list(root.models, parseModel) : undefined,
+    models: version === 2 && root.models !== undefined ? list(root.models, parseModel) : undefined,
     providers: version === 2 ? list(root.providers, parseProvider) : undefined,
     workflows: version === 2 ? parseProjectWorkflows(root.workflows) : undefined,
     knowledge: version === 2 ? list(root.knowledge, parseKnowledge) : undefined,
@@ -502,6 +506,10 @@ export function parseProjectBundle(value: unknown): ProjectBundle {
       ) ||
       result.project.model_ids?.some((id) => !models.has(id)) ||
       result.project.prompt_ids?.some((id) => !prompts.has(id)) ||
+      (result.project.system_prompt_id != null &&
+        !result.prompts.some((prompt) => prompt.id === result.project.system_prompt_id && prompt.prompt_type === 'system')) ||
+      result.agents.some((agent) => agent.prompt_id != null &&
+        result.prompts.find((prompt) => prompt.id === agent.prompt_id)?.prompt_type === 'system') ||
       result.project.skill_ids?.some((id) => !skills.has(id)) ||
       result.project.allowed_mcp_ids?.some((id) => !servers.has(id)) ||
       result.skills.some((skill) => !(skill.entrypoint in skill.files)) ||
@@ -565,5 +573,5 @@ export function effectivePrompt(
   if (override !== undefined) return override;
   const prompt = bundle.prompts.find((item) => item.id === promptId);
   if (!prompt) throw new Error('El prompt del agente no existe en el proyecto.');
-  return prompt.system_prompt;
+  return prompt.prompt_type === 'user' ? prompt.user_prompt_template ?? '' : prompt.system_prompt;
 }

@@ -163,9 +163,22 @@ Los modelos de IA no se incluyen en este ciclo.
 Las asignaciones estándar de skills a un agente se aplican al publicar el
 borrador del agente, no en el momento de asignar o retirar la skill.
 
-En **Prompts**, selecciona una plantilla y una versión. Puedes editar el prompt
-de sistema, la plantilla de usuario, el esquema JSON opcional y el estado
-activo. Pulsa **Guardar borrador** para conservar los cambios sin activarlos.
+En **Skills**, abre cada sección de la tarjeta para editar sus datos,
+instrucciones, archivos o requisitos MCP. Los antiguos campos de contenido,
+metadatos y descripción conservados se han retirado: las instrucciones
+aprovechables se incorporan a campos estructurados que estén vacíos, sin
+sobrescribir los ya completados. La limpieza también afecta a borradores y
+versiones publicadas anteriores.
+
+En **Prompts**, selecciona **SYSTEM** o **USER** al crear el recurso; se
+mostrarán las secciones correspondientes para editar sus instrucciones. El tipo no se puede
+cambiar después de crear el recurso. Pulsa **Guardar borrador** para conservar
+los cambios sin activarlos.
+
+En cada proyecto, añade los prompts necesarios y selecciona un SYSTEM común.
+Cada agente puede tener un USER estándar y otro específico para el proyecto.
+Si un proyecto migrado tenía varios prompts SYSTEM posibles, selecciona el
+común manualmente antes de ejecutar sus agentes.
 
 Publica desde la tarjeta cuando el prompt esté listo. Los agentes que lo
 referencian usan la nueva publicación sin cambiar el ID del prompt. También
@@ -219,6 +232,8 @@ o quitar la plantilla y publicar una nueva versión.
 
 En **Proyectos**, configura **Carpeta para respuestas Markdown** con una ruta
 relativa al proyecto, por ejemplo `docs/respuestas` (no se admite `.argos`).
+Al crear o modificar un proyecto, despliega las secciones del formulario para
+editar sus datos y asignaciones; inicialmente aparecen cerradas.
 Descarga e instala de nuevo el proyecto en VS Code después de cambiar la
 plantilla o la configuración compartida. En el panel de proyectos de la
 extensión eliges esa carpeta antes de instalar el proyecto.

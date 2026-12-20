@@ -369,7 +369,7 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
             raise HTTPException(status_code=409, detail="Un prompt del proyecto ya no está disponible.")
         prompts.append(ProjectBundlePrompt(
             id=prompt.id, slug=prompt.slug, name=prompt.name, description=prompt.description,
-            version=prompt.version, system_prompt=prompt.system_prompt,
+            version=prompt.version, prompt_type=prompt.prompt_type, system_prompt=prompt.system_prompt,
             user_prompt_template=prompt.user_prompt_template, output_schema_json=prompt.output_schema_json,
             tools=list(prompt.tools),
         ))

@@ -41,25 +41,27 @@ async def run_seed(session: AsyncSession) -> None:
     ]
     prompts: dict[str, PromptTemplate] = {}
     for slug, system_prompt, user_template in prompt_specs:
-        result = await session.execute(
-            select(PromptTemplate).where(PromptTemplate.slug == slug)
-            .order_by(PromptTemplate.version.desc()).limit(1)
-        )
-        prompt = result.scalar_one_or_none()
-        if prompt is None:
-            prompt = PromptTemplate(
-                slug=slug,
-                version=1,
-                system_prompt=system_prompt,
-                user_prompt_template=user_template,
-                is_active=True,
-                is_draft=False,
+        for kind, resource_slug, system, user_template_part in (
+            ("system", f"{slug}-system", system_prompt, ""),
+            ("user", slug, "", user_template),
+        ):
+            result = await session.execute(
+                select(PromptTemplate).where(PromptTemplate.slug == resource_slug)
+                .order_by(PromptTemplate.version.desc()).limit(1)
             )
-            await synchronize_prompt(session, prompt, legacy=True, infer_variables=True)
-            session.add(prompt)
-            await session.flush()
-            snapshot_prompt(session, prompt)
-        prompts[slug] = prompt
+            prompt = result.scalar_one_or_none()
+            if prompt is None:
+                prompt = PromptTemplate(
+                    slug=resource_slug, version=1, prompt_type=kind,
+                    system_prompt=system, user_prompt_template=user_template_part,
+                    is_active=True, is_draft=False,
+                )
+                await synchronize_prompt(session, prompt, legacy=True, infer_variables=True)
+                session.add(prompt)
+                await session.flush()
+                snapshot_prompt(session, prompt)
+            if kind == "user":
+                prompts[slug] = prompt
 
     mcp_name = "Filesystem Workspace MCP"
     server = await session.scalar(select(MCPServerConfig).where(MCPServerConfig.name == mcp_name))

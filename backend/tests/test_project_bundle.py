@@ -40,8 +40,8 @@ async def test_project_bundle_includes_complete_authorized_snapshot_without_mcp_
             response_template="# Resumen", response_template_name="respuesta.md",
         ),
         (PromptTemplate, prompt_id): SimpleNamespace(
-            id=prompt_id, slug="prompt", name="Prompt", description=None, version=1,
-            system_prompt="sistema", user_prompt_template="{ticket}", output_schema_json=None, tools=[],
+            id=prompt_id, slug="prompt", name="Prompt", description=None, version=1, prompt_type="user",
+            system_prompt="", user_prompt_template="{ticket}", output_schema_json=None, tools=[],
         ),
         (SkillPackage, skill_id): SimpleNamespace(
             id=skill_id, name="skill", title="Skill", description=None, format="agent_skill",

@@ -153,14 +153,17 @@ export class ProjectsService {
     const agent = current.bundle.agents.find((item) => item.id === agentId);
     if (!agent) throw new Error('El agente no pertenece al proyecto.');
     const template = agent.role === 'subagente_tipo_1' ? agent.response_template : '';
-    if (!agent.prompt_id && !template && !agent.template_content)
+    if (!agent.prompt_id && !template && !agent.template_content && !current.bundle.project.system_prompt_id)
       throw new Error('El agente no tiene instrucciones ni prompt configurados.');
     if (messages.length === 0 || messages[messages.length - 1].role !== 'user') {
       throw new Error('El chat debe terminar con un mensaje del usuario.');
     }
-    let system = agent.prompt_id
-      ? effectivePrompt(current.bundle, current.manifest, agent.prompt_id)
-      : '';
+    const split = current.bundle.project.system_prompt_id !== undefined;
+    if (split && !current.bundle.project.system_prompt_id)
+      throw new Error('El proyecto no tiene un prompt SYSTEM seleccionado.');
+    let system = split
+      ? effectivePrompt(current.bundle, current.manifest, current.bundle.project.system_prompt_id!)
+      : agent.prompt_id ? effectivePrompt(current.bundle, current.manifest, agent.prompt_id) : '';
     if (agent.template_content) system += `\n\n${agent.template_content}`;
     if (current.bundle.bundle_version === 2) {
       for (const id of agent.skill_ids) {
@@ -199,7 +202,25 @@ export class ProjectsService {
       if (!provider)
         throw new Error(`El proveedor ${model.provider} no está asignado al proyecto.`);
     }
-    const response = await this.chat.chat(system, messages, model, provider);
+    let chatMessages = messages;
+    if (split && agent.prompt_id) {
+      const input = messages[messages.length - 1].content;
+      const documentation = knowledge.map((chunk) => `[${chunk.source_name}]\n${chunk.content}`).join('\n\n');
+      const values: Record<string, string> = {
+        ticket: input, ticket_title: input.trim().split('\n')[0], ticket_description: input,
+        documentation, architecture_context: documentation, workspace_context: '{}', human_feedback: '',
+      };
+      const userTemplate = effectivePrompt(current.bundle, current.manifest, agent.prompt_id);
+      const rendered = userTemplate.replace(/\{\{?([A-Za-z_][A-Za-z0-9_]*)\}?\}/g, (_match, field: string) => {
+        if (!(field in values)) throw new Error(`Variable de prompt no compatible: ${field}`);
+        return values[field];
+      });
+      const includesInput = /\{\{?(ticket|ticket_description)\}?\}/.test(userTemplate);
+      chatMessages = [...messages.slice(0, -1), {
+        role: 'user', content: includesInput ? rendered : `${rendered}\n\n${input}`,
+      }];
+    }
+    const response = await this.chat.chat(system, chatMessages, model, provider);
     if (template) await this.store.writeResponse(directory, agent.id, response);
     return response;
   }

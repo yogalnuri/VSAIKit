@@ -61,6 +61,7 @@ PromptVariable = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", max_l
 
 
 class PromptCreate(Schema):
+    prompt_type: Literal["system", "user"] = "user"
     is_draft: bool = False
     template_content: str = Field(default="", max_length=1000000)
     name: str = Field(default="", max_length=100)
@@ -77,6 +78,7 @@ class PromptCreate(Schema):
 
 
 class PromptUpdate(UpdateSchema):
+    prompt_type: Literal["system", "user"] | None = None
     expected_draft_revision: int | None = Field(default=None, ge=1)
     is_draft: bool | None = None
     template_content: str | None = Field(default=None, max_length=1000000)
@@ -297,9 +299,6 @@ class SkillSections(Schema):
     type_quality: str = ""
     sensitive_quality: str = ""
     test_quality: str = ""
-    legacy_instructions: str = ""
-    legacy_metadata: str = ""
-    legacy_description: str = ""
 
     @model_validator(mode="after")
     def limit_total_content(self):
@@ -346,7 +345,7 @@ class SkillCreate(SkillMetadata):
                 setattr(self, key, value)
         if not self.is_draft and not any(
             getattr(self.skill_sections, key).strip()
-            for key in SKILL_FIELDS if key not in ("legacy_metadata", "legacy_description")
+            for key in SKILL_FIELDS
         ):
             raise ValueError("Completa las instrucciones de la skill antes de publicarla.")
         self.title = self.title or self.name

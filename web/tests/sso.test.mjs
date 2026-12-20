@@ -119,7 +119,7 @@ test('SSO browser routes preserve the transaction and reject cross-origin starts
     headers: { cookie: transactionCookies }, redirect: 'manual',
   });
   assert.equal(callback.status, 303);
-  assert.equal(callback.headers.get('location'), '/agents');
+  assert.equal(callback.headers.get('location'), '/projects');
   assert.ok(callback.headers.getSetCookie().some((value) =>
     value.startsWith('argos_session=header.payload.signature') && /httponly/i.test(value) && /samesite=lax/i.test(value)));
   const missingState = await fetch(`${origin}/api/auth/sso/callback?code=code`, {

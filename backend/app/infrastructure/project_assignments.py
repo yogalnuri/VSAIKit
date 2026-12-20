@@ -26,7 +26,8 @@ class SqlAlchemyProjectAssignmentRepository:
         item = await self._session.get(model, item_id, populate_existing=True)
         if item is None:
             return None
-        resource = Resource(item.id, item.deleted_at, item.is_draft, getattr(item, "is_active", True))
+        resource = Resource(item.id, item.deleted_at, item.is_draft, getattr(item, "is_active", True),
+                            getattr(item, "prompt_type", None))
         if isinstance(item, AgentConfig):
             return AgentResource(
                 resource, item.prompt_id, list(item.allowed_mcp_ids), dict(item.mcp_tools_json), item.role,

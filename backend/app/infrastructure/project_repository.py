@@ -54,6 +54,7 @@ class SqlAlchemyProjectRepository:
                 ) for item in agents
             ],
             provider_kinds=[item.provider_kind for item in providers],
+            system_prompt_id=project.system_prompt_id,
         )
         return ProjectData(
             project.id, project.owner_id, project.name, project.description,
@@ -138,6 +139,7 @@ class SqlAlchemyProjectRepository:
             name=data.name, description=data.description, execution_target=data.execution_target,
             response_output_dir=data.response_output_dir if data.response_output_dir is not None else project.response_output_dir,
             is_draft=data.is_draft, prompt_ids=assignments.prompt_ids, skill_ids=assignments.skill_ids,
+            system_prompt_id=assignments.system_prompt_id,
             provider_kinds=assignments.provider_kinds, allowed_mcp_ids=assignments.mcp_ids, mcp_tools_json=assignments.mcp_tools,
             agents=[{
                 "agent_id": item.agent_id, "prompt_id": item.prompt_id, "skill_ids": item.skill_ids,
@@ -193,6 +195,7 @@ class SqlAlchemyProjectRepository:
             raise RuntimeError("Project disappeared during update")
         project.name = data.name
         project.description = data.description
+        project.system_prompt_id = data.assignments.system_prompt_id
         project.execution_target = data.execution_target
         if data.response_output_dir is not None:
             project.response_output_dir = data.response_output_dir

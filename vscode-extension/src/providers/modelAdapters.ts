@@ -84,7 +84,7 @@ function textAt(value: unknown, path: string[]): string {
 
 /** OpenAI-compatible Chat Completions: LM Studio, OpenAI-compatible servers and custom endpoints. */
 export class OpenAiCompatibleAdapter implements ModelAdapter {
-  readonly kinds = ['openai-compatible', 'lmstudio', 'custom'] as const;
+  readonly kinds = ['openai-compatible', 'lm_studio', 'lmstudio', 'custom'] as const;
 
   async chat({ system, messages, model, provider, apiKey }: ModelRequest): Promise<string> {
     const base = requireBaseUrl(provider);

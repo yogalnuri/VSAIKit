@@ -45,7 +45,7 @@ export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdmin
   );
 
   return (
-    <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:min-h-screen lg:w-64 lg:border-r lg:border-b-0 dark:border-slate-800 dark:bg-slate-900">
+    <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:border-r lg:border-b-0 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center gap-3 px-5 py-5">
         <div className="flex size-10 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white">AI</div>
         <div>
@@ -56,7 +56,7 @@ export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdmin
       <p className="hidden px-5 pt-4 pb-2 text-[11px] font-semibold tracking-widest text-slate-400 uppercase lg:block">
         Navegación
       </p>
-      <nav aria-label="Navegación principal" className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:overflow-visible">
+      <nav aria-label="Navegación principal" className="flex gap-1 overflow-x-auto px-3 pb-3 lg:min-h-0 lg:flex-1 lg:flex-col lg:overflow-y-auto lg:overflow-x-visible">
         {visibleSections.slice(0, 2).map(renderSection)}
         {canViewSkills && <Link href="/skills" aria-current={pathname === '/skills' ? 'page' : undefined}
           className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
@@ -85,7 +85,7 @@ export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdmin
           <KeyRound className="size-4" aria-hidden="true" /> Proveedores de identidad
         </Link>}
       </nav>
-      <div className="mt-auto border-t border-slate-100 px-5 py-4">
+      <div className="mt-auto shrink-0 border-t border-slate-100 px-5 py-4">
         <p className="truncate text-sm font-medium text-slate-900">{name || email}</p>
         {name && <p className="truncate text-xs text-slate-500">{email}</p>}
         {canChangePassword && <Link href="/account" className="mt-2 flex items-center gap-2 text-sm text-slate-600">
