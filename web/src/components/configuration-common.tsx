@@ -45,4 +45,4 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   return <label className="grid gap-1.5 text-sm font-medium text-slate-700">{label}{children}</label>;
 }
 
-export const selectClass = 'h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-indigo-500';
+export const selectClass = 'h-10 w-full rounded-lg border border-slate-500 bg-white px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-300';

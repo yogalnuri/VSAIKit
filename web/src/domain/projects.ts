@@ -9,7 +9,7 @@ export type ProjectChanges = {
   response_output_dir: string;
   prompt_ids: string[]; skill_ids: string[]; provider_kinds: string[];
   allowed_mcp_ids: string[]; mcp_tools_json: Record<string, string[]>;
-  is_draft?: boolean; expected_draft_revision?: number;
+  is_draft?: boolean; expected_draft_revision?: number; expected_published_version?: number;
 };
 
 export type Project = ProjectChanges & {

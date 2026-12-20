@@ -9,6 +9,7 @@ import { Field, Notice, selectClass, useResource } from '@/components/configurat
 import { MCPToolPicker } from '@/components/mcp-tool-picker';
 import { ProjectWorkflows } from '@/components/project-workflows';
 import { PublicationControls } from '@/components/publication-controls';
+import { PublicationBadge } from '@/components/publication-badge';
 import { ResourceCombo as Choices } from '@/components/resource-combo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -47,6 +48,7 @@ export function ProjectsPanel() {
   const [assignError, setAssignError] = useState('');
   const [draftRevision, setDraftRevision] = useState<number>();
   const [publicationRefresh, setPublicationRefresh] = useState(0);
+  const [publishedVersion, setPublishedVersion] = useState<number>();
   const resourceError = agents.error || prompts.error || skills.error || providers.error || servers.error;
   const resourcesLoading = !agents.data || !prompts.data || !skills.data || !providers.data || !servers.data;
   const publishedAgents = agents.data?.filter((agent) => !agent.is_draft) ?? [];
@@ -65,12 +67,13 @@ export function ProjectsPanel() {
   const serverName = (id: string) => servers.data?.find((server) => server.id === id)?.name ?? `MCP no disponible: ${id}`;
 
   async function edit(project?: Project) {
-    setBusy(true); setError(''); setDraftRevision(undefined);
+    setBusy(true); setError(''); setDraftRevision(undefined); setPublishedVersion(undefined);
     try {
       const publication = project ? await configuration.publication('projects', project.id) : undefined;
       const working = publication?.snapshot ?? project;
       setEditing(project?.id ?? null);
-      setDraftRevision(publication?.draft_revision ?? undefined);
+      setDraftRevision(project ? publication?.draft_revision ?? 0 : undefined);
+      setPublishedVersion(project ? publication?.published_version ?? 0 : undefined);
       setForm(working ? structuredClone({
         name: working.name, description: working.description, agents: working.agents,
         response_output_dir: working.response_output_dir ?? '',
@@ -97,14 +100,24 @@ export function ProjectsPanel() {
     });
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError(''); setSuccess('');
+  async function save(draft: boolean) {
+    if (!form.name.trim()) {
+      setError('Completa el nombre del proyecto.');
+      return;
+    }
+    setBusy(true); setError(''); setSuccess('');
     try {
-      await projectConfiguration.save(editing, { ...form, is_draft: Boolean(editing), expected_draft_revision: draftRevision });
-      setOpen(false); setSuccess(editing ? 'Borrador guardado. La publicación actual sigue activa.' : 'Proyecto v1 publicado.');
+      await projectConfiguration.save(editing, { ...form, is_draft: draft,
+        expected_draft_revision: draftRevision, expected_published_version: publishedVersion });
+      setOpen(false); setSuccess(draft ? 'Borrador guardado.' : 'Proyecto publicado.');
       await projects.reload(); setPublicationRefresh((value) => value + 1);
     } catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void save(false);
   }
 
   async function remove(project: Project) {
@@ -150,8 +163,10 @@ export function ProjectsPanel() {
     <Notice error={projects.error || resourceError || (!open ? error : '')}>{success}</Notice>
     {!projects.data && !projects.error ? <p role="status">Cargando proyectos...</p> :
       visibleProjects?.length === 0 ? <p>{query.trim() ? 'No hay proyectos que coincidan con la búsqueda.' : 'No hay proyectos creados.'}</p> :
-      visibleProjects?.map((project) => <Card key={project.id}><CardContent className="space-y-4">
+      visibleProjects?.map((project) => <Card key={project.id}
+        className={`border-l-4 ${project.is_draft ? 'border-l-amber-700' : 'border-l-emerald-700'}`}><CardContent className="space-y-4">
         <h2 className="text-xl font-semibold">{project.name}</h2>
+        <PublicationBadge state={project.is_draft ? 'draft' : 'published'} />
         <p className="whitespace-pre-wrap text-sm text-slate-600">{project.description}</p>
         <div className="flex flex-wrap gap-2">
           <Badge variant="secondary">{project.agents.length} agentes</Badge>
@@ -181,9 +196,10 @@ export function ProjectsPanel() {
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader><DialogTitle>{editing ? 'Modificar proyecto' : 'Nuevo proyecto'}</DialogTitle>
           <DialogDescription>Las asignaciones son propias de este proyecto. Añadir MCP o skills a un agente aquí no modifica su plantilla estándar ni sus versiones.</DialogDescription></DialogHeader>
-        {editing && <p className="text-sm text-slate-600">Los cambios de asignaciones y flujos se preparan en la siguiente versión.
-          La versión publicada sigue activa hasta publicar el borrador desde la tarjeta.</p>}
-        <form onSubmit={save} onInvalid={(event) => {
+        {editing && <p className="text-sm text-slate-600">Guarda los cambios como borrador o publícalos directamente.
+          La versión publicada sigue activa hasta publicar.</p>}
+        <p className="text-sm text-slate-500">Para guardar un borrador, indica el nombre del proyecto.</p>
+        <form onSubmit={submit} onInvalid={(event) => {
           let parent = event.target instanceof HTMLElement ? event.target.parentElement : null;
           while (parent && parent !== event.currentTarget) {
             if (parent instanceof HTMLDetailsElement) parent.open = true;
@@ -241,6 +257,7 @@ export function ProjectsPanel() {
             </details>
             <details className="space-y-3 rounded-lg border p-4">
               <summary className="cursor-pointer font-medium">MCP disponibles para este proyecto</summary>
+              <p className="text-xs text-slate-500">Los MCP son opcionales. Si una skill de un agente requiere alguno, añádelo al proyecto junto con las herramientas necesarias.</p>
               <MCPToolPicker selection="combo" label="MCP del proyecto" servers={servers.data}
                 ids={form.allowed_mcp_ids} tools={form.mcp_tools_json} onChange={changeMCP} />
               <p className="text-xs text-slate-500">No se conceden automáticamente a los agentes. Al retirar un recurso del proyecto se retiran también sus asignaciones específicas a los agentes.</p>
@@ -270,8 +287,16 @@ export function ProjectsPanel() {
           </fieldset>
           {resourcesLoading && !resourceError && <p role="status">Cargando recursos autorizados...</p>}
           <Notice error={resourceError || error} />
-          <div className="flex gap-2">
-            <Button type="submit" disabled={busy || resourcesLoading || Boolean(resourceError)}>{busy ? 'Guardando...' : editing ? 'Guardar borrador' : 'Crear y publicar v1'}</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={busy || resourcesLoading || Boolean(resourceError)}>{busy ? 'Guardando...' : 'Publicar'}</Button>
+            <Button type="button" variant="outline" disabled={busy || resourcesLoading || Boolean(resourceError)}
+              onClick={(event) => {
+                if (!event.currentTarget.form?.reportValidity()) {
+                  setError('Completa el nombre del proyecto.');
+                  return;
+                }
+                void save(true);
+              }}>Guardar como borrador</Button>
             <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>Cancelar</Button>
           </div>
         </form>

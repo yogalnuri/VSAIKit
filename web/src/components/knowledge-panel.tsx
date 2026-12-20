@@ -8,7 +8,7 @@ import { Field, Notice, selectClass, useResource } from '@/components/configurat
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { message } from '@/application/configuration';
+import { message, nextDraftRevision } from '@/application/configuration';
 import type { KnowledgeResult, KnowledgeScope, KnowledgeSource } from '@/domain/configuration';
 import type { Role } from '@/application/configuration';
 import type { Project } from '@/domain/projects';
@@ -75,7 +75,7 @@ function Sources({ scope, disabled, projects, onRemove, onChanged }: {
 }
 
 export function KnowledgePanel({ role = 'developer' }: { role?: Role }) {
-  const { knowledge } = useServices();
+  const { knowledge, configuration } = useServices();
   const projects = useResource({ kind: 'list', resource: 'projects' });
   const agents = useResource({ kind: 'list', resource: 'agents' });
   const [projectId, setProjectId] = useState('');
@@ -94,17 +94,37 @@ export function KnowledgePanel({ role = 'developer' }: { role?: Role }) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  async function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function upload(publish: boolean) {
     if (!file) return;
+    if (publish && !window.confirm('Se publicarán todos los cambios pendientes del corpus seleccionado, no solo este documento. ¿Continuar?')) return;
     setBusy(true); setError(''); setSuccess('');
+    let saved = false;
+    let published = false;
     try {
+      const before = publish ? await configuration.knowledgePublication(scope) : undefined;
       const result = await knowledge.ingest(file, scope);
-      setSuccess(`Documento ${result.source_name} añadido al borrador: ${result.chunks_created} fragmentos. Publica el corpus para utilizarlo.`);
+      saved = true;
       setFile(null); setFileKey((key) => key + 1);
       setRevision((value) => value + 1);
-    } catch (error) { setError(message(error)); }
+      if (before) {
+        const after = await configuration.knowledgePublication(scope);
+        await configuration.publishKnowledge(scope, nextDraftRevision(before, after));
+        published = true;
+        setResults(null);
+        setSuccess(`Documento ${result.source_name} publicado en el corpus: ${result.chunks_created} fragmentos.`);
+      } else {
+        setSuccess(`Documento ${result.source_name} añadido al borrador: ${result.chunks_created} fragmentos. Publica el corpus para utilizarlo.`);
+      }
+      setRevision((value) => value + 1);
+    } catch (error) {
+      setError(saved && !published ? `Documento guardado en borrador, pero no se pudo publicar el corpus: ${message(error)}` : message(error));
+    }
     finally { setBusy(false); }
+  }
+
+  function submitUpload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void upload(false);
   }
 
   async function search(event: FormEvent<HTMLFormElement>) {
@@ -149,11 +169,17 @@ export function KnowledgePanel({ role = 'developer' }: { role?: Role }) {
       <p className="text-sm text-slate-500">La publicación abarca todos los documentos del ámbito seleccionado.
         Puedes añadir o retirar varios documentos en el mismo borrador; las búsquedas usan únicamente la versión publicada.</p>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card><CardContent><form onSubmit={upload} className="space-y-4">
+        <Card><CardContent><form onSubmit={submitUpload} className="space-y-4">
           <h2 className="text-lg font-semibold">Subir documentación</h2>
           <p className="text-sm text-slate-500">Markdown o TXT UTF-8, hasta 2 MiB. Subir de nuevo añade fragmentos; no reemplaza los existentes.</p>
           <Field label="Archivo"><Input key={fileKey} type="file" accept=".md,.txt" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>
-          <Button type="submit" disabled={busy || !file || !hasScope || Boolean(projects.error || agents.error)}>{busy ? 'Procesando...' : 'Ingerir documento'}</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={busy || !file || !hasScope || Boolean(projects.error || agents.error)}>{busy ? 'Procesando...' : 'Ingerir documento'}</Button>
+            <Button type="button" disabled={busy || !file || !hasScope || Boolean(projects.error || agents.error)}
+              onClick={(event) => { if (event.currentTarget.form?.reportValidity()) void upload(true); }}>
+              Ingerir y publicar corpus
+            </Button>
+          </div>
         </form></CardContent></Card>
         <Card><CardContent><form onSubmit={search} className="space-y-4">
           <h2 className="text-lg font-semibold">Búsqueda semántica</h2>

@@ -85,12 +85,13 @@ export function MCPCatalogPanel({ role, disabled, selected, onSelect, onConfigur
         <Input type="search" maxLength={200} value={query} disabled={locked} placeholder="filesystem, github..."
           onChange={(event) => { onQueryChange(event.target.value); setPage(1); }} />
     </label>
-    {selected === 'configured' ? children : <Card><CardContent>
+    {selected === 'configured' ? children : <Card className="min-w-0"><CardContent className="min-w-0">
       {loading ? <p role="status">Cargando catálogo MCP...</p> : data?.total === 0 ? <p>{query.trim() ?
         'No hay MCP que coincidan con la búsqueda en este grupo.' : 'No hay MCP en este grupo. Refresca el catálogo para importarlos.'}</p> :
         <Table>
           <TableHeader><TableRow><TableHead>Nombre</TableHead><TableHead>Proveedor</TableHead>
-            <TableHead>Paquetes / endpoints</TableHead><TableHead>Versión</TableHead><TableHead>Descripción</TableHead><TableHead>Acciones</TableHead></TableRow></TableHeader>
+            <TableHead>Paquetes / endpoints</TableHead><TableHead>Versión</TableHead><TableHead>Descripción</TableHead>
+            <TableHead className="sticky right-0 z-20 border-l bg-card">Acciones</TableHead></TableRow></TableHeader>
           <TableBody>{data?.items.map((server) => <TableRow key={server.id}>
             <TableCell className="min-w-48" style={{ whiteSpace: 'normal' }}>{server.title}
               {!server.is_available && <Badge variant="secondary">Retirado / no disponible</Badge>}</TableCell>
@@ -101,7 +102,7 @@ export function MCPCatalogPanel({ role, disabled, selected, onSelect, onConfigur
             </TableCell>
             <TableCell>{server.version}</TableCell>
             <TableCell className="min-w-64 max-w-md" style={{ whiteSpace: 'pre-wrap' }}>{server.description}</TableCell>
-            <TableCell><div className="flex gap-2">
+            <TableCell className="sticky right-0 z-10 border-l bg-card"><div className="flex flex-col gap-2">
               <Button size="sm" variant="outline" onClick={() => setDetails(server)}>Información</Button>
               {role === 'administrator' && selected !== 'unconfigured' && <Button size="sm" disabled={locked || !server.is_available}
                 onClick={() => onConfigure(server, selected)}>Configurar</Button>}

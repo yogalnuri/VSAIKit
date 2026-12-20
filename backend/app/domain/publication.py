@@ -13,7 +13,7 @@ class NoPublicationDraft(Exception):
 
 
 def check_revision(actual: int | None, expected: int | None) -> None:
-    if expected is not None and actual != expected:
+    if expected is not None and (actual if actual is not None else 0) != expected:
         raise PublicationConflict("Draft changed; reload before saving or publishing")
 
 

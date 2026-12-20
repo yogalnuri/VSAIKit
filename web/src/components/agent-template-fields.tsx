@@ -17,12 +17,5 @@ export function AgentTemplateFields({ value, onChange, startIndex = 1, responseF
       </Field>)}
       {section.fields.some(({ key }) => key === 'change_summary') && responseFormat}
     </details>)}
-    {value.legacy_instructions && <details className="space-y-3 rounded-lg border p-4">
-      <summary className="cursor-pointer font-medium">{startIndex + agentTemplateSections.length}. Contenido anterior conservado</summary>
-      <Field label="Contenido anterior conservado">
-        <Textarea rows={6} value={value.legacy_instructions}
-          onChange={(event) => onChange('legacy_instructions', event.target.value)} />
-      </Field>
-    </details>}
   </div>;
 }

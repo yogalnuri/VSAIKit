@@ -80,8 +80,10 @@ class SqlAlchemyMCPServerRepository:
         if server is None:
             raise RuntimeError("MCP server disappeared during update")
         expected = values.pop("expected_draft_revision", None)
+        expected_published = values.pop("expected_published_version", None)
         result = await PublicationStore(self._session).save(
             "mcp-servers", server, values, draft=values.get("is_draft", True), expected=expected,
+            expected_published=expected_published,
         )
         await self._commit()
         await self._session.refresh(server)

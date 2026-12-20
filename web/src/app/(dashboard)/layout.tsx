@@ -21,7 +21,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         canViewSkills={user.role !== undefined}
         isAdministrator={user.role === 'administrator'}
         canManageGroups={user.role === 'administrator' || user.role === 'manager'} />
-      <main className="min-w-0 flex-1">{children}</main>
+      <main className="dashboard-background min-w-0 flex-1">{children}</main>
     </div>
   );
 }

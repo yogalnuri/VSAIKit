@@ -154,7 +154,8 @@ class SqlAlchemyProjectRepository:
                 await store.baseline("projects", project, {**current, **payload})
                 return
         elif data.is_draft:
-            await store.save("projects", project, payload, draft=True, expected=data.expected_draft_revision)
+            await store.save("projects", project, payload, draft=True, expected=data.expected_draft_revision,
+                             expected_published=data.expected_published_version)
             return
         else:
             from app.schemas.project_workflow import ProjectWorkflowDefinition
@@ -166,7 +167,8 @@ class SqlAlchemyProjectRepository:
                 if not definition.agent_ids().issubset(assigned):
                     from app.domain.projects import ProjectAssignmentError
                     raise ProjectAssignmentError("Workflow agents must be assigned to project")
-            await store.save("projects", project, payload, draft=False, expected=data.expected_draft_revision)
+            await store.save("projects", project, payload, draft=False, expected=data.expected_draft_revision,
+                             expected_published=data.expected_published_version)
         await self._replace_active(project_id, data)
         if project_id not in getattr(self, "_created", set()):
             existing = {item.id: item for item in workflows}

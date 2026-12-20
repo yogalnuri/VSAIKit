@@ -73,13 +73,15 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
   const [connectionIndex, setConnectionIndex] = useState(0);
   const [draftRevision, setDraftRevision] = useState<number>();
   const [publicationRefresh, setPublicationRefresh] = useState(0);
+  const [publishedVersion, setPublishedVersion] = useState<number>();
 
   async function edit(server?: MCPServer) {
-    setBusy(true); setError(''); setDraftRevision(undefined);
+    setBusy(true); setError(''); setDraftRevision(undefined); setPublishedVersion(undefined);
     try {
       const publication = server ? await configuration.publication('mcp-servers', server.id) : undefined;
       server = publication?.snapshot ?? server;
-      setDraftRevision(publication?.draft_revision ?? undefined);
+      setDraftRevision(server ? publication?.draft_revision ?? 0 : undefined);
+      setPublishedVersion(server ? publication?.published_version ?? 0 : undefined);
       setEditing(server ?? null);
       setRegistry(undefined);
       setForm(server ? {
@@ -110,15 +112,18 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
     try {
       const connection = registryConnection(entry, kind, 0);
       setRegistry(entry); setConnectionIndex(0); setEditing(null);
-      setDraftRevision(undefined);
+      setDraftRevision(undefined); setPublishedVersion(undefined);
       setForm({ ...empty, ...connection, deployment_type: kind, registry_id: entry.id,
         name: `${entry.title} (${kind})`, description: entry.description });
       setError(''); setOpen(true);
     } catch (reason) { setError(message(reason)); }
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function save(draft: boolean) {
+    if (!form.name.trim() || !form.command_or_url.trim()) {
+      setError('Completa el nombre y el comando o la URL del servidor MCP.');
+      return;
+    }
     setBusy(true); setError(''); setSuccess('');
     try {
       const env = secretRows(form.env, editing?.env_vars_json);
@@ -128,7 +133,7 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
         description: form.description, deployment_type: form.deployment_type, registry_id: form.registry_id,
         args_json: stringArray(form.args, 'Argumentos'), enabled_tools_json: stringArray(form.tools, 'Herramientas'),
         env_vars_json: env, headers_json: headers, is_active: form.is_active,
-        is_draft: Boolean(editing), expected_draft_revision: draftRevision,
+        is_draft: draft, expected_draft_revision: draftRevision, expected_published_version: publishedVersion,
       };
       await configuration.saveMCP(editing?.id, body);
       if (editing) setDiscovered((previous) => {
@@ -136,10 +141,15 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
         delete next[editing.id];
         return next;
       });
-      setOpen(false); setGroup('configured'); setSuccess(editing ? 'Borrador MCP guardado. La configuración publicada sigue activa.' : 'Servidor MCP v1 publicado.');
+      setOpen(false); setGroup('configured'); setSuccess(draft ? 'Borrador MCP guardado.' : 'Servidor MCP publicado.');
       await reload(); setPublicationRefresh((value) => value + 1);
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void save(false);
   }
 
   async function discover(server: MCPServer) {
@@ -211,8 +221,9 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader><DialogTitle>{editing ? 'Editar servidor MCP' : 'Añadir servidor MCP'}</DialogTitle><DialogDescription>Los valores existentes se muestran enmascarados. Al eliminar una variable se borra al guardar.</DialogDescription></DialogHeader>
-          {editing && <p className="text-sm">Guardar prepara un borrador. El servidor publicado se mantiene hasta que publiques desde su tarjeta.</p>}
-          <form onSubmit={save} className="space-y-4">
+          {editing && <p className="text-sm">Guarda los cambios como borrador o publícalos directamente. El servidor publicado se mantiene hasta publicar.</p>}
+          <p className="text-sm text-slate-500">Para guardar un borrador, indica el nombre, el transporte y el comando o una URL válida.</p>
+          <form onSubmit={submit} className="space-y-4">
             <Field label="Nombre"><Input required maxLength={1024} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label="Descripción"><Textarea maxLength={4000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
             {registry && <Field label="Aplicación / endpoint publicado"><select className={selectClass} value={connectionIndex} onChange={(event) => {
@@ -257,7 +268,16 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
             </fieldset>}
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} /> Servidor activo</label>
             <Notice error={error} />
-            <Button type="submit" disabled={busy}>{busy ? 'Guardando...' : editing ? 'Guardar borrador' : 'Crear y publicar v1'}</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={busy}>{busy ? 'Guardando...' : 'Publicar'}</Button>
+              <Button type="button" variant="outline" disabled={busy} onClick={(event) => {
+                if (!event.currentTarget.form?.reportValidity()) {
+                  setError('Completa el nombre y el comando o la URL del servidor MCP.');
+                  return;
+                }
+                void save(true);
+              }}>Guardar como borrador</Button>
+            </div>
           </form>
         </DialogContent>
       </Dialog>

@@ -148,6 +148,7 @@ class PromptService:
             raise PromptInvalid("No se puede cambiar el tipo de un prompt existente.")
         changes.setdefault("is_draft", True)
         expected_revision = changes.pop("expected_draft_revision", None)
+        expected_published = changes.pop("expected_published_version", None)
         expected = changes.pop("expected_version", None)
         source = changes.pop("source_version", prompt.version)
         changes.pop("version", None)
@@ -166,6 +167,8 @@ class PromptService:
         )
         if expected_revision is not None:
             values["expected_draft_revision"] = expected_revision
+        if expected_published is not None:
+            values["expected_published_version"] = expected_published
         return await self._repository.update(item_id, values, source)
 
     async def clone(self, item_id: UUID) -> Prompt:

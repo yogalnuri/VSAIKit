@@ -104,11 +104,14 @@ class SqlAlchemySkillManagementRepository:
         self._loaded[item.id] = item
         return item.id
 
-    async def update(self, item_id: UUID, data: SkillData, expected: int | None = None) -> None:
+    async def update(self, item_id: UUID, data: SkillData, expected: int | None = None,
+                     expected_published: int | None = None) -> None:
         item = await self._session.get(SkillPackage, item_id)
         await PublicationStore(self._session).save(
             "skills", item, dict(data), draft=data["is_draft"], expected=expected,
+            expected_published=expected_published,
         )
+        await self._session.refresh(item)
         self._loaded[item_id] = await PublicationStore(self._session).working("skills", item)
 
     def trash(self, item_id: UUID, deleted_at: datetime) -> None:

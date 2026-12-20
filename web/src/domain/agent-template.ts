@@ -4,14 +4,13 @@ export type AgentSections = {
   analysis: string; planning: string; implementation: string; verification: string;
   do: string; dont: string; human_in_the_loop: string;
   change_summary: string; verification_results: string; next_steps: string;
-  legacy_instructions: string;
 };
 
 export const emptyAgentSections: AgentSections = {
   technical_role: '', objective: '', stack: '', architecture: '', standards: '',
   analysis: '', planning: '', implementation: '', verification: '',
   do: '', dont: '', human_in_the_loop: '', change_summary: '',
-  verification_results: '', next_steps: '', legacy_instructions: '',
+  verification_results: '', next_steps: '',
 };
 
 export const agentTemplateSections: {

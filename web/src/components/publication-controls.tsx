@@ -5,6 +5,7 @@ import type { KnowledgeScope } from '@/domain/configuration';
 import type { Publication, PublicationKind, PublishedVersion } from '@/domain/publications';
 import { message } from '@/application/configuration';
 import { Notice } from '@/components/configuration-common';
+import { PublicationBadge } from '@/components/publication-badge';
 import { useServices } from '@/components/services-context';
 import { Button } from '@/components/ui/button';
 
@@ -46,6 +47,11 @@ export function PublicationControls({ kind, id, scope, refresh = 0, disabled = f
   }
 
   async function history() {
+    if (versions !== undefined) {
+      setVersions(undefined);
+      setError('');
+      return;
+    }
     setBusy(true); setError('');
     try {
       if (kind === 'knowledge') setVersions(await configuration.knowledgePublishedVersions(scope ?? {}));
@@ -59,25 +65,34 @@ export function PublicationControls({ kind, id, scope, refresh = 0, disabled = f
   return <div className="space-y-2">
     <Notice error={error} />
     {status && <>
-      <p className="text-sm text-slate-600" role="status">
-        {status.published_version === null ? 'Sin versión publicada' : `Versión activa: v${status.published_version}`}
-        {status.draft_version !== null && ` · Borrador: v${status.draft_version}`}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600" role="status">
+          {status.published_version === null ? 'Sin versión publicada' :
+            <PublicationBadge state="published">Versión activa: v{status.published_version}</PublicationBadge>}
+          {status.draft_version !== null &&
+            <PublicationBadge state="draft">
+              {status.published_version === null ? 'Borrador' : 'Borrador pendiente'}: v{status.draft_version}
+            </PublicationBadge>}
+        </div>
+        <Button type="button" variant="ghost" role="switch" aria-checked={versions !== undefined}
+          disabled={disabled || busy} onClick={() => void history()}>
+          <span aria-hidden="true" className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${versions !== undefined ? 'bg-primary' : 'bg-input'}`}>
+            <span className={`absolute left-0.5 top-0.5 size-4 rounded-full bg-background transition-transform ${versions !== undefined ? 'translate-x-4' : 'translate-x-0'}`} />
+          </span>
+          Ver publicaciones
+        </Button>
+      </div>
       {status.draft_version !== null && <p className="text-xs text-slate-500">
         Los cambios no se utilizan hasta publicarlos. Guardar más cambios mantiene la misma versión de borrador.
       </p>}
-      <div className="flex gap-2">
-        {canPublish && status.draft_revision !== null && <Button type="button" disabled={disabled || busy} onClick={() => void publish()}>
-          Publicar v{status.draft_version}
-        </Button>}
-        <Button type="button" variant="outline" disabled={disabled || busy} onClick={() => void history()}>
-          Publicaciones
-        </Button>
-      </div>
-      {versions && <ul className="space-y-1 text-sm">{versions.map((version) => <li key={version.version}>
+      {canPublish && status.draft_revision !== null && <Button type="button" disabled={disabled || busy} onClick={() => void publish()}>
+        Publicar v{status.draft_version}
+      </Button>}
+      {versions && (versions.length === 0 ? <p className="text-sm text-slate-500">No hay publicaciones.</p> :
+        <ul className="space-y-1 text-sm">{versions.map((version) => <li key={version.version}>
         v{version.version} · {new Date(version.published_at).toLocaleString()}
         {version.version === status.published_version ? ' · Activa' : ''}
-      </li>)}</ul>}
+      </li>)}</ul>)}
     </>}
   </div>;
 }

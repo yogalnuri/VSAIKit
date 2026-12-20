@@ -39,7 +39,7 @@ test('Markdown template controls render inside response format without replacing
     return require(name);
   } });
   const html = renderToStaticMarkup(createElement(component.exports.AgentTemplateFields, {
-    value: domain.exports.emptyAgentSections, onChange: () => {},
+    value: { ...domain.exports.emptyAgentSections, legacy_instructions: 'Texto antiguo' }, onChange: () => {},
     responseFormat: createElement('input', { type: 'file', 'aria-label': 'Plantilla Markdown' }),
   }));
   const sections = html.match(/<details\b[\s\S]*?<\/details>/g);
@@ -49,6 +49,8 @@ test('Markdown template controls render inside response format without replacing
   assert.match(format, /Resumen de cambios/);
   assert.match(format, /Resultado de verificación/);
   assert.match(format, /Siguientes pasos/);
+  assert.doesNotMatch(html, /Contenido anterior conservado|Texto antiguo/);
+  assert.equal('legacy_instructions' in domain.exports.emptyAgentSections, false);
 });
 
 test('resource name search is partial, case-insensitive and preserves order and drafts', () => {

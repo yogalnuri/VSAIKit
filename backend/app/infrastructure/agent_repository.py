@@ -119,6 +119,7 @@ class SqlAlchemyAgentRepository:
         if agent is None:
             raise RuntimeError("Agent disappeared during update")
         expected = values.pop("expected_draft_revision", None)
+        expected_published = values.pop("expected_published_version", None)
         store = PublicationStore(self._session)
         desired_skills = None
         if not values.get("is_draft", True):
@@ -143,6 +144,7 @@ class SqlAlchemyAgentRepository:
         try:
             result = await store.save(
                 "agents", agent, values, draft=values.get("is_draft", True), expected=expected,
+                expected_published=expected_published,
             )
         except IntegrityError as exc:
             await self._session.rollback()

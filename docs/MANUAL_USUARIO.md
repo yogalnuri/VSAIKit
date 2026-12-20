@@ -144,19 +144,36 @@ Eliminar un modelo que aún está referenciado por un agente puede ser rechazado
 
 Proyectos, agentes, prompts, skills y servidores MCP usan el mismo ciclo:
 
-1. **Crear y publicar v1** establece la primera versión activa. Si guardas
-   inicialmente como borrador, aún no existe una publicación utilizable.
+1. **Publicar** crea la primera versión activa directamente desde el formulario.
+   Si guardas inicialmente como borrador, aún no existe una publicación utilizable.
 2. **Modificar** carga el borrador pendiente si existe; en otro caso, carga
    una copia de la publicación activa.
 3. **Guardar borrador** prepara la siguiente versión (por ejemplo, v2 a partir
    de v1). Guardar más cambios mantiene ese mismo número de borrador.
    La publicación v1 continúa utilizándose en ejecuciones y descargas.
-4. **Publicar v2**, en la tarjeta del recurso, valida y activa el borrador.
-   v1 deja de ser la versión activa, pero se conserva en el historial.
+4. **Publicar** en el formulario guarda y activa directamente los cambios.
+   También puedes usar **Publicar v2** en la tarjeta si hay un borrador.
+   La versión anterior se conserva en el historial.
 
-**Publicaciones** muestra los números y las fechas del historial. En agentes
-y prompts, **Versiones** también permite abrir una publicación anterior para
-preparar cambios, sin reactivarla automáticamente. Un conflicto concurrente
+Para guardar un borrador se requiere como mínimo:
+
+- Agente: nombre y tipo de agente (seleccionado inicialmente).
+- Prompt: nombre, identificador y tipo (seleccionado inicialmente).
+- Skill: nombre válido, formato y archivo principal compatible; estos dos últimos tienen valores iniciales.
+- Proyecto: nombre.
+- Servidor MCP: nombre, transporte y comando o URL válida; el transporte tiene un valor inicial.
+- Flujo: nombre, agente principal y al menos un paso con nombre y agente asignado.
+- Documento de conocimiento: ámbito autorizado y archivo UTF-8 no vacío, `.md` o `.txt`, de hasta 2 MiB.
+
+Los valores opcionales que se rellenen también deben ser válidos. La publicación
+puede exigir datos adicionales, como instrucciones para prompts y skills.
+En proyectos, agentes, prompts y skills, el verde identifica una publicación y
+el ámbar un borrador. Si una publicación tiene cambios pendientes, se muestran
+ambos estados: la versión publicada sigue activa hasta publicar el borrador.
+
+El interruptor **Ver publicaciones** muestra u oculta los números y las fechas
+del historial. En agentes y prompts, **Versiones** también permite abrir una
+publicación anterior para preparar cambios, sin reactivarla automáticamente. Un conflicto concurrente
 se muestra como error; vuelve a abrir el recurso antes de continuar.
 Los IDs, permisos y referencias del recurso se mantienen al publicar.
 Los modelos de IA no se incluyen en este ciclo.
@@ -246,6 +263,10 @@ la plantilla. Sin plantilla, el chat conserva su comportamiento anterior.
 
 ### Flujos de proyecto
 
+Los MCP son opcionales en los proyectos. Si una skill asignada a un agente
+requiere un servidor MCP o sus herramientas, añádelos al proyecto antes de
+guardar o publicar esa asignación.
+
 En **Proyectos**, asigna primero los agentes al proyecto y pulsa **Flujos**.
 Puedes crear pasos, elegir uno o varios agentes por paso y definir transiciones
 con condiciones en lenguaje natural. Elige también el agente principal y el
@@ -253,6 +274,9 @@ paso inicial. Los cambios se guardan por proyecto; si otra persona modifica el
 flujo al mismo tiempo, vuelve a cargarlo antes de guardar. Los cambios de flujos
 se incluyen en el borrador del proyecto junto con sus asignaciones. Publica el
 proyecto para sustituir las definiciones activas.
+**Guardar y publicar proyecto** guarda el flujo y, previa confirmación, publica
+todos los cambios pendientes del proyecto. Si falla la publicación, el flujo
+guardado permanece en el borrador.
 
 Esta pantalla guarda únicamente la definición. **La ejecución de estos flujos
 en VS Code, la reanudación, las aprobaciones y los agentes en paralelo todavía
@@ -284,6 +308,9 @@ En **Knowledge (RAG)**:
    2 MiB y pulsa **Ingerir documento** para añadirlo al borrador del corpus.
 4. Puedes añadir o retirar varios documentos antes de **Publicar vN**.
    Se publica el conjunto del ámbito seleccionado, no cada documento por separado.
+   **Ingerir y publicar corpus** ingiere el archivo y, previa confirmación,
+   publica todos los cambios pendientes de ese ámbito. Si falla la publicación,
+   el documento permanece en el borrador.
 5. En **Búsqueda semántica**, escribe una consulta y pulsa **Buscar**: se usa
    la versión publicada, no los documentos pendientes.
 6. **Eliminar documento** prepara la retirada de sus fragmentos en ese ámbito;

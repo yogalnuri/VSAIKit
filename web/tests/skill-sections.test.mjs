@@ -80,6 +80,7 @@ test('skill editor groups general data, files and MCP into collapsible sections'
     '@/application/skills': { parseSkillFiles: JSON.parse },
     '@/components/mcp-tool-picker': { MCPToolPicker: () => React.createElement('div', null, 'Selector MCP') },
     '@/components/publication-controls': { PublicationControls: wrapper },
+    '@/components/publication-badge': { PublicationBadge: wrapper },
   });
   const html = renderToStaticMarkup(React.createElement(component.ResourcePanel, {
     kind: 'skills', role: 'administrator',

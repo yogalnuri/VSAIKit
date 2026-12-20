@@ -9,7 +9,7 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.publication import NoPublicationDraft, check_revision, sanitize_snapshot
+from app.domain.publication import NoPublicationDraft, PublicationConflict, check_revision, sanitize_snapshot
 from app.models.publication import PublicationState, PublishedSnapshot
 
 
@@ -88,9 +88,12 @@ class PublicationStore:
         return clone
 
     async def save(self, kind: str, row: Any, values: dict[str, Any], *,
-                   draft: bool, expected: int | None = None) -> dict[str, Any]:
+                   draft: bool, expected: int | None = None,
+                   expected_published: int | None = None) -> dict[str, Any]:
         state = await self.baseline(kind, row)
         check_revision(state.draft_revision, expected)
+        if expected_published is not None and (state.published_version or 0) != expected_published:
+            raise PublicationConflict("La versión publicada ha cambiado; recarga antes de guardar o publicar.")
         snapshot = deepcopy(state.draft_snapshot or row_snapshot(row))
         if kind == "agents" and "skill_ids" not in snapshot:
             snapshot["skill_ids"] = await self.agent_skill_ids(row.id)

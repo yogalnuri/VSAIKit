@@ -21,7 +21,7 @@ export type QueryResult<Q extends Query> = Q extends { kind: 'list'; resource: i
 export type Trash = { id: string; kind: ResourceKind; name: string; expires_at: string };
 export type MCPChanges = Pick<MCPServer, 'name' | 'transport_type' | 'command_or_url' | 'args_json' | 'env_vars_json' | 'enabled_tools_json' | 'is_active'> & {
   description: string; deployment_type: 'local' | 'remote'; registry_id: string | null; headers_json: Record<string, string>;
-  is_draft?: boolean; expected_draft_revision?: number;
+  is_draft?: boolean; expected_draft_revision?: number; expected_published_version?: number;
 };
 export type Role = 'administrator' | 'manager' | 'developer';
 export type Account = {
@@ -83,6 +83,16 @@ export interface ConfigurationPort {
 }
 export function message(error: unknown): string {
   return error instanceof Error ? error.message : 'La operación ha fallado.';
+}
+
+export function nextDraftRevision(before: Publication, after: Publication): number {
+  const expectedVersion = before.draft_version ?? (before.published_version ?? 0) + 1;
+  const expectedRevision = (before.draft_revision ?? 0) + 1;
+  if (after.published_version !== before.published_version || after.draft_version !== expectedVersion ||
+      after.draft_revision !== expectedRevision) {
+    throw new Error('El borrador ha cambiado durante la operación. Revísalo antes de publicar.');
+  }
+  return expectedRevision;
 }
 
 export function filterResourcesByName<T extends Pick<Resource, 'name' | 'slug'>>(

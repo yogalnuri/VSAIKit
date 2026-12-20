@@ -37,6 +37,7 @@ def project_write_data(value: ProjectWrite) -> ProjectWriteData:
         value.response_output_dir,
         value.is_draft,
         value.expected_draft_revision,
+        value.expected_published_version,
     )
 
 

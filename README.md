@@ -404,11 +404,9 @@ aprobación humana se conservan en **Configuración de ejecución del control pl
 Para publicar se mantiene el requisito de modelo; el prompt asociado es opcional.
 En borrador el modelo puede quedar vacío.
 
-La migración `h52_agent_template_sections` adapta los agentes existentes,
-incluidos borradores y papelera, sin cambiar sus identificadores, referencias o
-permisos. El texto anterior reconocible se reparte entre los subpuntos; el resto
-se conserva en un campo editable **Contenido anterior conservado**. No se
-inventan instrucciones para rellenar campos sin información.
+Las instrucciones de agentes se editan únicamente en los apartados indicados.
+El contenido anterior conservado se elimina, también de los historiales y
+borradores; no se inventan instrucciones para rellenar campos sin información.
 
 #### Versiones de agentes
 
@@ -509,11 +507,15 @@ de prompts y skills, incluido el campo en los snapshots de prompts y en el
 frontmatter generado. Conserva identificadores, versiones, contenido,
 asignaciones y permisos. La configuración de modelos de los agentes no cambia.
 
-**Guardar como borrador** permite conservar un trabajo incompleto (con nombre
-o slug); un agente borrador no necesita modelo ni prompt. Los borradores no se
-ejecutan. Para publicar un agente se exige un modelo disponible; el prompt es
-opcional. Un prompt publicado requiere instrucciones de
-sistema y usuario. Una skill borrador puede tener su archivo principal vacío;
+**Guardar borrador** permite conservar un trabajo incompleto. Los mínimos son:
+nombre y tipo para agentes; nombre, identificador y tipo para prompts; nombre
+válido, formato y archivo principal compatible para skills; nombre para
+proyectos; y nombre, transporte y comando o URL válida para MCP. Los tipos,
+formatos y archivo principal tienen valores iniciales cuando corresponde.
+Los borradores no se ejecutan. Si un agente tiene un prompt asociado, este
+debe estar publicado y activo al publicar el agente. Un prompt publicado
+requiere instrucciones de su tipo seleccionado.
+Una skill borrador puede tener su archivo principal vacío;
 al publicarla debe contener instrucciones. La validación de rutas y límites de
 contenido se mantiene incluso en borrador.
 
@@ -521,10 +523,11 @@ contenido se mantiene incluso en borrador.
 
 Proyectos (incluidos sus flujos y asignaciones), agentes, prompts, skills y MCP
 mantienen una publicación activa y un borrador separado. La primera publicación
-es v1. Editar prepara v2, sin desactivar v1; guardar sucesivamente no incrementa
+es v1. Puedes **Publicar** directamente al crear o editar, o guardar un
+borrador sin desactivar la versión activa; guardar sucesivamente no incrementa
 otra vez el número del borrador. **Publicar v2** sustituye la publicación activa
 y conserva el historial. Los cambios pendientes no afectan a ejecución, lectura
-efectiva ni descarga. **Publicaciones** permite consultar las versiones publicadas.
+efectiva ni descarga. **Ver publicaciones** muestra u oculta las versiones publicadas.
 Los modelos de IA no se incluyen en este ciclo.
 
 Las asignaciones estándar skill-agente también preparan un borrador del agente.
@@ -535,6 +538,13 @@ El RAG utiliza el mismo ciclo para el conjunto de documentos de cada ámbito
 global, proyecto o agente. Ingerir y retirar varios documentos prepara un único
 borrador; solo publicar sustituye el corpus activo. Las búsquedas y los bundles
 siguen usando los fragmentos publicados mientras se prepara la siguiente versión.
+Al guardar un flujo se necesita nombre, agente principal y al menos un paso con
+nombre y agente asignado. **Guardar y publicar proyecto** publica, previa
+confirmación, todos los cambios pendientes del proyecto. Para ingerir un documento
+se necesita un ámbito autorizado y un archivo `.md` o `.txt` UTF-8 no vacío de
+hasta 2 MiB. **Ingerir y publicar corpus** publica, previa confirmación, todos los
+cambios pendientes de ese ámbito. Si la publicación falla, lo guardado permanece
+en el borrador.
 
 Eliminar pide confirmación y mueve el recurso a la **Papelera**, sin borrar sus
 asignaciones. Durante 15 días un administrador puede restaurarlo. Después se

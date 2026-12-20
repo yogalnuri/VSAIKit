@@ -173,6 +173,173 @@ async def test_initial_draft_publishes_v1(kind, identity_session, config_session
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["agents", "prompts", "skills", "mcp-servers", "projects"])
+@pytest.mark.parametrize("with_draft", [False, True])
+async def test_edit_can_publish_directly(kind, with_draft, identity_session, config_sessions):
+    payloads = {
+        "agents": {"name": "Original", "role": "router"},
+        "prompts": {"name": "Original", "slug": "original", "prompt_type": "user",
+                    "prompt_sections": {"title": "Instrucción"}},
+        "skills": {"name": "original", "format": "agent_skill", "entrypoint": "SKILL.md",
+                   "files": {}, "skill_sections": {"use_case_1": "Instrucción"}},
+        "mcp-servers": {"name": "Original", "transport_type": "stdio", "command_or_url": "synthetic"},
+        "projects": {"name": "Original"},
+    }
+    async with await client_for(identity_session, config_sessions) as client:
+        payload = payloads[kind]
+        created = await client.post(f"/api/v1/{kind}", json={**payload, "is_draft": False})
+        assert created.status_code == 201, created.text
+        path = f"/api/v1/{kind}/{created.json()['id']}"
+        publication = f"/api/v1/publications/{kind}/{created.json()['id']}"
+        update = client.put if kind == "projects" else client.patch
+        version = {"expected_version": 1, "source_version": 1} if kind in ("agents", "prompts") else {}
+        if with_draft:
+            staged = await update(path, json={**payload, **version, "is_draft": True})
+            assert staged.status_code == 200, staged.text
+            revision = (await client.get(publication)).json()["draft_revision"]
+            stale = await update(path, json={
+                **payload, **version, "is_draft": False, "expected_draft_revision": 0,
+            })
+            assert stale.status_code == 409, stale.text
+        else:
+            revision = 0
+        name = "editado" if kind == "skills" else "Editado"
+        changes = {**payload, **version, "name": name, "is_draft": False}
+        changes["expected_draft_revision"] = revision
+        updated = await update(path, json=changes)
+        assert updated.status_code == 200, updated.text
+        assert (await client.get(path)).json()["name"] == name
+        state = (await client.get(publication)).json()
+        assert state["published_version"] == 2 and state["draft_revision"] is None
+        assert [item["version"] for item in (await client.get(publication + "/versions")).json()] == [2, 1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["agents", "prompts", "skills", "mcp-servers", "projects"])
+@pytest.mark.parametrize("draft", [False, True])
+async def test_stale_editor_cannot_overwrite_direct_publication(kind, draft, identity_session, config_sessions):
+    async with await client_for(identity_session, config_sessions) as client:
+        payload = await resource_payload(kind, config_sessions)
+        if kind == "prompts":
+            payload = {"name": "Original", "slug": "original", "prompt_type": "user",
+                       "prompt_sections": {"title": "Instrucción"}}
+        created = await client.post(f"/api/v1/{kind}", json=payload)
+        assert created.status_code == 201, created.text
+        path = f"/api/v1/{kind}/{created.json()['id']}"
+        publication = f"/api/v1/publications/{kind}/{created.json()['id']}"
+        update = client.put if kind == "projects" else client.patch
+        name = "nuevo" if kind == "skills" else "Nuevo"
+        published = await update(path, json={**payload, "name": name, "is_draft": False,
+                                             "expected_draft_revision": 0, "expected_published_version": 1})
+        assert published.status_code == 200, published.text
+        stale = await update(path, json={**payload, "is_draft": draft, "expected_draft_revision": 0,
+                                         "expected_published_version": 1})
+        assert stale.status_code == 409, stale.text
+        assert (await client.get(path)).json()["name"] == name
+        state = (await client.get(publication)).json()
+        assert state["published_version"] == 2 and state["draft_revision"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind,payload", [
+    ("agents", {"name": "Borrador", "role": "router"}),
+    ("prompts", {"name": "Borrador", "slug": "borrador", "prompt_type": "user"}),
+    ("skills", {"name": "borrador", "format": "agent_skill", "entrypoint": "SKILL.md", "files": {}}),
+    ("mcp-servers", {"name": "Borrador", "transport_type": "stdio", "command_or_url": "synthetic"}),
+    ("projects", {"name": "Borrador"}),
+])
+async def test_minimum_initial_draft(kind, payload, identity_session, config_sessions):
+    async with await client_for(identity_session, config_sessions) as client:
+        created = await client.post(f"/api/v1/{kind}", json={**payload, "is_draft": True})
+        assert created.status_code == 201, created.text
+        status = (await client.get(f"/api/v1/publications/{kind}/{created.json()['id']}")).json()
+        assert status["published_version"] is None
+        assert status["draft_version"] == status["draft_revision"] == 1
+
+
+@pytest.mark.asyncio
+async def test_project_mcps_are_optional_unless_an_assigned_skill_requires_them(identity_session, config_sessions):
+    async with await client_for(identity_session, config_sessions) as client:
+        agent = await client.post("/api/v1/agents", json={"name": "Router", "role": "router", "is_draft": False})
+        assert agent.status_code == 201, agent.text
+        server = await client.post("/api/v1/mcp-servers", json={
+            "name": "Server", "transport_type": "stdio", "command_or_url": "synthetic",
+            "enabled_tools_json": ["read"], "is_active": True, "is_draft": False,
+        })
+        assert server.status_code == 201, server.text
+        server_id = server.json()["id"]
+        common_skill = {
+            "format": "agent_skill", "entrypoint": "SKILL.md", "files": {},
+            "skill_sections": {"use_case_1": "Instrucción"}, "is_draft": False,
+        }
+        plain = await client.post("/api/v1/skills", json={**common_skill, "name": "plain"})
+        required = await client.post("/api/v1/skills", json={
+            **common_skill, "name": "required", "allowed_mcp_ids": [server_id],
+            "mcp_tools_json": {server_id: ["read"]},
+        })
+        assert plain.status_code == 201, plain.text
+        assert required.status_code == 201, required.text
+        plain_id, required_id = plain.json()["id"], required.json()["id"]
+        project = {
+            "name": "Sin MCP", "skill_ids": [plain_id], "allowed_mcp_ids": [], "mcp_tools_json": {},
+            "agents": [{"agent_id": agent.json()["id"], "skill_ids": [plain_id]}],
+        }
+        created = await client.post("/api/v1/projects", json={**project, "is_draft": False})
+        assert created.status_code == 201, created.text
+        assert created.json()["allowed_mcp_ids"] == []
+        staged = await client.post("/api/v1/projects", json={**project, "name": "Borrador sin MCP", "is_draft": True})
+        assert staged.status_code == 201, staged.text
+        published = await client.post(
+            f"/api/v1/publications/projects/{staged.json()['id']}/publish",
+            json={"expected_draft_revision": 1},
+        )
+        assert published.status_code == 200, published.text
+        path = f"/api/v1/projects/{created.json()['id']}"
+        with_requirement = {
+            **project, "skill_ids": [required_id],
+            "agents": [{"agent_id": agent.json()["id"], "skill_ids": [required_id]}],
+        }
+        rejected = await client.put(path, json={**with_requirement, "is_draft": False})
+        assert rejected.status_code == 422, rejected.text
+        assert "MCP y tools requeridos" in rejected.json()["detail"]
+        assert (await client.get(path)).json()["allowed_mcp_ids"] == []
+        missing_tool = await client.put(path, json={
+            **with_requirement, "allowed_mcp_ids": [server_id], "mcp_tools_json": {server_id: []},
+            "is_draft": False,
+        })
+        assert missing_tool.status_code == 422, missing_tool.text
+        accepted = await client.put(path, json={
+            **with_requirement, "allowed_mcp_ids": [server_id], "mcp_tools_json": {server_id: ["read"]},
+            "is_draft": False,
+        })
+        assert accepted.status_code == 200, accepted.text
+        assert accepted.json()["allowed_mcp_ids"] == [server_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind,payload,content", [
+    ("prompts", {"name": "Borrador", "slug": "borrador", "prompt_type": "user"},
+     {"prompt_sections": {"title": "Instrucción"}}),
+    ("skills", {"name": "borrador", "format": "agent_skill", "entrypoint": "SKILL.md", "files": {}},
+     {"skill_sections": {"use_case_1": "Instrucción"}}),
+])
+async def test_incomplete_draft_requires_content_to_publish(kind, payload, content, identity_session, config_sessions):
+    async with await client_for(identity_session, config_sessions) as client:
+        created = await client.post(f"/api/v1/{kind}", json={**payload, "is_draft": True})
+        assert created.status_code == 201, created.text
+        path = f"/api/v1/{kind}/{created.json()['id']}"
+        publication = f"/api/v1/publications/{kind}/{created.json()['id']}"
+        rejected = await client.post(publication + "/publish", json={"expected_draft_revision": 1})
+        assert rejected.status_code == 422, rejected.text
+        assert (await client.get(publication)).json()["draft_revision"] == 1
+        published = await client.patch(path, json={
+            **content, "is_draft": False, "expected_draft_revision": 1,
+        })
+        assert published.status_code == 200, published.text
+        assert (await client.get(publication)).json()["published_version"] == 1
+
+
+@pytest.mark.asyncio
 async def test_standard_skill_assignments_wait_for_agent_publication(identity_session, config_sessions):
     from app.models.skill import AgentSkill
 

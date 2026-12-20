@@ -41,7 +41,8 @@ class SkillManagementRepository(Protocol):
     async def get(self, item_id: UUID) -> SkillSnapshot | None: ...
     async def agent_bindings(self, agent_id: UUID) -> tuple[list[str], dict[str, list[str]]] | None: ...
     async def create(self, data: dict[str, Any]) -> UUID: ...
-    async def update(self, item_id: UUID, data: SkillData, expected: int | None = None) -> None: ...
+    async def update(self, item_id: UUID, data: SkillData, expected: int | None = None,
+                     expected_published: int | None = None) -> None: ...
     def trash(self, item_id: UUID, deleted_at: datetime) -> None: ...
     async def assign(self, item_id: UUID, agent_id: UUID) -> bool: ...
     async def unassign(self, item_id: UUID, agent_id: UUID) -> bool: ...
@@ -92,6 +93,7 @@ class SkillManagementService:
         skill = await self.get(item_id, modify=True)
         changes = dict(changes)
         expected = changes.pop("expected_draft_revision", None)
+        expected_published = changes.pop("expected_published_version", None)
         changes.setdefault("is_draft", True)
         data = skill.data
         bindings = await self.validate_bindings(
@@ -99,7 +101,7 @@ class SkillManagementService:
             changes.get("is_draft", skill.is_draft), data["mcp_tools_json"],
         )
         values = self._validator.validate(merge_update(data, {**changes, "mcp_tools_json": bindings}))
-        await self._repository.update(item_id, values, expected)
+        await self._repository.update(item_id, values, expected, expected_published)
 
     async def trash(self, item_id: UUID, now: datetime, role: UserRole) -> bool:
         if role != UserRole.ADMINISTRATOR:

@@ -33,7 +33,8 @@ ExecutionTarget = Literal["client", "backend"]
 class ProjectWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     is_draft: bool = False
-    expected_draft_revision: int | None = Field(default=None, ge=1)
+    expected_draft_revision: int | None = Field(default=None, ge=0)
+    expected_published_version: int | None = Field(default=None, ge=0)
 
     name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=10000)

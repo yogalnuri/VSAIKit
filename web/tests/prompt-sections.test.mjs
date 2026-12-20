@@ -87,23 +87,36 @@ test('only sections belonging to the selected type are submitted', () => {
   assert.equal(sections.title, 'Request');
 });
 
-function promptEditor(type) {
+function resourceEditor(kind, type = 'user', editing = false, resources = []) {
   let stateIndex = 0;
   let form;
+  let error = '';
+  const saves = [];
   const component = load('../src/components/resource-panel.tsx', {
     react: { ...React, useState: (initial) => {
       stateIndex += 1;
       const value = typeof initial === 'function' ? initial() : initial;
+      if (stateIndex === 2 && editing) return [{ id: 'existing', version: 1 }, () => {}];
       if (stateIndex === 3) {
         form ??= { ...value, promptType: type };
         return [form, (next) => { form = typeof next === 'function' ? next(form) : next; }];
       }
+      if (stateIndex === 6) return [error, (next) => { error = next; }];
+      if (editing && stateIndex === 9) return [0, () => {}];
+      if (editing && stateIndex === 11) return [1, () => {}];
       return [stateIndex === 4 ? true : value, () => {}];
     } },
-    '@/components/services-context': { useServices: () => ({ configuration: {} }) },
-    '@/components/configuration-common': common,
-    '@/components/ui/button': { Button: ({ children, type }) => React.createElement('button', { type }, children) },
-    '@/components/ui/card': { Card: wrapper, CardContent: wrapper },
+    '@/components/services-context': { useServices: () => ({
+      configuration: {},
+      agentConfiguration: { save: async (...args) => { saves.push(args); } },
+      promptConfiguration: { save: async (...args) => { saves.push(args); } },
+      skillConfiguration: { save: async (...args) => { saves.push(args); } },
+    }) },
+    '@/components/configuration-common': { ...common, useResource: (query) => ({
+      data: query?.resource === kind ? resources : [], error: '', reload: () => {},
+    }) },
+    '@/components/ui/button': { Button: ({ children, variant, ...props }) => React.createElement('button', props, children) },
+    '@/components/ui/card': { Card: ({ className, children }) => React.createElement('div', { className }, children), CardContent: wrapper },
     '@/components/ui/dialog': {
       Dialog: ({ open, children }) => open ? children : null,
       DialogContent: wrapper, DialogDescription: wrapper, DialogHeader: wrapper, DialogTitle: wrapper,
@@ -121,19 +134,62 @@ function promptEditor(type) {
     '@/application/skills': { parseSkillFiles: JSON.parse },
     '@/components/mcp-tool-picker': { MCPToolPicker: wrapper },
     '@/components/publication-controls': { PublicationControls: wrapper },
+    '@/components/publication-badge': { PublicationBadge: ({ state }) => React.createElement('span', null, state) },
   });
   function tree() {
     stateIndex = 0;
-    return component.ResourcePanel({ kind: 'prompts', role: 'administrator' });
+    return component.ResourcePanel({ kind, role: 'administrator' });
   }
-  return { tree, html: () => renderToStaticMarkup(tree()), form: () => form };
+  return { tree, html: () => renderToStaticMarkup(tree()), form: () => form, error: () => error, saves };
+}
+
+function promptEditor(type) {
+  return resourceEditor('prompts', type);
+}
+
+for (const kind of ['agents', 'prompts', 'skills']) {
+  test(`${kind} cards distinguish drafts, publications and inactive resources`, () => {
+    const html = resourceEditor(kind, 'user', false, [
+      { id: 'one', name: 'Primer recurso', is_draft: true },
+      { id: 'two', name: 'Segundo recurso', is_draft: false, is_active: false },
+    ]).html();
+    assert.match(html, /border-l-amber-700[^>]*>[\s\S]*?Primer recurso[\s\S]*?<span>draft<\/span>/);
+    assert.match(html, /border-l-emerald-700[^>]*>[\s\S]*?Segundo recurso[\s\S]*?<span>published<\/span><span>inactive<\/span>/);
+  });
+}
+
+function findNode(node, predicate) {
+  if (!node || typeof node !== 'object') return undefined;
+  if (predicate(node)) return node;
+  return React.Children.toArray(node.props?.children)
+    .map((child) => findNode(child, predicate)).find(Boolean);
 }
 
 function findField(node, label) {
-  if (!node || typeof node !== 'object') return undefined;
-  if (node.props?.label === label) return node;
-  return React.Children.toArray(node.props?.children)
-    .map((child) => findField(child, label)).find(Boolean);
+  return findNode(node, (item) => item.props?.label === label);
+}
+
+for (const kind of ['agents', 'prompts', 'skills']) {
+  test(`${kind} edits can be published directly or saved as drafts`, async () => {
+    for (const draft of [false, true]) {
+      const editor = resourceEditor(kind, 'user', true);
+      editor.tree();
+      editor.form().name = 'editado';
+      editor.form().slug = 'editado';
+      const tree = editor.tree();
+      if (draft) {
+        findNode(tree, (item) => item.props?.children === 'Guardar como borrador')
+          .props.onClick({ currentTarget: { form: { reportValidity: () => true } } });
+      } else {
+        findNode(tree, (item) => item.type === 'form').props.onSubmit({ preventDefault() {} });
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(editor.saves[0][0], 'existing');
+      assert.equal(editor.saves[0][1].is_draft, draft);
+      assert.equal(editor.saves[0][1].expected_draft_revision, 0);
+      assert.equal(editor.saves[0][1].expected_published_version, 1);
+    }
+  });
 }
 
 test('prompt type selector is visible and USER editor sections are collapsible', () => {
@@ -182,3 +238,57 @@ test('changing prompt type switches fields without erasing unsubmitted content',
   assert.equal(editor.form().promptSections.title, 'Request');
   assert.equal(editor.form().promptSections.role, 'Architect');
 });
+
+test('draft action is enabled and explains missing required identity', () => {
+  const editor = promptEditor('user');
+  const button = findNode(editor.tree(), (item) => item.props?.children === 'Guardar como borrador');
+  assert.ok(button);
+  assert.equal(button.props.disabled, false);
+  button.props.onClick({ currentTarget: { form: { reportValidity: () => false } } });
+  assert.equal(editor.error(), 'Completa el nombre y el identificador del prompt.');
+  assert.equal(editor.saves.length, 0);
+});
+
+test('draft saves incomplete content and publish uses the requested label', async () => {
+  const editor = promptEditor('user');
+  let tree = editor.tree();
+  assert.ok(findNode(tree, (item) => item.props?.children === 'Publicar'));
+  editor.form().name = 'Borrador';
+  editor.form().slug = 'borrador';
+  tree = editor.tree();
+  findNode(tree, (item) => item.props?.children === 'Guardar como borrador')
+    .props.onClick({ currentTarget: { form: { reportValidity: () => true } } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(editor.saves.length, 1);
+  assert.equal(editor.saves[0][1].is_draft, true);
+  assert.equal(editor.saves[0][1].slug, 'borrador');
+  assert.equal(editor.saves[0][1].prompt_sections.user_instruction, '');
+});
+
+for (const kind of ['agents', 'skills']) {
+  test(`${kind} allow a draft, validate required fields and publish explicitly`, async () => {
+    const editor = resourceEditor(kind);
+    let tree = editor.tree();
+    assert.ok(findNode(tree, (item) => item.props?.children === 'Publicar'));
+    const draft = findNode(tree, (item) => item.props?.children === 'Guardar como borrador');
+    assert.equal(draft.props.disabled, false);
+    draft.props.onClick({ currentTarget: { form: { reportValidity: () => false } } });
+    assert.match(editor.error(), /Completa/);
+    assert.equal(editor.saves.length, 0);
+
+    editor.form().name = 'borrador';
+    tree = editor.tree();
+    findNode(tree, (item) => item.props?.children === 'Guardar como borrador')
+      .props.onClick({ currentTarget: { form: { reportValidity: () => true } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(editor.saves[0][1].is_draft, true);
+
+    const published = resourceEditor(kind);
+    published.tree();
+    published.form().name = 'publicado';
+    findNode(published.tree(), (item) => item.type === 'form')
+      .props.onSubmit({ preventDefault() {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(published.saves[0][1].is_draft, false);
+  });
+}

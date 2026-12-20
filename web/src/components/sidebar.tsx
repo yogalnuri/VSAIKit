@@ -3,6 +3,7 @@
 import { useServices } from '@/components/services-context';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { BookOpen, KeyRound, LogOut, Users, UsersRound } from 'lucide-react';
 import { useState } from 'react';
@@ -10,6 +11,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { sections } from '@/components/navigation';
 import { ThemeSelector } from '@/components/theme-selector';
+import argosLogo from '@/assets/argos-logo.png';
 
 export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdministrator, canManageGroups }: {
   name: string | null; email: string; canChangePassword: boolean; canViewSkills: boolean;
@@ -47,9 +49,9 @@ export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdmin
   return (
     <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:border-r lg:border-b-0 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center gap-3 px-5 py-5">
-        <div className="flex size-10 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white">AI</div>
+        <Image src={argosLogo} alt="" width={40} height={40} className="size-10 shrink-0 rounded-xl" />
         <div>
-          <p className="text-sm font-semibold text-slate-950">Delivery Control</p>
+          <p className="text-sm font-semibold text-slate-950 dark:text-slate-100">Argos Delivery Control</p>
           <p className="text-xs text-slate-500">Panel de administración</p>
         </div>
       </div>

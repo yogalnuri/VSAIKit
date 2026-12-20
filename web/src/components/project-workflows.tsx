@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { message } from '@/application/configuration';
+import { message, nextDraftRevision } from '@/application/configuration';
 import { Field, Notice, selectClass } from '@/components/configuration-common';
 import { ResourceCombo } from '@/components/resource-combo';
 import { useServices } from '@/components/services-context';
@@ -60,17 +60,37 @@ export function ProjectWorkflows({ project, agentName, onClose }: {
     });
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function save(publish: boolean) {
     if (!form) return;
+    if (publish && !window.confirm('Se publicarán todos los cambios pendientes del proyecto, incluidos sus flujos y asignaciones. ¿Continuar?')) return;
     setBusy(true); setError('');
+    let saved = false;
+    let published = false;
     try {
-      const saved = await projectConfiguration.saveWorkflow(project.id, form, editing);
-      setWorkflows((current) => [...(current ?? []).filter((item) => item.id !== saved.id), saved]);
+      const before = publish ? await configuration.publication('projects', project.id) : undefined;
+      const workflow = await projectConfiguration.saveWorkflow(project.id, form, editing);
+      saved = true;
+      setEditing(workflow);
+      setWorkflows((current) => [...(current ?? []).filter((item) => item.id !== workflow.id), workflow]);
+      setPublicationRefresh((value) => value + 1);
+      if (before) {
+        const after = await configuration.publication('projects', project.id);
+        await configuration.publish('projects', project.id, nextDraftRevision(before, after));
+        published = true;
+        setWorkflows(await projectConfiguration.workflows(project.id));
+      }
       setForm(undefined); setEditing(undefined);
       setPublicationRefresh((value) => value + 1);
-    } catch (reason) { setError(message(reason)); }
+    } catch (reason) {
+      setError(published ? `Proyecto publicado, pero no se pudieron actualizar los flujos: ${message(reason)}` :
+        saved && publish ? `Flujo guardado en borrador, pero no se pudo publicar el proyecto: ${message(reason)}` : message(reason));
+    }
     finally { setBusy(false); }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void save(false);
   }
 
   async function remove(workflow: ProjectWorkflow) {
@@ -107,7 +127,8 @@ export function ProjectWorkflows({ project, agentName, onClose }: {
         <Button type="button" disabled={busy || agents.length === 0} onClick={() => edit()}>Nuevo flujo</Button>
         {agents.length === 0 && <p>Asigna primero agentes al proyecto.</p>}
       </div>}
-      {form && <form onSubmit={save} className="space-y-4">
+      {form && <form onSubmit={submit} className="space-y-4">
+        <p className="text-sm text-slate-500">Para guardar el flujo, indica su nombre, el agente principal y al menos un paso con nombre y agente.</p>
         <fieldset disabled={busy} className="space-y-4">
           <Field label="Nombre del flujo"><Input required maxLength={200} value={form.name}
             onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>
@@ -162,8 +183,11 @@ export function ProjectWorkflows({ project, agentName, onClose }: {
           <Button type="button" variant="outline" disabled={form.steps.length >= 100} onClick={() =>
             setForm({ ...form, steps: [...form.steps, newStep()] })}>Añadir paso</Button>
         </fieldset>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={busy || form.steps.some((step) => step.agent_ids.length === 0)}>Guardar flujo en borrador</Button>
+          <Button type="button" disabled={busy || form.steps.some((step) => step.agent_ids.length === 0)} onClick={(event) => {
+            if (event.currentTarget.form?.reportValidity()) void save(true);
+          }}>Guardar y publicar proyecto</Button>
           <Button type="button" variant="outline" disabled={busy} onClick={() => setForm(undefined)}>Cancelar</Button>
         </div>
       </form>}

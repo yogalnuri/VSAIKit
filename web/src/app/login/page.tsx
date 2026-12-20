@@ -1,9 +1,11 @@
 import { LoginForm } from '@/components/login-form';
+import Image from 'next/image';
 import { connection } from 'next/server';
 import { SsoProviders } from '@/components/sso-providers';
 import { ThemeSelector } from '@/components/theme-selector';
 import { ssoProviders } from '@/lib/sso';
 import type { SsoProvider } from '@/domain/sso';
+import argosLogo from '@/assets/argos-logo.png';
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ sso?: string }> }) {
   await connection();
@@ -20,10 +22,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-indigo-500 text-xl font-bold text-white">
-            AI
-          </div>
-          <p className="text-sm font-medium tracking-wide text-indigo-600 dark:text-indigo-300">AI DELIVERY CONTROL PLANE</p>
+          <Image src={argosLogo} alt="" width={48} height={48} className="mx-auto mb-4 size-12 rounded-2xl" />
+          <p className="text-sm font-medium tracking-wide text-indigo-600 dark:text-indigo-300">ARGOS DELIVERY CONTROL</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight">Bienvenido</h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Accede al panel de administración.</p>
         </div>

@@ -20,6 +20,7 @@ import { emptySkillSections, type SkillFormat, type SkillSections } from '@/doma
 import { parseSkillFiles } from '@/application/skills';
 import { MCPToolPicker } from '@/components/mcp-tool-picker';
 import { PublicationControls } from '@/components/publication-controls';
+import { PublicationBadge } from '@/components/publication-badge';
 
 type Kind = 'agents' | 'prompts' | 'skills';
 type Role = 'administrator' | 'manager' | 'developer';
@@ -86,18 +87,22 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
   const [history, setHistory] = useState<Resource>();
   const [draftRevision, setDraftRevision] = useState<number>();
   const [publicationRefresh, setPublicationRefresh] = useState(0);
+  const [publishedVersion, setPublishedVersion] = useState<number>();
   const canSearch = kind !== 'skills';
   const visibleResources = resources.data && (canSearch
     ? filterResourcesByName<Resource>(resources.data, query) : resources.data);
   const canEdit = role === 'administrator' ||
     (role === 'manager' && Boolean(editing) && editing?.can_modify !== false);
-  const saveLabel = editing ? 'Guardar borrador' : 'Crear y publicar v1';
+  const requiredMessage = kind === 'prompts' ? 'Completa el nombre y el identificador del prompt.' :
+    kind === 'skills' ? 'Completa un nombre válido y el archivo principal de la skill.' :
+      'Completa el nombre del agente.';
   async function edit(item?: Resource, useDraft = true) {
-    setBusy(true); setError(''); setDraftRevision(undefined);
+    setBusy(true); setError(''); setDraftRevision(undefined); setPublishedVersion(undefined);
     try {
       const publication = item ? await configuration.publication(kind, item.id) : undefined;
       setEditing(item);
-      setDraftRevision(publication?.draft_revision ?? undefined);
+      setDraftRevision(item ? publication?.draft_revision ?? 0 : undefined);
+      setPublishedVersion(item ? publication?.published_version ?? 0 : undefined);
       setForm(formFor(kind, useDraft && publication?.snapshot ? { ...item, ...publication.snapshot } : item));
       setOpen(true);
     } catch (reason) { setError(message(reason)); }
@@ -107,11 +112,16 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
     setForm((previous) => ({ ...previous, [key]: value }));
   }
   async function save(draft: boolean) {
+    if (!form.name.trim() || (kind === 'prompts' && !form.slug.trim())) {
+      setError(requiredMessage);
+      return;
+    }
     setBusy(true); setError('');
     try {
       if (kind === 'agents') {
         await agentConfiguration.save(editing?.id, { is_draft: draft, name: form.name.trim(), description: form.description || null,
           expected_draft_revision: draftRevision,
+          expected_published_version: publishedVersion,
           role: form.role, prompt_id: form.prompt || null,
           allowed_mcp_ids: [], mcp_tools_json: {}, requires_approval: form.approval, routing_instructions: form.routing,
           response_template: form.responseTemplate, response_template_name: form.responseTemplateName,
@@ -125,6 +135,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
       } else if (kind === 'prompts') {
         await promptConfiguration.save(editing?.id, {
           expected_draft_revision: draftRevision,
+          expected_published_version: publishedVersion,
           is_draft: draft, name: form.name.trim(), slug: form.slug.trim(), description: form.description || null,
           prompt_type: form.promptType,
           tools: [...new Set(form.tools.split(',').map((tool) => tool.trim()).filter(Boolean))],
@@ -140,6 +151,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
       } else {
         await skillConfiguration.save(editing?.id, {
           expected_draft_revision: draftRevision,
+          expected_published_version: publishedVersion,
           is_draft: draft, name: form.name.trim(), description: form.description || null,
           title: form.title, license: form.license, compatibility: form.compatibility,
           tools: [...new Set(form.tools.split(',').map((tool) => tool.trim()).filter(Boolean))],
@@ -175,7 +187,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
     } catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
   }
-  function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void save(Boolean(editing)); }
+  function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void save(false); }
   async function loadResponseTemplate(file: File) {
     setError(''); setBusy(true);
     try {
@@ -203,12 +215,16 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
     </Field>}
     <Notice error={resources.error || (!open ? error : '')} />
     {!visibleResources ? <p>Cargando...</p> : <div className="grid gap-4 xl:grid-cols-2">
-      {visibleResources.map((item) => <Card key={item.id}><CardContent className="space-y-3">
+      {visibleResources.map((item) => <Card key={item.id}
+        className={`border-l-4 ${item.is_draft ? 'border-l-amber-700' : 'border-l-emerald-700'}`}><CardContent className="space-y-3">
         <h2 className="text-lg font-semibold">{(kind === 'skills' ? item.title || item.name : item.name) ?? item.slug}{item.version ? ` · v${item.version}` : ''}</h2>
+        <div className="flex flex-wrap gap-2">
+          <PublicationBadge state={item.is_draft ? 'draft' : 'published'} />
+          {!item.is_draft && item.is_active === false && <PublicationBadge state="inactive" />}
+        </div>
         {kind === 'prompts' && <p className="text-xs font-medium">{item.prompt_type === 'system' ? 'Proyecto' : 'Agente'}</p>}
         {kind === 'skills' && item.title && <p className="text-xs text-slate-500">{item.name}</p>}
         <p className="text-sm text-slate-500">{item.description || item.role || item.format}</p>
-        <p className="text-sm">{item.is_draft ? 'Borrador' : item.is_active === false ? 'Inactivo' : 'Publicado'}</p>
         <div className="flex gap-2">
           <Button variant="outline" disabled={busy} onClick={() => void edit(item)}>
             {role === 'developer' || item.can_modify === false ? 'Ver' : 'Modificar'}
@@ -231,10 +247,14 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
             kind === 'prompts' ? 'Orden de trabajo con variables de entrada y formato de salida.' :
               'Procedimiento reutilizable bajo demanda. Los scripts se almacenan, no se ejecutan.'}</DialogDescription></DialogHeader>
         <form onSubmit={submit} className="space-y-4">
-          {kind !== 'skills' && editing && <p role="status" className="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-900">
-            La publicación actual se mantiene activa. Guardar prepara el borrador de la siguiente versión;
-            publícalo desde la tarjeta cuando esté listo.
+          {editing && <p role="status" className="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-900">
+            Guarda los cambios como borrador o publícalos directamente. La publicación activa se mantiene hasta publicar.
           </p>}
+          <p className="text-sm text-slate-500">{kind === 'prompts'
+            ? 'Para guardar un borrador, indica el nombre, el identificador y el tipo.'
+            : kind === 'skills'
+              ? 'Para guardar un borrador, indica un nombre válido y un archivo principal compatible con el formato.'
+              : 'Para guardar un borrador, indica el nombre y el tipo de agente.'}</p>
           <fieldset disabled={!canEdit || busy} className="space-y-4">
             {kind === 'prompts' && <div className="space-y-2 rounded-lg border p-4">
               <Field label="Tipo de prompt"><select className={selectClass} value={form.promptType}
@@ -327,7 +347,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
                   </p>}
                 </div>} />
               <details className="space-y-3 rounded-lg border p-4">
-                <summary className="cursor-pointer font-medium">{3 + agentTemplateSections.length + (form.sections.legacy_instructions ? 1 : 0)}. Agent Routing</summary>
+                <summary className="cursor-pointer font-medium">{3 + agentTemplateSections.length}. Agent Routing</summary>
                 <Field label="Cómo decide a qué agentes llama">
                   <Textarea rows={4} maxLength={20000} value={form.routing}
                     onChange={(e) => field('routing', e.target.value)} />
@@ -377,8 +397,15 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
             </>}
           </fieldset>
           <Notice error={error || (kind === 'agents' ? prompts.error || servers.error : kind === 'skills' ? servers.error : '')} />
-          {canEdit && <div className="flex gap-2"><Button type="submit" disabled={busy}>{saveLabel}</Button>
-            {!editing && <Button type="button" variant="outline" disabled={busy || !form.name.trim() || (kind === 'prompts' && !form.slug.trim())} onClick={() => void save(true)}>Guardar como borrador</Button>}</div>}
+          {canEdit && <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy}>Publicar</Button>
+            <Button type="button" variant="outline" disabled={busy}
+              onClick={(event) => {
+                if (!event.currentTarget.form?.reportValidity()) {
+                  setError(requiredMessage);
+                  return;
+                }
+                void save(true);
+              }}>Guardar como borrador</Button></div>}
         </form>
       </DialogContent>
     </Dialog>

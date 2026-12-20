@@ -122,8 +122,10 @@ class SqlAlchemyPromptRepository:
         if prompt is None:
             raise RuntimeError("Prompt disappeared during update")
         expected = values.pop("expected_draft_revision", None)
+        expected_published = values.pop("expected_published_version", None)
         result = await PublicationStore(self._session).save(
             "prompts", prompt, values, draft=values.get("is_draft", True), expected=expected,
+            expected_published=expected_published,
         )
         if not result["is_draft"] and await self._session.scalar(select(PromptVersion.id).where(
             PromptVersion.prompt_id == item_id, PromptVersion.version == prompt.version,

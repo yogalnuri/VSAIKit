@@ -21,7 +21,7 @@ SECTION_FIELDS = (
         ("verification_results", "Resultado de verificación"), ("next_steps", "Siguientes pasos"),
     )),
 )
-FIELD_NAMES = tuple(key for _, fields in SECTION_FIELDS for key, _ in fields) + ("legacy_instructions",)
+FIELD_NAMES = tuple(key for _, fields in SECTION_FIELDS for key, _ in fields)
 
 
 def _label(text: str) -> str:
@@ -36,12 +36,20 @@ def adapt_legacy_template(content: str, role: str, description: str | None) -> d
     labels = {_label(label): key for _, fields in SECTION_FIELDS for key, label in fields}
     section = 0
     current = None
-    leftovers: list[str] = []
+    skip_legacy = False
     for line in content.splitlines():
         heading = re.match(r"^##\s+([1-5])\.\s+", line)
         if heading:
             section = int(heading[1])
             current = None
+            skip_legacy = False
+            continue
+        if re.match(r"^##\s+", line):
+            skip_legacy = _label(re.sub(r"^##\s+", "", line)) == "contenido anterior conservado"
+            section = 0
+            current = None
+            continue
+        if skip_legacy:
             continue
         match = re.match(r"^\s*(?:-\s*|\d+\.\s*)?\*\*(.+?)\*\*:?\s*(.*)$", line)
         if match and _label(match[1]) in labels:
@@ -51,15 +59,12 @@ def adapt_legacy_template(content: str, role: str, description: str | None) -> d
             values[current] = (values[current] + "\n" + line).strip()
         elif section == 1 and line.strip():
             values["technical_role"] = (values["technical_role"] + "\n" + line).strip()
-        elif line.strip():
-            leftovers.append(line)
     paragraph = values["technical_role"]
     if "Tu objetivo principal es " in paragraph and not values["objective"]:
         values["technical_role"], values["objective"] = paragraph.split("Tu objetivo principal es ", 1)
         values["technical_role"] = values["technical_role"].strip()
     values["technical_role"] = values["technical_role"] or role
     values["objective"] = values["objective"] or description or ""
-    values["legacy_instructions"] = "\n".join(leftovers)
     return values
 
 
@@ -77,6 +82,4 @@ def render_agent_template(
         lines.extend(("", f"## {title}"))
         for key, label in fields:
             lines.extend(("", f"**{label}:**", sections.get(key, "")))
-    if sections.get("legacy_instructions"):
-        lines.extend(("", "## Contenido anterior conservado", sections["legacy_instructions"]))
     return "\n".join(lines) + "\n"

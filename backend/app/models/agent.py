@@ -11,6 +11,9 @@ from app.models.resource_lifecycle import ResourceLifecycle
 
 class AgentConfig(ResourceLifecycle, Base):
     __tablename__ = "agent_configs"
+    __table_args__ = (
+        CheckConstraint("NOT (agent_sections ? 'legacy_instructions')", name="ck_agent_sections_no_legacy_instructions"),
+    )
 
     name: Mapped[str] = mapped_column(String(100), unique=True)
     role: Mapped[str] = mapped_column(String(50))

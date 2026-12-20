@@ -4,8 +4,8 @@ import { themeInitScript } from "@/components/theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AI Delivery Control Plane",
-  description: "Panel de administración de AI Delivery Control Plane",
+  title: "Argos Delivery Control",
+  description: "Panel de administración de Argos Delivery Control",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

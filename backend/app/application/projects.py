@@ -79,6 +79,7 @@ class ProjectWrite:
     response_output_dir: str | None = None
     is_draft: bool = True
     expected_draft_revision: int | None = None
+    expected_published_version: int | None = None
 
 
 @dataclass(frozen=True)

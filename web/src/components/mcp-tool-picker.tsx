@@ -18,7 +18,7 @@ export function MCPToolPicker({ servers, ids, tools, onChange, selection = 'chec
     <legend className="px-1 font-medium">Servidores MCP y herramientas seleccionadas</legend>
     <p className="text-xs text-slate-500">Elige un servidor configurado y después sus tools. Seleccionar un MCP no habilita todas sus herramientas.</p>
     {servers === null && <p role="status">Cargando servidores MCP...</p>}
-    {servers?.length === 0 && <p className="text-sm">Configura servidores y descubre sus herramientas desde MCP servers.</p>}
+    {servers?.length === 0 && <p className="text-sm">No hay servidores MCP disponibles. Puedes configurarlos desde MCP servers si los necesitas.</p>}
     {selection === 'combo' && servers && <ResourceCombo label={label}
       items={servers.map((server) => ({ id: server.id, name: `${server.name}${server.is_active ? '' : ' (inactivo)'}` }))}
       ids={ids} onChange={(nextIds) => onChange(nextIds,

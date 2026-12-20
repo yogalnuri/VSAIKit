@@ -156,6 +156,7 @@ class MCPServerService:
         server = await self.get(item_id, lock=True)
         changes = dict(changes)
         expected_revision = changes.pop("expected_draft_revision", None)
+        expected_published = changes.pop("expected_published_version", None)
         changes.setdefault("is_draft", True)
         for field_name in ("env_vars_json", "headers_json"):
             if field_name not in changes:
@@ -177,6 +178,8 @@ class MCPServerService:
         await self.validate_registry(validated["registry_id"])
         if expected_revision is not None:
             validated["expected_draft_revision"] = expected_revision
+        if expected_published is not None:
+            validated["expected_published_version"] = expected_published
         if any(key in changes and changes[key] != getattr(server, key) for key in (
             "transport_type", "command_or_url", "args_json", "env_vars_json", "headers_json",
         )):
