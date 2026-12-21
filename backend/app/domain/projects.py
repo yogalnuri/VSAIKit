@@ -38,15 +38,19 @@ ALLOWED_PARENT_ROLES = {
 def require_agent_hierarchy(
     roles: dict[UUID, str], parents: dict[UUID, list[UUID]],
 ) -> None:
+    has_router = ROUTER_ROLE in roles.values()
     for child_id, parent_ids in parents.items():
         child_role = roles.get(child_id)
         if child_role is None:
             raise ProjectAssignmentError("La jerarquía solo puede relacionar agentes asignados al proyecto.")
         allowed = ALLOWED_PARENT_ROLES.get(child_role)
         if not parent_ids:
+            if child_role == TYPE_1_ROLE and not has_router:
+                continue
             if allowed:
                 raise ProjectAssignmentError(
-                    "Los subagentes de tipo 1 deben depender de un router y los de tipo 2 de un tipo 1."
+                    "Si el proyecto tiene un router, los subagentes de tipo 1 deben depender de él; "
+                    "los de tipo 2 deben depender de un tipo 1."
                 )
             continue
         if allowed is None:

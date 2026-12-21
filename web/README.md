@@ -25,6 +25,16 @@ permiten configurar modelos, versiones de prompts, servidores MCP y agentes,
 y subir documentos Markdown/TXT y probar la búsqueda semántica. Las ejecuciones
 y aprobaciones se realizan desde la PWA móvil o la extensión de VS Code.
 
+Al guardar desde Proyectos, Agentes, Skills o Prompts, si la publicación se
+rechaza por una validación, el panel intenta conservar los cambios como
+borrador y muestra el motivo que impide publicarlos. La versión publicada
+anterior sigue activa. Los borradores permiten configuraciones incompletas
+(por ejemplo, jerarquías de agentes pendientes), pero requieren los datos
+mínimos del formulario, un formato de datos válido y los permisos necesarios.
+Los fallos de conexión, permisos o conflictos de versión no activan este
+guardado automático; si el borrador tampoco puede guardarse, se indica
+explícitamente sin anunciar que se ha conservado.
+
 `NEXT_PUBLIC_API_URL` indica el origen del backend, no incluye `/api/v1`, y se
 lee en el servidor Next.js. El valor predeterminado es
 `http://127.0.0.1:8000`. Se permite HTTP solo para loopback; para otros hosts

@@ -340,6 +340,55 @@ async def test_incomplete_draft_requires_content_to_publish(kind, payload, conte
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["agents", "prompts", "skills", "projects"])
+async def test_rejected_publication_can_be_saved_without_replacing_active_version(kind, identity_session, config_sessions):
+    payloads = {
+        "agents": {"name": "Original", "role": "router"},
+        "prompts": {"name": "Original", "slug": "original", "prompt_type": "user",
+                    "prompt_sections": {"title": "Instrucción"}},
+        "skills": {"name": "original", "format": "agent_skill", "entrypoint": "SKILL.md",
+                   "files": {}, "skill_sections": {"use_case_1": "Instrucción"}},
+        "projects": {"name": "Original"},
+    }
+    async with await client_for(identity_session, config_sessions) as client:
+        original = await client.post(f"/api/v1/{kind}", json={**payloads[kind], "is_draft": False})
+        assert original.status_code == 201, original.text
+        path = f"/api/v1/{kind}/{original.json()['id']}"
+        publication = f"/api/v1/publications/{kind}/{original.json()['id']}"
+        invalid = {
+            "agents": {"response_template": "# Resultado", "response_template_name": "resultado.md"},
+            "prompts": {"prompt_sections": {"title": ""}, "user_prompt_template": ""},
+            "skills": {"skill_sections": {"use_case_1": ""}, "files": {}},
+            "projects": {"provider_kinds": ["unavailable-provider"]},
+        }[kind]
+        changes = {**payloads[kind], **invalid, "is_draft": False,
+                   "expected_draft_revision": 0, "expected_published_version": 1}
+        update = client.put if kind == "projects" else client.patch
+        rejected = await update(path, json=changes)
+        assert rejected.status_code == 422, rejected.text
+        saved = await update(path, json={**changes, "is_draft": True})
+        assert saved.status_code == 200, saved.text
+        state = (await client.get(publication)).json()
+        assert (state["published_version"], state["draft_version"], state["draft_revision"]) == (1, 2, 1)
+        for key, value in invalid.items():
+            if key not in ("files", "skill_sections", "prompt_sections"):
+                assert state["snapshot"][key] == value
+        blocked = await client.post(publication + "/publish", json={"expected_draft_revision": 1})
+        assert blocked.status_code == 422, blocked.text
+        assert (await client.get(publication)).json()["draft_revision"] == 1
+        active = (await client.get(path)).json()
+        assert not active["is_draft"]
+        if kind == "agents":
+            assert active["response_template"] == ""
+        elif kind == "prompts":
+            assert active["prompt_sections"]["title"] == "Instrucción"
+        elif kind == "skills":
+            assert active["skill_sections"]["use_case_1"] == "Instrucción"
+        else:
+            assert active["provider_kinds"] == []
+
+
+@pytest.mark.asyncio
 async def test_standard_skill_assignments_wait_for_agent_publication(identity_session, config_sessions):
     from app.models.skill import AgentSkill
 

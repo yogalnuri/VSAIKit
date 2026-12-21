@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.application.agents import AgentInvalid, AgentService
+from app.infrastructure.agent_templates import PydanticAgentSectionsValidator
 from app.infrastructure.agent_versions import snapshot_version
 from app.schemas.configuration import AgentCreate, AgentVersionRead
 from app.schemas.project import ProjectWrite
@@ -59,8 +60,26 @@ async def test_role_change_cannot_leave_a_template_on_another_agent_type():
     )
     service = AgentService(repository, AsyncMock(), MagicMock())
     with pytest.raises(AgentInvalid):
-        await service.update(uuid4(), {"role": "router"})
+        await service.update(uuid4(), {"role": "router", "is_draft": False})
     repository.update.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_invalid_response_template_can_be_kept_in_an_agent_draft():
+    repository = AsyncMock()
+    service = AgentService(repository, AsyncMock(), PydanticAgentSectionsValidator())
+    payload = AgentCreate(
+        name="Draft", role="router", is_draft=True,
+        response_template="# Resultado", response_template_name="resultado.md",
+    )
+    await service.create(payload.model_dump(), payload.model_fields_set)
+    values = repository.create.call_args.args[0]
+    assert values["is_draft"]
+    assert values["response_template"] == "# Resultado"
+    repository.create.reset_mock()
+    with pytest.raises(AgentInvalid):
+        await service.create({**payload.model_dump(), "is_draft": False}, payload.model_fields_set)
+    repository.create.assert_not_awaited()
 
 
 @pytest.mark.parametrize("value", ["../fuera", "/absolute", "C:\\fuera", "docs//x", "docs/./x", ".argos/output"])

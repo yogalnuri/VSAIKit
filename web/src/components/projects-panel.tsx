@@ -10,6 +10,9 @@ import { MCPToolPicker } from '@/components/mcp-tool-picker';
 import { ProjectWorkflows } from '@/components/project-workflows';
 import { PublicationControls } from '@/components/publication-controls';
 import { PublicationBadge } from '@/components/publication-badge';
+import { BulkSelection } from '@/components/bulk-selection';
+import { deleteMultiple } from '@/application/bulk-delete';
+import { DraftSavedError } from '@/application/publication-save';
 import { ResourceCombo as Choices } from '@/components/resource-combo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -49,6 +52,7 @@ export function ProjectsPanel() {
   const [draftRevision, setDraftRevision] = useState<number>();
   const [publicationRefresh, setPublicationRefresh] = useState(0);
   const [publishedVersion, setPublishedVersion] = useState<number>();
+  const [selected, setSelected] = useState<string[]>([]);
   const resourceError = agents.error || prompts.error || skills.error || providers.error || servers.error;
   const resourcesLoading = !agents.data || !prompts.data || !skills.data || !providers.data || !servers.data;
   const publishedAgents = agents.data?.filter((agent) => !agent.is_draft) ?? [];
@@ -87,7 +91,9 @@ export function ProjectsPanel() {
   }
 
   function changeAgent(id: string, changes: Partial<ProjectAgentAssignment>) {
-    setForm({ ...form, agents: form.agents.map((agent) => agent.agent_id === id ? { ...agent, ...changes } : agent) });
+    setForm((previous) => ({ ...previous,
+      agents: previous.agents.map((agent) => agent.agent_id === id ? { ...agent, ...changes } : agent),
+    }));
   }
 
   function changeMCP(ids: string[], tools: Record<string, string[]>) {
@@ -111,7 +117,14 @@ export function ProjectsPanel() {
         expected_draft_revision: draftRevision, expected_published_version: publishedVersion });
       setOpen(false); setSuccess(draft ? 'Borrador guardado.' : 'Proyecto publicado.');
       await projects.reload(); setPublicationRefresh((value) => value + 1);
-    } catch (reason) { setError(message(reason)); }
+    } catch (reason) {
+      setError(message(reason));
+      if (reason instanceof DraftSavedError) {
+        setOpen(false);
+        await projects.reload();
+        setPublicationRefresh((value) => value + 1);
+      }
+    }
     finally { setBusy(false); }
   }
 
@@ -125,9 +138,27 @@ export function ProjectsPanel() {
     setBusy(true); setError(''); setSuccess('');
     try {
       await projectConfiguration.remove(project.id);
+      setSelected((previous) => previous.filter((id) => id !== project.id));
       setSuccess('Proyecto eliminado; los recursos estándar se conservan.'); await projects.reload();
     } catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
+  }
+
+  async function removeSelected() {
+    const items = (projects.data ?? []).filter((project) => selected.includes(project.id));
+    if (!items.length || !window.confirm(
+      `¿Eliminar definitivamente ${items.length} proyectos y sus asignaciones? Los recursos estándar se conservarán.`,
+    )) return;
+    setBusy(true); setError(''); setSuccess('');
+    try {
+      const result = await deleteMultiple(items, (project) => projectConfiguration.remove(project.id), (project) => project.name);
+      setSelected(result.failures.map((item) => item.id));
+      if (result.deleted.length) setSuccess(`${result.deleted.length} proyectos eliminados; los recursos estándar se conservan.`);
+      if (result.failures.length) setError(
+        `${result.deleted.length} proyectos eliminados. No se pudieron eliminar: ${result.failures.map((item) => item.message).join('; ')}`,
+      );
+      await projects.reload();
+    } finally { setBusy(false); }
   }
 
   async function openAssign(project: Project) {
@@ -161,10 +192,21 @@ export function ProjectsPanel() {
       <Input type="search" maxLength={200} value={query} onChange={(event) => setQuery(event.target.value)} />
     </label>
     <Notice error={projects.error || resourceError || (!open ? error : '')}>{success}</Notice>
+    <BulkSelection visibleIds={(visibleProjects ?? []).map((project) => project.id)} selected={selected}
+      onChange={setSelected} onDelete={() => void removeSelected()} disabled={busy} />
     {!projects.data && !projects.error ? <p role="status">Cargando proyectos...</p> :
       visibleProjects?.length === 0 ? <p>{query.trim() ? 'No hay proyectos que coincidan con la búsqueda.' : 'No hay proyectos creados.'}</p> :
       visibleProjects?.map((project) => <Card key={project.id}
         className={`border-l-4 ${project.is_draft ? 'border-l-amber-700' : 'border-l-emerald-700'}`}><CardContent className="space-y-4">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={selected.includes(project.id)} disabled={busy}
+            onChange={(event) => {
+              const checked = event.currentTarget.checked;
+              setSelected((previous) => checked
+                ? [...previous, project.id] : previous.filter((id) => id !== project.id));
+            }} />
+          Seleccionar {project.name}
+        </label>
         <h2 className="text-xl font-semibold">{project.name}</h2>
         <PublicationBadge state={project.is_draft ? 'draft' : 'published'} />
         <p className="whitespace-pre-wrap text-sm text-slate-600">{project.description}</p>
@@ -218,9 +260,12 @@ export function ProjectsPanel() {
             <details className="space-y-3 rounded-lg border p-4">
               <summary className="cursor-pointer font-medium">Agentes del proyecto</summary>
               <Choices label="Agentes del proyecto" items={publishedAgents} ids={form.agents.map((agent) => agent.agent_id)}
-                onChange={(ids) => setForm({ ...form, agents: ids.map((id) => form.agents.find((agent) => agent.agent_id === id) ?? {
-                  agent_id: id, prompt_id: null, skill_ids: [], allowed_mcp_ids: [], mcp_tools_json: {},
-                }) })} />
+                onChange={(ids) => setForm((previous) => {
+                  const selected = new Set(ids);
+                  return { ...previous, agents: ids.map((id) => previous.agents.find((agent) => agent.agent_id === id) ?? {
+                    agent_id: id, prompt_id: null, skill_ids: [], allowed_mcp_ids: [], mcp_tools_json: {}, parent_agent_ids: [],
+                  }).map((agent) => ({ ...agent, parent_agent_ids: agent.parent_agent_ids.filter((parentId) => selected.has(parentId)) })) };
+                })} />
               {agents.data && publishedAgents.length === 0 && <p role="status" className="text-sm text-slate-600">
                 No hay agentes publicados disponibles. En <Link href="/agents" className="underline">Agentes</Link>,
                 guarda el agente como publicado para poder asignarlo a un proyecto.
@@ -264,9 +309,39 @@ export function ProjectsPanel() {
             </details>
             {form.agents.map((assignment) => {
               const standard = agents.data?.find((agent) => agent.id === assignment.agent_id);
+              const parentRole = standard?.role === 'subagente_tipo_1' ? 'router' :
+                standard?.role === 'subagente_tipo_2' ? 'subagente_tipo_1' : undefined;
+              const hasRouter = form.agents.some((candidate) =>
+                agents.data?.find((agent) => agent.id === candidate.agent_id)?.role === 'router');
+              const parentRequired = standard?.role === 'subagente_tipo_2' ||
+                (standard?.role === 'subagente_tipo_1' && hasRouter);
+              const possibleParents = parentRole ? form.agents.filter((candidate) =>
+                candidate.agent_id !== assignment.agent_id &&
+                agents.data?.find((agent) => agent.id === candidate.agent_id)?.role === parentRole) : [];
               return <details key={assignment.agent_id} className="space-y-4 rounded-lg border bg-slate-50 p-4">
                 <summary className="cursor-pointer font-medium">{agentName(assignment.agent_id)} · configuración en este proyecto</summary>
                 <p className="text-xs text-slate-500">Aquí puedes añadir skills y MCP/tools exclusivamente para este proyecto.</p>
+                {standard?.role === 'subagente_tipo_1' && !hasRouter &&
+                  <p className="text-sm text-slate-600">Puede estar en el proyecto sin router. Si añades uno, selecciona aquí cuál lo invocará.</p>}
+                {parentRole && parentRequired && <fieldset className="space-y-2 rounded-lg border p-3">
+                  <legend className="px-1 text-sm font-medium">Agentes padre asignados al proyecto</legend>
+                  {possibleParents.length === 0
+                    ? <p className="text-sm text-amber-700">{parentRole === 'router'
+                      ? 'Añade un agente router al proyecto para poder seleccionarlo como padre.'
+                      : 'Añade un subagente de tipo 1 al proyecto para poder seleccionarlo como padre.'}</p>
+                    : possibleParents.map((parent) => {
+                      const parentName = agentName(parent.agent_id);
+                      const parentIds = assignment.parent_agent_ids ?? [];
+                      return <label key={parent.agent_id} className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" aria-label={`Usar ${parentName} como agente padre`}
+                          checked={parentIds.includes(parent.agent_id)}
+                          onChange={(event) => changeAgent(assignment.agent_id, { parent_agent_ids: event.currentTarget.checked
+                            ? [...parentIds, parent.agent_id]
+                            : parentIds.filter((id) => id !== parent.agent_id) })} />
+                        {parentName}
+                      </label>;
+                    })}
+                </fieldset>}
                 <Field label="Prompt para este proyecto"><select className={selectClass} value={assignment.prompt_id ?? ''}
                   onChange={(event) => changeAgent(assignment.agent_id, { prompt_id: event.target.value || null })}>
                   <option value="">Heredar prompt estándar{standard?.prompt_id ? `: ${promptName(standard.prompt_id)}` : ''}</option>

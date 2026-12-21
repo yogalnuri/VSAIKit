@@ -7,7 +7,7 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 from app.domain.authorization import UserRole
-from app.domain.resource_lifecycle import RETENTION, require_restorable
+from app.domain.resource_lifecycle import require_restorable
 
 TrashKind = Literal["agents", "prompts", "skills"]
 
@@ -25,6 +25,19 @@ class LockedTrashResource:
     deleted_at: datetime | None
 
 
+@dataclass(frozen=True)
+class BlockedTrashItem:
+    id: UUID
+    name: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class TrashEmptyResult:
+    deleted: list[UUID]
+    blocked: list[BlockedTrashItem]
+
+
 class TrashForbidden(Exception):
     pass
 
@@ -38,9 +51,10 @@ class TrashConflict(Exception):
 
 
 class TrashRepository(Protocol):
-    async def recent(self, cutoff: datetime) -> list[TrashItem]: ...
+    async def all(self) -> list[TrashItem]: ...
     async def lock(self, kind: TrashKind, item_id: UUID) -> LockedTrashResource | None: ...
     async def restore(self, kind: TrashKind, item_id: UUID) -> None: ...
+    async def empty(self, kind: TrashKind) -> TrashEmptyResult: ...
     async def commit(self) -> None: ...
 
 
@@ -56,7 +70,13 @@ class TrashService:
 
     async def list(self, role: UserRole) -> list[TrashItem]:
         self._authorize(role)
-        return await self._repository.recent(self._now() - RETENTION)
+        return await self._repository.all()
+
+    async def empty(self, role: UserRole, kind: TrashKind) -> TrashEmptyResult:
+        self._authorize(role)
+        result = await self._repository.empty(kind)
+        await self._repository.commit()
+        return result
 
     async def restore(self, role: UserRole, kind: TrashKind, item_id: UUID) -> None:
         self._authorize(role)

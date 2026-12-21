@@ -74,6 +74,8 @@ class ProjectWrite(BaseModel):
                 raise ValueError("Las asignaciones no pueden repetirse.")
         if set(self.mcp_tools_json) != {str(item) for item in self.allowed_mcp_ids}:
             raise ValueError("Las tools deben corresponder exactamente a los MCP del proyecto.")
+        if self.is_draft:
+            return self
         if self.system_prompt_id is not None and self.system_prompt_id not in self.prompt_ids:
             raise ValueError("El prompt SYSTEM debe estar asignado al proyecto.")
         for agent in self.agents:

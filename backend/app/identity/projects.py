@@ -120,7 +120,7 @@ async def require_workflow_agents_preserved(session: AsyncSession, project_id: U
             key: value for key, value in item.items() if key in ProjectWorkflowDefinition.model_fields
         }) for item in state.draft_snapshot.get("workflows", [])]
         if any(not definition.agent_ids().issubset(assigned) for definition in definitions):
-            raise HTTPException(status_code=409, detail="Preserve agents used by staged workflows")
+            raise HTTPException(status_code=422, detail="Preserve agents used by staged workflows")
         return
     workflows = (await session.scalars(
         select(ProjectWorkflow).where(ProjectWorkflow.project_id == project_id)
@@ -129,7 +129,7 @@ async def require_workflow_agents_preserved(session: AsyncSession, project_id: U
         definition = ProjectWorkflowDefinition.model_validate(workflow.definition_json)
         if not definition.agent_ids().issubset(assigned):
             raise HTTPException(
-                status_code=409,
+                status_code=422,
                 detail="Modifica o elimina los flujos que usan un agente antes de quitarlo del proyecto.",
             )
 
@@ -276,7 +276,8 @@ async def get_project(item_id: UUID, session: DB, actor: CurrentUser):
 async def update_project(item_id: UUID, payload: ProjectCreateOrUpdate, session: DB, identity: Session, actor: CurrentUser):
     try:
         await permitted_project(session, actor, item_id, lock=True)
-        await require_workflow_agents_preserved(session, item_id, payload)
+        if not payload.is_draft:
+            await require_workflow_agents_preserved(session, item_id, payload)
         result = await project_service(session, resource_authorizer(identity, actor)).update(
             _actor(actor), item_id, project_write_data(payload)
         )

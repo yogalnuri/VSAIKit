@@ -18,7 +18,8 @@ type Lists = { agents: (Agent & Resource)[]; prompts: (Prompt & Resource)[]; ski
 export type QueryResult<Q extends Query> = Q extends { kind: 'list'; resource: infer R extends keyof Lists } ? Lists[R] :
   Q extends { kind: 'mcp-page' } ? MCPPage : Q extends { kind: 'mcp-status' } ? MCPStatus :
   Q extends { kind: 'knowledge-sources' } ? KnowledgeSource[] : never;
-export type Trash = { id: string; kind: ResourceKind; name: string; expires_at: string };
+export type Trash = { id: string; kind: ResourceKind; name: string; expires_at: string; restorable: boolean };
+export type TrashEmptyResult = { deleted: number; blocked: { id: string; name: string; reason: string }[] };
 export type MCPChanges = Pick<MCPServer, 'name' | 'transport_type' | 'command_or_url' | 'args_json' | 'env_vars_json' | 'enabled_tools_json' | 'is_active'> & {
   description: string; deployment_type: 'local' | 'remote'; registry_id: string | null; headers_json: Record<string, string>;
   is_draft?: boolean; expected_draft_revision?: number; expected_published_version?: number;
@@ -80,6 +81,7 @@ export interface ConfigurationPort {
   removeResource(kind: ResourceKind, id: string): Promise<void>;
   trash(): Promise<Trash[]>;
   restore(kind: ResourceKind, id: string): Promise<void>;
+  emptyTrash(kind: ResourceKind): Promise<TrashEmptyResult>;
 }
 export function message(error: unknown): string {
   return error instanceof Error ? error.message : 'La operación ha fallado.';

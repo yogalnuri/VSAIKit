@@ -9,7 +9,10 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { filterResourcesByName, message, type Trash } from '@/application/configuration';
+import { filterResourcesByName, message, type Trash, type TrashEmptyResult } from '@/application/configuration';
+import { deleteMultiple } from '@/application/bulk-delete';
+import { DraftSavedError } from '@/application/publication-save';
+import { BulkSelection } from '@/components/bulk-selection';
 import { AgentTemplateFields } from '@/components/agent-template-fields';
 import { agentTemplateSections, emptyAgentSections, type AgentSections } from '@/domain/agent-template';
 import { ResourceVersionHistory } from '@/components/resource-version-history';
@@ -88,9 +91,13 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
   const [draftRevision, setDraftRevision] = useState<number>();
   const [publicationRefresh, setPublicationRefresh] = useState(0);
   const [publishedVersion, setPublishedVersion] = useState<number>();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkSuccess, setBulkSuccess] = useState('');
+  const [trashResult, setTrashResult] = useState<TrashEmptyResult>();
   const canSearch = kind !== 'skills';
   const visibleResources = resources.data && (canSearch
     ? filterResourcesByName<Resource>(resources.data, query) : resources.data);
+  const visibleTrash = trash?.filter((item) => item.kind === kind);
   const canEdit = role === 'administrator' ||
     (role === 'manager' && Boolean(editing) && editing?.can_modify !== false);
   const requiredMessage = kind === 'prompts' ? 'Completa el nombre y el identificador del prompt.' :
@@ -161,7 +168,14 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
         });
       }
       setOpen(false); await resources.reload(); setPublicationRefresh((value) => value + 1);
-    } catch (reason) { setError(message(reason)); }
+    } catch (reason) {
+      setError(message(reason));
+      if (reason instanceof DraftSavedError) {
+        setOpen(false);
+        await resources.reload();
+        setPublicationRefresh((value) => value + 1);
+      }
+    }
     finally { setBusy(false); }
   }
   async function remove(item: Resource) {
@@ -170,14 +184,45 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
     try {
       if (kind === 'agents') await agentConfiguration.remove(item.id);
       else await configuration.removeResource(kind, item.id);
+      setSelected((previous) => previous.filter((id) => id !== item.id));
       await resources.reload();
     }
     catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
   }
   async function showTrash() {
-    setError('');
+    setError(''); setTrashResult(undefined);
     try { setTrash(await configuration.trash()); } catch (reason) { setError(message(reason)); }
+  }
+  async function removeSelected() {
+    const items = (resources.data ?? []).filter((item) => selected.includes(item.id));
+    if (!items.length || !window.confirm(`¿Mover ${items.length} elementos a la papelera? Podrás restaurarlos durante 15 días.`)) return;
+    setBusy(true); setError(''); setBulkSuccess('');
+    try {
+      const result = await deleteMultiple(items, (item) => kind === 'agents'
+        ? agentConfiguration.remove(item.id) : configuration.removeResource(kind, item.id),
+      (item) => item.name ?? item.slug ?? item.id);
+      setSelected(result.failures.map((item) => item.id));
+      if (result.deleted.length) setBulkSuccess(`${result.deleted.length} elementos movidos a la papelera.`);
+      if (result.failures.length) setError(
+        `${result.deleted.length} elementos movidos a la papelera. No se pudieron eliminar: ${result.failures.map((item) => item.message).join('; ')}`,
+      );
+      await resources.reload();
+    } finally { setBusy(false); }
+  }
+  async function emptyTrash() {
+    if (!window.confirm(`¿Eliminar definitivamente los elementos de la papelera de ${labels[kind]}? Sus historiales también se borrarán. Los elementos vinculados se conservarán.`)) return;
+    setBusy(true); setError(''); setTrashResult(undefined);
+    try {
+      const result = await configuration.emptyTrash(kind);
+      setTrashResult(result);
+      setTrash(await configuration.trash());
+    } catch (reason) {
+      const failure = message(reason);
+      try { setTrash(await configuration.trash()); setError(failure); }
+      catch (refreshError) { setError(`${failure} No se pudo actualizar la papelera: ${message(refreshError)}`); }
+    }
+    finally { setBusy(false); }
   }
   async function recover(item: Trash) {
     setBusy(true); setError('');
@@ -213,10 +258,21 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
       <Input type="search" maxLength={200} value={query}
         onChange={(event) => setQuery(event.target.value)} />
     </Field>}
-    <Notice error={resources.error || (!open ? error : '')} />
+    <Notice error={resources.error || (!open && trash === null ? error : '')}>{bulkSuccess}</Notice>
+    {role === 'administrator' && <BulkSelection visibleIds={(visibleResources ?? []).map((item) => item.id)}
+      selected={selected} onChange={setSelected} onDelete={() => void removeSelected()} disabled={busy} />}
     {!visibleResources ? <p>Cargando...</p> : <div className="grid gap-4 xl:grid-cols-2">
       {visibleResources.map((item) => <Card key={item.id}
         className={`border-l-4 ${item.is_draft ? 'border-l-amber-700' : 'border-l-emerald-700'}`}><CardContent className="space-y-3">
+        {role === 'administrator' && <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={selected.includes(item.id)} disabled={busy}
+            onChange={(event) => {
+              const checked = event.currentTarget.checked;
+              setSelected((previous) => checked
+                ? [...previous, item.id] : previous.filter((id) => id !== item.id));
+            }} />
+          Seleccionar {item.name ?? item.slug}
+        </label>}
         <h2 className="text-lg font-semibold">{(kind === 'skills' ? item.title || item.name : item.name) ?? item.slug}{item.version ? ` · v${item.version}` : ''}</h2>
         <div className="flex flex-wrap gap-2">
           <PublicationBadge state={item.is_draft ? 'draft' : 'published'} />
@@ -282,7 +338,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
                 placeholder="codebase, terminal" onChange={(e) => field('tools', e.target.value)} /></Field>
               <p className="text-xs text-slate-500">Las tools son metadatos. No conceden permisos ni ejecutan scripts automáticamente; el modelo lo configura el agente.</p>
             </details> : kind === 'prompts' ? <details className="space-y-3 rounded-lg border p-4">
-              <summary className="cursor-pointer font-medium">Datos generales</summary>
+              <summary className="cursor-pointer font-medium">1. Datos generales</summary>
               <Field label="Nombre"><Input required maxLength={100} value={form.name}
                 onInvalid={(e) => { e.currentTarget.closest('details')!.open = true; }}
                 onChange={(e) => field('name', e.target.value)} /></Field>
@@ -358,20 +414,21 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
 
             {kind === 'prompts' && <>
               <details className="space-y-3 rounded-lg border p-4">
-                <summary className="cursor-pointer font-medium">Herramientas y variables</summary>
+                <summary className="cursor-pointer font-medium">2. Herramientas y variables</summary>
                 <Field label="Tools: nombres separados por comas"><Input value={form.tools}
                   placeholder="codebase, terminal, github" onChange={(e) => field('tools', e.target.value)} /></Field>
                 <Field label="Variables: nombres o {{variable}}, separados por comas"><Input value={form.variables}
                   onChange={(e) => field('variables', e.target.value)} /></Field>
                 <p className="text-xs text-slate-500">El workflow aporta ticket_title, ticket_description, architecture_context, ticket, documentation, workspace_context y human_feedback. Las tools no conceden permisos; el modelo lo configura el agente.</p>
               </details>
-              <PromptTemplateFields type={form.promptType} value={form.promptSections} onChange={(key, text) =>
-                setForm((previous) => ({ ...previous, promptSections: { ...previous.promptSections, [key]: text } }))} />
-              <details className="space-y-3 rounded-lg border p-4">
-                <summary className="cursor-pointer font-medium">Salida y publicación</summary>
-                <Field label="Esquema JSON de salida (opcional)"><Textarea value={form.schema} onChange={(e) => field('schema', e.target.value)} /></Field>
-                <label className="flex gap-2"><input type="checkbox" checked={form.active} onChange={(e) => field('active', e.target.checked)} />Activo al publicar</label>
-              </details>
+              <PromptTemplateFields startIndex={3} type={form.promptType} value={form.promptSections} onChange={(key, text) =>
+                setForm((previous) => ({ ...previous, promptSections: { ...previous.promptSections, [key]: text } }))}>
+                {(nextIndex) => <details className="space-y-3 rounded-lg border p-4">
+                  <summary className="cursor-pointer font-medium">{nextIndex}. Salida y publicación</summary>
+                  <Field label="Esquema JSON de salida (opcional)"><Textarea value={form.schema} onChange={(e) => field('schema', e.target.value)} /></Field>
+                  <label className="flex gap-2"><input type="checkbox" checked={form.active} onChange={(e) => field('active', e.target.checked)} />Activo al publicar</label>
+                </details>}
+              </PromptTemplateFields>
             </>}
             {kind === 'skills' && <>
               <SkillTemplateFields value={form.skillSections} onChange={(key, text) =>
@@ -416,11 +473,16 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
       <DialogContent><DialogHeader><DialogTitle>Papelera</DialogTitle>
         <DialogDescription>Los elementos se conservan 15 días. La limpieza automática se ejecuta cada hora.</DialogDescription></DialogHeader>
         <Notice error={error} />
-        {trash?.filter((item) => item.kind === kind).map((item) => <div key={item.id} className="flex items-center justify-between gap-3">
+        {trashResult && <Notice>{trashResult.deleted} elementos eliminados definitivamente.</Notice>}
+        {trashResult?.blocked.map((item) => <p key={item.id} className="text-sm">{item.name}: {item.reason}</p>)}
+        {visibleTrash?.map((item) => <div key={item.id} className="flex items-center justify-between gap-3">
           <div>{item.name}<p className="text-xs">Caduca: {new Date(item.expires_at).toLocaleString()}</p></div>
-          <Button disabled={busy} onClick={() => void recover(item)}>Restaurar</Button>
+          <Button disabled={busy || !item.restorable} onClick={() => void recover(item)}>Restaurar</Button>
         </div>)}
-        {trash?.filter((item) => item.kind === kind).length === 0 && <p>La papelera está vacía.</p>}
+        {visibleTrash?.length === 0 && <p>La papelera está vacía.</p>}
+        <Button variant="destructive" disabled={busy || !visibleTrash?.length} onClick={() => void emptyTrash()}>
+          Vaciar papelera
+        </Button>
       </DialogContent>
     </Dialog>
   </div>;

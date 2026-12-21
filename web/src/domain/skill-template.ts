@@ -30,10 +30,10 @@ export const skillTemplateSections: {
   { title: '3. Procedimiento Paso a Paso', fields: [
     { key: 'inspection', label: '1. Inspección previa' },
     { key: 'model_generation', label: '2. Generación de capas: modelo' },
-    { key: 'schema_generation', label: '2. Generación de capas: esquemas Create, Update y Read' },
-    { key: 'router_generation', label: '2. Generación de capas: router y autenticación' },
-    { key: 'registration', label: '3. Registro' }, { key: 'testing', label: '4. Testing: casos a cubrir' },
-    { key: 'validation', label: '5. Validación: comando y resultado esperado' },
+    { key: 'schema_generation', label: '3. Generación de capas: esquemas Create, Update y Read' },
+    { key: 'router_generation', label: '4. Generación de capas: router y autenticación' },
+    { key: 'registration', label: '5. Registro' }, { key: 'testing', label: '6. Testing: casos a cubrir' },
+    { key: 'validation', label: '7. Validación: comando y resultado esperado' },
   ] },
   { title: '4. Criterios de Calidad', fields: [
     { key: 'type_quality', label: 'Tipos explícitos y validaciones' },

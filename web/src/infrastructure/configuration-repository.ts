@@ -71,4 +71,5 @@ export const configurationHttp: ConfigurationPort = {
   async removeResource(kind, id) { await api(`/${kind}/${id}`, { method: 'DELETE' }); },
   trash: () => api('/trash'),
   async restore(kind, id) { await api(`/trash/${kind}/${id}/restore`, { method: 'POST' }); },
+  emptyTrash: (kind) => api(`/trash/${kind}/empty`, { method: 'POST' }),
 };

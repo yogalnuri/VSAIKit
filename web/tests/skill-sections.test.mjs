@@ -36,6 +36,9 @@ test('skill template sections start collapsed and do not render old fields', () 
     '3. Procedimiento Paso a Paso', '4. Criterios de Calidad',
   ]);
   assert.ok(sections.every((match) => !/\bopen\b/.test(match[1])));
+  const procedure = html.match(/<details[^>]*><summary[^>]*>3\. Procedimiento Paso a Paso<\/summary>[\s\S]*?<\/details>/)[0];
+  assert.deepEqual([...procedure.matchAll(/<label>(\d+)\. /g)].map((match) => Number(match[1])),
+    [1, 2, 3, 4, 5, 6, 7]);
   assert.doesNotMatch(html, /old text|old metadata|Contenido anterior conservado/);
 });
 
@@ -81,6 +84,9 @@ test('skill editor groups general data, files and MCP into collapsible sections'
     '@/components/mcp-tool-picker': { MCPToolPicker: () => React.createElement('div', null, 'Selector MCP') },
     '@/components/publication-controls': { PublicationControls: wrapper },
     '@/components/publication-badge': { PublicationBadge: wrapper },
+    '@/components/bulk-selection': { BulkSelection: () => null },
+    '@/application/bulk-delete': { deleteMultiple: () => {} },
+    '@/application/publication-save': load('../src/application/publication-save.ts'),
   });
   const html = renderToStaticMarkup(React.createElement(component.ResourcePanel, {
     kind: 'skills', role: 'administrator',

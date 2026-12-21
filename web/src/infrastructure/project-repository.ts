@@ -1,10 +1,11 @@
 import type { ProjectRepository } from '@/application/projects';
 import type { ProjectAgentEffective, ProjectWorkflow } from '@/domain/projects';
 import { api } from './configuration-http';
+import { saveWithDraftFallback } from './publication-save';
 
 export const projectRepository: ProjectRepository = {
   save: async (id, changes) => {
-    await api(id ? `/projects/${id}` : '/projects', { method: id ? 'PUT' : 'POST', body: changes });
+    await saveWithDraftFallback(id ? `/projects/${id}` : '/projects', id ? 'PUT' : 'POST', changes);
   },
   remove: async (id) => { await api(`/projects/${id}`, { method: 'DELETE' }); },
   effectiveAgent: (projectId, agentId) =>

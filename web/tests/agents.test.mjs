@@ -40,9 +40,17 @@ test('Markdown template controls render inside response format without replacing
   } });
   const html = renderToStaticMarkup(createElement(component.exports.AgentTemplateFields, {
     value: { ...domain.exports.emptyAgentSections, legacy_instructions: 'Texto antiguo' }, onChange: () => {},
+    startIndex: 3,
     responseFormat: createElement('input', { type: 'file', 'aria-label': 'Plantilla Markdown' }),
   }));
   const sections = html.match(/<details\b[\s\S]*?<\/details>/g);
+  assert.deepEqual([...html.matchAll(/<summary[^>]*>(.*?)<\/summary>/g)].map((match) => match[1]), [
+    '3. Rol y Especialidad',
+    '4. Contexto del Proyecto y Convenciones',
+    '5. Flujo de Trabajo (Workflow)',
+    '6. Reglas y Guardrails (Límites)',
+    '7. Formato de Respuesta',
+  ]);
   assert.equal(sections.filter((section) => section.includes('Plantilla Markdown')).length, 1);
   const format = sections.find((section) => section.includes('Formato de Respuesta'));
   assert.match(format, /Plantilla Markdown/);

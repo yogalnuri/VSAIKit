@@ -153,6 +153,25 @@ class ProjectAssignmentService:
             raise ProjectAssignmentError("El recurso debe existir, estar publicado y activo para asignarlo al proyecto.")
         return item
 
+    async def validate_draft(self, assignments: ProjectAssignments) -> None:
+        references = {
+            ResourceType.AGENT: {item.agent_id for item in assignments.agents},
+            ResourceType.PROMPT: set(assignments.prompt_ids),
+            ResourceType.SKILL: set(assignments.skill_ids),
+            ResourceType.MCP: set(assignments.mcp_ids),
+        }
+        if assignments.system_prompt_id is not None:
+            references[ResourceType.PROMPT].add(assignments.system_prompt_id)
+        for assignment in assignments.agents:
+            references[ResourceType.AGENT].update(assignment.parent_ids)
+            if assignment.prompt_id is not None:
+                references[ResourceType.PROMPT].add(assignment.prompt_id)
+            references[ResourceType.SKILL].update(assignment.skill_ids)
+            references[ResourceType.MCP].update(assignment.mcp_ids)
+        for kind, ids in references.items():
+            for item_id in ids:
+                await self._authorize(kind, item_id)
+
     async def effective_agent(
         self, project_id: UUID, assignment: AgentAssignment, project_tools: dict[str, list[str]]
     ) -> EffectiveAgent:
@@ -239,14 +258,20 @@ class ProjectService:
     async def create(self, actor: AccessContext, data: ProjectWrite) -> Project:
         self._require_manager(actor)
         project_id = await self._repository.create_project(actor.user_id, data.name, data.description)
-        await self._assignments.validate(project_id, data.assignments)
+        if data.is_draft:
+            await self._assignments.validate_draft(data.assignments)
+        else:
+            await self._assignments.validate(project_id, data.assignments)
         await self._repository.replace_assignments(project_id, data)
         await self._repository.commit()
         return await self.get(actor, project_id)
 
     async def update(self, actor: AccessContext, project_id: UUID, data: ProjectWrite) -> Project:
         await self.get(actor, project_id, lock=True)
-        await self._assignments.validate(project_id, data.assignments)
+        if data.is_draft:
+            await self._assignments.validate_draft(data.assignments)
+        else:
+            await self._assignments.validate(project_id, data.assignments)
         await self._repository.replace_assignments(project_id, data)
         await self._repository.commit()
         return await self.get(actor, project_id)

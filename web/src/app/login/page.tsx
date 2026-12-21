@@ -19,7 +19,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   }
   const { sso } = await searchParams;
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <main className="dashboard-background flex min-h-screen items-center justify-center px-4 py-10 text-slate-900 dark:text-slate-100">
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
           <Image src={argosLogo} alt="" width={48} height={48} className="mx-auto mb-4 size-12 rounded-2xl" />

@@ -1,5 +1,12 @@
 type Options = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown };
 
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 export async function api<T>(path: string, options: Options = {}): Promise<T> {
   const isForm = options.body instanceof FormData;
   const body: BodyInit | undefined = options.body === undefined
@@ -19,8 +26,12 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
     const body: unknown = await response.json().catch(() => null);
     if (body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string') {
       detail = body.detail;
+    } else if (body && typeof body === 'object' && 'detail' in body && Array.isArray(body.detail)) {
+      const errors = body.detail.filter((item: unknown): item is { msg: string } =>
+        item !== null && typeof item === 'object' && 'msg' in item && typeof item.msg === 'string');
+      if (errors.length) detail = errors.map((item) => item.msg).join(' ');
     }
-    throw new Error(detail);
+    throw new ApiError(detail, response.status);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;

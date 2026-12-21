@@ -104,7 +104,7 @@ class AgentService:
         prompt = await self._repository.prompt_reference(prompt_id) if prompt_id else None
         if prompt_id is not None and (prompt is None or prompt.is_deleted):
             raise AgentInvalid("Prompt does not exist")
-        if prompt is not None and prompt.prompt_type != "user":
+        if prompt is not None and not draft and prompt.prompt_type != "user":
             raise AgentInvalid("El prompt asociado al agente debe ser de usuario.")
         if prompt is not None and not draft and (prompt.is_draft or not prompt.is_active):
             raise AgentInvalid("Prompt must be published and active")
@@ -113,9 +113,10 @@ class AgentService:
         values = dict(values)
         if values.get("allowed_mcp_ids") or values.get("mcp_tools_json"):
             raise AgentInvalid("Los MCP se seleccionan exclusivamente en la configuración del proyecto.")
-        self._validate_response_template(
-            values["role"], values.get("response_template", ""), values.get("response_template_name", ""),
-        )
+        if not values["is_draft"]:
+            self._validate_response_template(
+                values["role"], values.get("response_template", ""), values.get("response_template_name", ""),
+            )
         await self.validate_references(values["prompt_id"], values["is_draft"])
         values["allowed_mcp_ids"] = []
         values["mcp_tools_json"] = {}
@@ -131,10 +132,11 @@ class AgentService:
         if changes.get("allowed_mcp_ids") or changes.get("mcp_tools_json"):
             raise AgentInvalid("Los MCP se seleccionan exclusivamente en la configuración del proyecto.")
         changes.setdefault("is_draft", True)
-        self._validate_response_template(
-            changes.get("role", agent.role), changes.get("response_template", agent.response_template),
-            changes.get("response_template_name", agent.response_template_name),
-        )
+        if not changes["is_draft"]:
+            self._validate_response_template(
+                changes.get("role", agent.role), changes.get("response_template", agent.response_template),
+                changes.get("response_template_name", agent.response_template_name),
+            )
         expected = changes.pop("expected_version", None)
         source = changes.pop("source_version", agent.version)
         if expected is not None and expected != agent.version:

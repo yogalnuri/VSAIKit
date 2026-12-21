@@ -432,6 +432,14 @@ Al eliminar definitivamente el agente tras los 15 días se elimina también
 su historial. La purga de un prompt referenciado genera una nueva versión
 borrador del agente, conservando las versiones previas.
 
+En agentes, prompts, skills y proyectos se pueden seleccionar varios elementos
+y eliminarlos conjuntamente. Los tres primeros van a la papelera; los proyectos
+se eliminan directamente con sus asignaciones. Los administradores pueden
+vaciar la papelera de la sección mostrada, previa confirmación: se eliminan sus
+historiales y se conservan los elementos aún referenciados, indicando el motivo.
+Los elementos caducados que sigan bloqueados no se pueden restaurar, pero
+permanecen visibles hasta que se retiren sus referencias y se eliminen.
+
 #### Plantilla y versiones de prompts
 
 La modal de **Prompts** permite editar nombre, slug, descripción, tools y

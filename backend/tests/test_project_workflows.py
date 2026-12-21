@@ -90,4 +90,4 @@ async def test_project_update_cannot_remove_an_agent_used_by_a_workflow(monkeypa
         await require_workflow_agents_preserved(
             session, uuid4(), ProjectWrite(name="Project", agents=[{"agent_id": value["router_agent_id"]}]),
         )
-    assert exc.value.status_code == 409
+    assert exc.value.status_code == 422
