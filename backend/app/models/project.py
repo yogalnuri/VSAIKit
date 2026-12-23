@@ -20,6 +20,9 @@ class Project(Base):
     system_prompt_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("prompt_templates.id", ondelete="RESTRICT"), nullable=True
     )
+    rag_definition_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("rag_definitions.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
 
 class ProjectWorkflow(Base):

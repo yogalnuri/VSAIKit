@@ -2,11 +2,12 @@ import type { Agent, KnowledgeResult, KnowledgeScope, KnowledgeSource, LLMProvid
 import type { Resource } from '@/domain/resources';
 import type { Project } from '@/domain/projects';
 import type { Publication, PublicationKind, PublicationResources, PublishedVersion, InstallationPreview } from '@/domain/publications';
+import type { RagDefinition, RagDefinitionInput } from '@/domain/rag';
 
 export type ResourceKind = 'agents' | 'prompts' | 'skills';
 export type GroupResourceKind = 'agent' | 'prompt' | 'mcp' | 'skill' | 'project';
 export type Query =
-  | { kind: 'list'; resource: ResourceKind | 'llm-providers' | 'mcp-servers' | 'projects' | 'groups' | 'users' }
+  | { kind: 'list'; resource: ResourceKind | 'llm-providers' | 'mcp-servers' | 'projects' | 'groups' | 'users' | 'rags' }
   | { kind: 'mcp-page'; page: number; pageSize: number; group: 'local' | 'remote' | 'unconfigured'; query: string }
   | { kind: 'mcp-status' }
   | { kind: 'knowledge-sources'; scope: KnowledgeScope };
@@ -14,7 +15,7 @@ export type Skill = Resource & { name: string; title: string; is_active: boolean
 export type MCPPage = { items: MCPRegistryServer[]; total: number; page: number; page_size: number; kind: 'local' | 'remote' | 'unconfigured'; query: string };
 export type MCPStatus = { synced_at: string | null; last_error: string | null };
 type Lists = { agents: (Agent & Resource)[]; prompts: (Prompt & Resource)[]; skills: Skill[];
-  'llm-providers': LLMProvider[]; 'mcp-servers': MCPServer[]; projects: Project[]; groups: Group[]; users: Account[] };
+  'llm-providers': LLMProvider[]; 'mcp-servers': MCPServer[]; projects: Project[]; groups: Group[]; users: Account[]; rags: RagDefinition[] };
 export type QueryResult<Q extends Query> = Q extends { kind: 'list'; resource: infer R extends keyof Lists } ? Lists[R] :
   Q extends { kind: 'mcp-page' } ? MCPPage : Q extends { kind: 'mcp-status' } ? MCPStatus :
   Q extends { kind: 'knowledge-sources' } ? KnowledgeSource[] : never;
@@ -50,6 +51,10 @@ export interface ConfigurationPort {
   projectInstallationPreview(id: string): Promise<InstallationPreview>;
   publish(kind: PublicationKind, id: string, draftRevision: number): Promise<void>;
   knowledgePublication(scope: KnowledgeScope): Promise<Publication>;
+  ragDefinitions(): Promise<RagDefinition[]>;
+  createRagDefinition(input: RagDefinitionInput): Promise<RagDefinition>;
+  updateRagDefinition(id: string, input: RagDefinitionInput): Promise<RagDefinition>;
+  assignProjectRag(projectId: string, ragId: string | null): Promise<void>;
   knowledgePublishedVersions(scope: KnowledgeScope): Promise<PublishedVersion[]>;
   publishKnowledge(scope: KnowledgeScope, draftRevision: number): Promise<void>;
   identityProviders(): Promise<IdentityProviders>;

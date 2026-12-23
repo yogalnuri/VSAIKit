@@ -13,6 +13,7 @@ import type { KnowledgeResult, KnowledgeScope, KnowledgeSource } from '@/domain/
 import type { Role } from '@/application/configuration';
 import type { Project } from '@/domain/projects';
 import { PublicationControls } from '@/components/publication-controls';
+import { RagDefinitionsPanel } from '@/components/rag-definitions-panel';
 
 function sourceScope(source: Pick<KnowledgeSource, 'project_id' | 'agent_id'>): KnowledgeScope {
   return { project_id: source.project_id ?? undefined, agent_id: source.agent_id ?? undefined };
@@ -150,6 +151,7 @@ export function KnowledgePanel({ role = 'developer' }: { role?: Role }) {
   return (
     <div className="space-y-5">
       <Notice error={error || projects.error || agents.error}>{success}</Notice>
+      <RagDefinitionsPanel role={role} projects={projects.data ?? []} onAssigned={() => void projects.reload()} />
       <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
         <Field label="Proyecto del conocimiento"><select className={selectClass} value={projectId} onChange={(event) => {
           setProjectId(event.target.value); setAgentId(''); setResults(null); setError(''); setSuccess('');

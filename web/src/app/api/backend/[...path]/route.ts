@@ -44,6 +44,11 @@ function allowed(method: string, parts: string[]): boolean {
       (parts.length === 4 && ['agents', 'prompts', 'skills'].includes(id) &&
         uuid.test(action) && parts[3] === 'restore' && method === 'POST');
   }
+  if (resource === 'rags') {
+    if (parts.length === 1) return ['GET', 'POST'].includes(method);
+    if (parts.length === 2 && uuid.test(id)) return method === 'PUT';
+    return parts.length === 3 && id === 'projects' && uuid.test(action) && method === 'PUT';
+  }
   if (resource === 'resources') {
     return parts.length === 4 && id === 'project' && uuid.test(action) &&
       parts[3] === 'assignments' && method === 'GET';

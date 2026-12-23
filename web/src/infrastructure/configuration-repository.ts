@@ -30,6 +30,12 @@ export const configurationHttp: ConfigurationPort = {
     await api(`/knowledge/publication/publish?${knowledgeParams(scope)}`,
       { method: 'POST', body: { expected_draft_revision: draftRevision } });
   },
+  ragDefinitions: () => api('/rags'),
+  createRagDefinition: (input) => api('/rags', { method: 'POST', body: input }),
+  updateRagDefinition: (id, input) => api(`/rags/${encodeURIComponent(id)}`, { method: 'PUT', body: input }),
+  async assignProjectRag(projectId, ragId) {
+    await api(`/rags/projects/${encodeURIComponent(projectId)}`, { method: 'PUT', body: { rag_definition_id: ragId } });
+  },
   identityProviders: () => api('/auth/sso/admin/providers'),
   async saveIdentityProvider(id, body) {
     await api(id ? `/auth/sso/admin/providers/${encodeURIComponent(id)}` : '/auth/sso/admin/providers',
