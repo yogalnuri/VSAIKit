@@ -33,7 +33,19 @@ export function PublicationControls({ kind, id, scope, refresh = 0, disabled = f
 
   async function publish() {
     if (!status || status.draft_revision === null) return;
-    if (!window.confirm(`¿Publicar v${status.draft_version}? Sustituirá a la versión activa para los nuevos usos.`)) return;
+    let review = '';
+    if (kind === 'mcp-servers') {
+      const installCommand = (status.snapshot as { install_command?: string } | null)?.install_command;
+      if (installCommand) review = `\n\nComando de instalación que se mostrará a los usuarios para aprobación:\n${installCommand}`;
+    } else if (kind === 'projects' && id) {
+      try {
+        const preview = await configuration.projectInstallationPreview(id);
+        review = preview.requirements.length
+          ? `\n\nRequisitos de instalación que los usuarios deberán aprobar:\n${preview.requirements.map((item) => `- ${item.name}${item.command ? `: ${item.command}` : ''}`).join('\n')}`
+          : '\n\nEl proyecto no tiene requisitos de instalación.';
+      } catch (reason) { setError(message(reason)); return; }
+    }
+    if (!window.confirm(`¿Publicar v${status.draft_version}? Sustituirá a la versión activa para los nuevos usos.${review}`)) return;
     setBusy(true); setError('');
     try {
       if (kind === 'knowledge') await configuration.publishKnowledge(scope ?? {}, status.draft_revision);

@@ -31,7 +31,7 @@ import type { Resource } from '@/domain/resources';
 type Form = {
   name: string; description: string; role: string; prompt: string; mcp: string[];
   approval: boolean; schema: string;
-  format: SkillFormat; entrypoint: string; files: string; active: boolean;
+  format: SkillFormat; entrypoint: string; files: string; active: boolean; installCommand: string;
   tools: string; sections: AgentSections; routing: string;
   responseTemplate: string; responseTemplateName: string;
   slug: string; variables: string; promptSections: PromptSections;
@@ -50,6 +50,7 @@ function formFor(kind: Kind, item?: Resource): Form {
     schema: item?.output_schema_json ? JSON.stringify(item.output_schema_json, null, 2) : '',
     format: item?.format ?? 'agent_skill',
     entrypoint: item?.entrypoint ?? 'SKILL.md',
+    installCommand: item?.install_command ?? '',
     files: JSON.stringify(Object.fromEntries(
       Object.entries(item?.files ?? {}).filter(([path]) => path !== (item?.entrypoint ?? 'SKILL.md')),
     ), null, 2),
@@ -163,7 +164,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
           title: form.title, license: form.license, compatibility: form.compatibility,
           tools: [...new Set(form.tools.split(',').map((tool) => tool.trim()).filter(Boolean))],
           skill_sections: form.skillSections, format: form.format, entrypoint: form.entrypoint,
-          files: parseSkillFiles(form.files), is_active: form.active,
+          files: parseSkillFiles(form.files), is_active: form.active, install_command: form.installCommand,
           allowed_mcp_ids: form.mcp, mcp_tools_json: form.mcpTools,
         });
       }
@@ -444,6 +445,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
                 <Field label="Archivos auxiliares: ruta y contenido (JSON)"><Textarea rows={10} value={form.files} onChange={(e) => field('files', e.target.value)} /></Field>
                 <p className="text-xs text-slate-500">El backend genera el archivo principal desde los campos de la plantilla. Aquí solo se editan archivos auxiliares.</p>
                 <label className="flex gap-2"><input type="checkbox" checked={form.active} onChange={(e) => field('active', e.target.checked)} />Activo al publicar</label>
+                <Field label="Comando de instalación (opcional, una sola línea)"><Input maxLength={2048} value={form.installCommand} onChange={(e) => field('installCommand', e.target.value)} /></Field>
               </details>
               <details className="space-y-3 rounded-lg border p-4">
                 <summary className="cursor-pointer font-medium">Requisitos MCP</summary>

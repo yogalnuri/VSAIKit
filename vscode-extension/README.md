@@ -32,7 +32,16 @@ la barra de actividad como **AI Delivery**.
 4. Indica la carpeta relativa del proyecto para respuestas Markdown y pulsa
    **Instalar proyecto**. Se instalan y habilitan automáticamente los agentes,
    prompts, skills y demás recursos descargados.
-5. Se muestra solo el chat. Selecciona en él el agente con el que quieres hablar.
+5. Si el proyecto publica **pasos de instalación** (proveedores, servidores MCP
+   y skills), aparecen en el chat con un botón **Aprobar** por paso. Cada paso
+   es una decisión del usuario y puede aprobarse más tarde. Si el paso tiene un
+   comando (`command`), al aprobarlo se muestra y, tras confirmar, se ejecuta
+   en una terminal de VS Code. El chat permanece
+   bloqueado hasta aprobar todos los pasos. La aprobación se guarda en
+   `.argos/`, así que una instalación incompleta se reanuda al reabrir el
+   workspace. La extensión registra la aprobación; la configuración local de
+   MCP y la copia de skills todavía no se ejecutan automáticamente.
+6. Se muestra solo el chat. Selecciona en él el agente con el que quieres hablar.
    El chat utiliza su configuración descargada y su modelo local Ollama.
 
 Para cambiar de proyecto, ejecuta **AI Delivery: Eliminar proyecto local** en

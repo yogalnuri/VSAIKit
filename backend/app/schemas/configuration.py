@@ -1,12 +1,34 @@
+import re
 from datetime import datetime
 from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.skill_package import SkillFormat, validate_skill_package
 from app.domain.skill_template import FIELD_NAMES as SKILL_FIELDS, adapt_skill_document, render_skill_document
+
+# Los comandos de instalación se muestran y ejecutan en el cliente: nunca deben contener credenciales.
+_SECRET_IN_COMMAND = re.compile(
+    r"(?i)(token|passw(or)?d|pwd|secret|api[_-]?key|authorization|credentials?)\s*[=:]"
+    r"|\bbearer\s+\S|--?(token|passw(or)?d|secret|api[_-]?key)[\s=]+\S"
+    r"|://[^\s/@]+:[^\s/@]+@"
+)
+
+
+def check_install_command(value: str | None) -> str | None:
+    if value is None:
+        return value
+    if any(char in value for char in ("\r", "\n")):
+        raise ValueError("El comando de instalación debe ser una sola línea.")
+    if _SECRET_IN_COMMAND.search(value):
+        raise ValueError("El comando de instalación no debe contener credenciales; configúralas en local.")
+    return value
+
+
+InstallCommand = Annotated[str, AfterValidator(check_install_command)]
+InstallCommandUpdate = Annotated[str | None, AfterValidator(check_install_command)]
 
 class Schema(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
@@ -124,6 +146,7 @@ class MCPServerCreate(Schema):
     registry_id: UUID | None = None
     transport_type: Literal["stdio", "sse", "streamable-http"]
     command_or_url: str = Field(min_length=1, max_length=2048)
+    install_command: InstallCommand = Field(default="", max_length=2048)
     args_json: list[str] = Field(default_factory=list)
     env_vars_json: dict[str, str] = Field(default_factory=dict)
     enabled_tools_json: list[str] = Field(default_factory=list)
@@ -158,6 +181,7 @@ class MCPServerUpdate(UpdateSchema):
     registry_id: UUID | None = None
     transport_type: Literal["stdio", "sse", "streamable-http"] | None = None
     command_or_url: str | None = Field(default=None, min_length=1, max_length=2048)
+    install_command: InstallCommandUpdate = Field(default=None, max_length=2048)
     args_json: list[str] | None = None
     env_vars_json: dict[str, str] | None = None
     enabled_tools_json: list[str] | None = None
@@ -329,6 +353,7 @@ class SkillCreate(SkillMetadata):
     format: SkillFormat
     entrypoint: str = Field(min_length=1, max_length=512)
     files: dict[str, str]
+    install_command: InstallCommand = Field(default="", max_length=2048)
     is_active: bool = True
 
     @model_validator(mode="after")
@@ -379,6 +404,7 @@ class SkillUpdate(UpdateSchema):
     format: SkillFormat | None = None
     entrypoint: str | None = Field(default=None, min_length=1, max_length=512)
     files: dict[str, str] | None = None
+    install_command: InstallCommandUpdate = Field(default=None, max_length=2048)
     is_active: bool | None = None
 
 

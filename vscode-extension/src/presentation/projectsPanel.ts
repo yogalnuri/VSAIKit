@@ -2,7 +2,13 @@ import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { ProjectsService } from '../application/projects';
-import { MAX_PROMPT_LENGTH, type ChatMessage, type ProjectStatus } from '../domain/projects';
+import {
+  MAX_PROMPT_LENGTH,
+  pendingRequirements,
+  requirementKey,
+  type ChatMessage,
+  type ProjectStatus,
+} from '../domain/projects';
 import { record } from '../domain/types';
 
 function requireString(message: Record<string, unknown>, key: string): string {
@@ -60,6 +66,27 @@ export class ProjectsPanel {
     this.context.subscriptions.push(panel);
   }
 
+  /** Runs a step's install command in a terminal only after the user confirms the full command; approval is recorded after that. */
+  private async approveRequirement(key: string): Promise<void> {
+    const status = await this.service.status();
+    const requirement =
+      status.kind === 'none'
+        ? undefined
+        : status.bundle.installation?.requirements.find((item) => requirementKey(item) === key);
+    if (requirement?.command) {
+      const choice = await vscode.window.showWarningMessage(
+        `Se ejecutará en la terminal de VS Code:\n\n${requirement.command}`,
+        { modal: true },
+        'Ejecutar y aprobar'
+      );
+      if (choice !== 'Ejecutar y aprobar') return;
+      const terminal = vscode.window.createTerminal({ name: `Argos · ${requirement.name}` });
+      terminal.show();
+      terminal.sendText(requirement.command, true);
+    }
+    await this.service.approveRequirement(key);
+  }
+
   private html(webview: vscode.Webview): string {
     const nonce = randomBytes(16).toString('base64');
     const css = webview.asWebviewUri(vscode.Uri.joinPath(this.mediaRoot, 'base.css'));
@@ -95,6 +122,11 @@ export class ProjectsPanel {
       </section>
       <section id="chat-box" class="box" hidden>
         <h3>Chat con agente</h3>
+        <section id="install-steps" class="box" hidden>
+          <h4>Pasos de instalación</h4>
+          <p id="install-pending" class="notice"></p>
+          <ul id="requirement-list"></ul>
+        </section>
         <p id="chat-empty" class="notice" hidden>No hay agentes con instrucciones disponibles para chatear.</p>
         <label for="chat-agent">Agente</label>
         <select id="chat-agent"></select>
@@ -119,6 +151,9 @@ export class ProjectsPanel {
         break;
       case 'install':
         await this.service.install(requireString(message, 'directory'));
+        break;
+      case 'approveRequirement':
+        await this.approveRequirement(requireString(message, 'key'));
         break;
       case 'chat':
         await this.chat(requireString(message, 'agentId'), requireString(message, 'content'));
@@ -198,8 +233,25 @@ export class ProjectsPanel {
     if (status.kind === 'none') return { status: 'none', projects, projectsError, chats };
     const { bundle } = status;
     const base = { status: status.kind, project: bundle.project, projects: [], chats };
+    const installation = bundle.installation;
+    const pending = new Set(
+      status.kind === 'installed'
+        ? pendingRequirements(bundle, status.manifest).map(requirementKey)
+        : (installation?.requirements ?? []).map(requirementKey)
+    );
     return {
       ...base,
+      installation: installation && {
+        prompt: installation.prompt,
+        requirements: installation.requirements.map((requirement) => ({
+          key: requirementKey(requirement),
+          name: requirement.name,
+          kind: requirement.kind,
+          action: requirement.action,
+          command: requirement.command,
+          approved: !pending.has(requirementKey(requirement)),
+        })),
+      },
       agents: bundle.agents.map((agent) => ({
         id: agent.id,
         name: agent.name,

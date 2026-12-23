@@ -12,6 +12,68 @@ from app.identity import projects
 from app.models import AgentConfig, KnowledgeChunk, MCPServerConfig, PromptTemplate, SkillPackage
 
 
+from app.schemas.configuration import check_install_command
+from app.services.projects import build_installation, draft_installation
+from app.schemas.project import ProjectInstallRequirement
+
+
+def test_installation_version_changes_with_requirements():
+    provider = ProjectInstallRequirement(kind="provider", id=uuid4(), name="OpenAI", action="Verificar acceso.")
+    base = build_installation("Demo", [provider])
+    same = build_installation("Demo", [provider])
+    extended = build_installation("Demo", [provider, ProjectInstallRequirement(
+        kind="skill", id=uuid4(), name="Skill", action="Instalar la skill Skill en el workspace.")])
+
+    assert base.version == same.version
+    assert base.version != extended.version
+    assert "[provider] OpenAI" in base.prompt
+
+
+@pytest.mark.parametrize("command", [
+    "npx server --token=abc", "pip install x --password hunter2", "curl -H 'Authorization: Bearer abc'",
+    "git clone https://user:pass@example.com/repo", "tool --api-key sk-1",
+])
+def test_install_command_rejects_credentials(command):
+    with pytest.raises(ValueError, match="credenciales"):
+        check_install_command(command)
+
+
+def test_install_command_accepts_plain_command_and_empty_value():
+    assert check_install_command("npm install -g tool@1.2") == "npm install -g tool@1.2"
+    assert check_install_command("") == ""
+
+
+@pytest.mark.asyncio
+async def test_draft_installation_lists_commands_and_checks_access_before_reading():
+    mcp_id, skill_id = uuid4(), uuid4()
+    servers = [SimpleNamespace(id=mcp_id, name="Docs", install_command="npx docs-mcp")]
+    skills = [SimpleNamespace(id=skill_id, name="Review", install_command="")]
+    session = MagicMock()
+    session.scalars = AsyncMock(side_effect=[
+        SimpleNamespace(all=lambda: servers), SimpleNamespace(all=lambda: skills),
+    ])
+    snapshot = {"name": "Demo", "allowed_mcp_ids": [str(mcp_id)], "skill_ids": [str(skill_id)]}
+    authorized = []
+
+    async def authorize(resource_type, resource_id):
+        authorized.append((resource_type, resource_id))
+
+    preview = await draft_installation(session, snapshot, authorize)
+
+    assert {(item.kind, item.command) for item in preview.requirements} == {
+        ("mcp_server", "npx docs-mcp"), ("skill", ""),
+    }
+    assert set(authorized) == {(ResourceType.MCP, mcp_id), (ResourceType.SKILL, skill_id)}
+
+    async def deny(resource_type, resource_id):
+        raise HTTPException(status_code=403, detail="denied")
+
+    session.scalars.reset_mock()
+    with pytest.raises(HTTPException):
+        await draft_installation(session, snapshot, deny)
+    session.scalars.assert_not_called()
+
+
 @pytest.mark.asyncio
 async def test_project_bundle_includes_complete_authorized_snapshot_without_mcp_credentials(monkeypatch):
     project_id, owner, agent_id, prompt_id, skill_id, mcp_id = (uuid4() for _ in range(6))
@@ -46,10 +108,12 @@ async def test_project_bundle_includes_complete_authorized_snapshot_without_mcp_
         (SkillPackage, skill_id): SimpleNamespace(
             id=skill_id, name="skill", title="Skill", description=None, format="agent_skill",
             entrypoint="SKILL.md", files={"SKILL.md": "# Skill"}, tools=[], mcp_tools_json={},
+            install_command="npx skill-installer add skill",
         ),
         (MCPServerConfig, mcp_id): SimpleNamespace(
             id=mcp_id, name="MCP", description="", transport_type="stdio", enabled_tools_json=["read"],
             command_or_url="sensitive-command", args_json=["sensitive-argument"], env_vars_json={"TOKEN": "secret"},
+            install_command="npx mcp-install",
         ),
     }
     step_id = uuid4()

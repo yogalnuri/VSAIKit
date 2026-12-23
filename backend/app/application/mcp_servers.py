@@ -28,12 +28,12 @@ class MCPServer:
     created_at: datetime
     updated_at: datetime
     is_draft: bool = False
+    install_command: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)
 class RegistryItem:
     id: UUID
-    registry_name: str
     title: str
     description: str
     version: str

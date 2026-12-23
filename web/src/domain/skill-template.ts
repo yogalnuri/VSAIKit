@@ -48,4 +48,5 @@ export type SkillChanges = {
   tools: string[]; skill_sections: SkillSections;
   allowed_mcp_ids: string[]; mcp_tools_json: Record<string, string[]>;
   format: SkillFormat; entrypoint: string; files: Record<string, string>; is_active: boolean; is_draft: boolean;
+  install_command?: string;
 };

@@ -20,10 +20,11 @@ from app.models import AgentConfig, KnowledgeChunk, LLMProvider, MCPServerConfig
 from app.models.project import Project, ProjectAgent, ProjectAgentParent, ProjectWorkflow
 from app.schemas.project import (
     ProjectAgentEffective, ProjectBundle, ProjectBundleAgent, ProjectBundleMCP, ProjectBundleProvider,
-    ProjectBundlePrompt, ProjectBundleSkill, ProjectBundleKnowledgeChunk, ProjectCreateOrUpdate, ProjectRead, ProjectWrite,
+    ProjectBundlePrompt, ProjectBundleSkill, ProjectBundleKnowledgeChunk, ProjectCreateOrUpdate,
+    ProjectRead, ProjectWrite,
 )
 from app.services.projects import (
-    Authorize, effective_schema, project_read_schema, project_write_data,
+    Authorize, effective_schema, project_installation, project_read_schema, project_write_data,
 )
 from app.schemas.project_workflow import ProjectWorkflowDefinition, ProjectWorkflowRead, ProjectWorkflowUpdate
 from app.infrastructure.publications import PublicationStore
@@ -383,6 +384,7 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
             id=skill.id, name=skill.name, title=skill.title, description=skill.description,
             format=skill.format, entrypoint=skill.entrypoint, files=dict(skill.files),
             tools=list(skill.tools), mcp_tools_json=dict(skill.mcp_tools_json),
+            install_command=skill.install_command,
         ))
     mcp_servers = []
     for mcp_id in mcp_ids:
@@ -392,6 +394,7 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
         mcp_servers.append(ProjectBundleMCP(
             id=server.id, name=server.name, description=server.description,
             transport_type=server.transport_type, enabled_tools=list(server.enabled_tools_json),
+            install_command=server.install_command,
         ))
     workflows = (await session.scalars(
         select(ProjectWorkflow).where(ProjectWorkflow.project_id == item_id).order_by(ProjectWorkflow.created_at)
@@ -414,5 +417,5 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
     return ProjectBundle(
         project=project_read_schema(data), agents=agents, prompts=prompts, skills=skills,
         mcp_servers=mcp_servers, providers=providers, workflows=[workflow_schema(item) for item in workflows],
-        knowledge=knowledge,
+        knowledge=knowledge, installation=project_installation(data.name, providers, mcp_servers, skills),
     )

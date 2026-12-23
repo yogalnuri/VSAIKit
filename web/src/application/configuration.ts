@@ -1,7 +1,7 @@
 import type { Agent, KnowledgeResult, KnowledgeScope, KnowledgeSource, LLMProvider, LLMProviderModel, MCPRegistryServer, MCPServer, MCPTool, Prompt } from '@/domain/configuration';
 import type { Resource } from '@/domain/resources';
 import type { Project } from '@/domain/projects';
-import type { Publication, PublicationKind, PublicationResources, PublishedVersion } from '@/domain/publications';
+import type { Publication, PublicationKind, PublicationResources, PublishedVersion, InstallationPreview } from '@/domain/publications';
 
 export type ResourceKind = 'agents' | 'prompts' | 'skills';
 export type GroupResourceKind = 'agent' | 'prompt' | 'mcp' | 'skill' | 'project';
@@ -47,6 +47,7 @@ export type IdentityProviders = { providers: IdentityProvider[]; redirect_uri: s
 export interface ConfigurationPort {
   publication<K extends PublicationKind>(kind: K, id: string): Promise<Publication<PublicationResources[K]>>;
   publishedVersions(kind: PublicationKind, id: string): Promise<PublishedVersion[]>;
+  projectInstallationPreview(id: string): Promise<InstallationPreview>;
   publish(kind: PublicationKind, id: string, draftRevision: number): Promise<void>;
   knowledgePublication(scope: KnowledgeScope): Promise<Publication>;
   knowledgePublishedVersions(scope: KnowledgeScope): Promise<PublishedVersion[]>;

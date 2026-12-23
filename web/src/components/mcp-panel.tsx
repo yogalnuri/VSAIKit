@@ -22,12 +22,12 @@ type EnvRow = { key: string; value: string };
 type Tool = { name: string; description: string | null };
 type ServerForm = {
   name: string; description: string; deployment_type: 'local' | 'remote'; registry_id: string | null;
-  transport_type: MCPServer['transport_type']; command_or_url: string;
+  transport_type: MCPServer['transport_type']; command_or_url: string; install_command: string;
   args: string; tools: string; env: EnvRow[]; headers: EnvRow[]; is_active: boolean;
 };
 const empty: ServerForm = {
   name: '', description: '', deployment_type: 'local', registry_id: null,
-  transport_type: 'stdio', command_or_url: '', args: '[]', tools: '[]', env: [], headers: [], is_active: false,
+  transport_type: 'stdio', command_or_url: '', install_command: '', args: '[]', tools: '[]', env: [], headers: [], is_active: false,
 };
 
 function stringArray(raw: string, label: string): string[] {
@@ -86,6 +86,7 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
       setRegistry(undefined);
       setForm(server ? {
         name: server.name, transport_type: server.transport_type, command_or_url: server.command_or_url,
+        install_command: server.install_command ?? '',
         description: server.description ?? '', registry_id: server.registry_id ?? null,
         deployment_type: server.deployment_type ?? (server.transport_type === 'stdio' ? 'local' : 'remote'),
         args: JSON.stringify(server.args_json, null, 2), tools: JSON.stringify(server.enabled_tools_json, null, 2),
@@ -130,6 +131,7 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
       const headers = secretRows(form.headers, editing?.headers_json);
       const body = {
         name: form.name, transport_type: form.transport_type, command_or_url: form.command_or_url,
+        install_command: form.install_command,
         description: form.description, deployment_type: form.deployment_type, registry_id: form.registry_id,
         args_json: stringArray(form.args, 'Argumentos'), enabled_tools_json: stringArray(form.tools, 'Herramientas'),
         env_vars_json: env, headers_json: headers, is_active: form.is_active,
@@ -245,6 +247,7 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
               try { setForm({ ...form, transport_type: transportType(e.target.value) }); } catch (reason) { setError(message(reason)); }
             }}><option value="stdio" disabled={form.deployment_type === 'remote'}>stdio</option><option value="sse">SSE</option><option value="streamable-http">Streamable HTTP</option></select></Field>
             <Field label={form.transport_type === 'stdio' ? 'Comando de la aplicación ya instalada en el backend' : 'URL del servidor MCP'}><Input required maxLength={2048} value={form.command_or_url} onChange={(e) => setForm({ ...form, command_or_url: e.target.value })} /></Field>
+            <Field label="Comando de instalación (opcional, una sola línea)"><Input maxLength={2048} value={form.install_command} onChange={(e) => setForm({ ...form, install_command: e.target.value })} /></Field>
             <Field label="Argumentos (array JSON)"><Textarea rows={3} value={form.args} onChange={(e) => setForm({ ...form, args: e.target.value })} /></Field>
             <Field label="Herramientas habilitadas (array JSON)"><Textarea rows={3} value={form.tools} onChange={(e) => setForm({ ...form, tools: e.target.value })} /></Field>
             <fieldset className="space-y-2"><legend className="text-sm font-medium">Variables de entorno</legend>

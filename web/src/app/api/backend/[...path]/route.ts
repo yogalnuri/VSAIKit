@@ -15,6 +15,7 @@ function allowed(method: string, parts: string[]): boolean {
     if (!['agents', 'prompts', 'skills', 'mcp-servers', 'projects'].includes(id) || !uuid.test(action)) return false;
     if (parts.length === 3) return method === 'GET';
     return parts.length === 4 && ((parts[3] === 'versions' && method === 'GET') ||
+      (parts[3] === 'installation' && id === 'projects' && method === 'GET') ||
       (parts[3] === 'publish' && method === 'POST'));
   }
   if (resource === 'auth') {

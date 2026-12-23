@@ -10,6 +10,8 @@ import {
   downloadFiles,
   effectivePrompt,
   installFiles,
+  pendingRequirements,
+  requirementKey,
   responseDirectory,
 } from '../domain/projects';
 import type { ProjectWorkflow } from '../domain/workflows';
@@ -83,7 +85,23 @@ export class ProjectsService {
       selected_agent_ids: current.bundle.agents.map((agent) => agent.id),
       prompt_overrides: {},
       response_output_dir: normalized,
+      installation_version: current.bundle.installation?.version,
+      approved_requirements: [],
     };
+    await this.store.write(installFiles(current.bundle, manifest));
+    return { kind: 'installed', bundle: current.bundle, manifest };
+  }
+
+  /** Records the user's approval of one installation requirement; agents stay blocked until all are approved. */
+  async approveRequirement(key: string): Promise<ProjectStatus> {
+    const current = await this.requireInstalled();
+    const requirement = current.bundle.installation?.requirements.find(
+      (item) => requirementKey(item) === key
+    );
+    if (!requirement) throw new Error('El requisito no pertenece al proyecto.');
+    const approved = current.manifest.approved_requirements ?? [];
+    if (approved.includes(key)) return { kind: 'installed', bundle: current.bundle, manifest: current.manifest };
+    const manifest = { ...current.manifest, approved_requirements: [...approved, key] };
     await this.store.write(installFiles(current.bundle, manifest));
     return { kind: 'installed', bundle: current.bundle, manifest };
   }
@@ -150,6 +168,8 @@ export class ProjectsService {
 
   async chatWithAgent(agentId: string, messages: ChatMessage[]): Promise<string> {
     const current = await this.requireInstalled();
+    if (pendingRequirements(current.bundle, current.manifest).length > 0)
+      throw new Error('Completa la instalación del proyecto antes de usar sus agentes.');
     const agent = current.bundle.agents.find((item) => item.id === agentId);
     if (!agent) throw new Error('El agente no pertenece al proyecto.');
     const template = agent.role === 'subagente_tipo_1' ? agent.response_template : '';

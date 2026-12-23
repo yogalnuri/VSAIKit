@@ -1,8 +1,10 @@
 """Compatibility and HTTP-schema mapping for project operations."""
 
 from datetime import datetime
-from uuid import UUID
+from hashlib import sha256
+from uuid import NAMESPACE_URL, UUID, uuid5
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.projects import (
@@ -12,9 +14,68 @@ from app.application.projects import (
 from app.composition import project_assignment_service
 from app.domain.authorization import ResourceType
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
-from app.models import AgentConfig, PromptTemplate, SkillPackage
+from app.models import AgentConfig, LLMProvider, MCPServerConfig, PromptTemplate, SkillPackage
 from app.models.project import Project
-from app.schemas.project import ProjectAgentAssignment, ProjectAgentEffective, ProjectRead, ProjectWrite
+from app.schemas.project import (
+    ProjectAgentAssignment,
+    ProjectAgentEffective,
+    ProjectInstallation,
+    ProjectInstallRequirement,
+    ProjectRead,
+    ProjectWrite,
+)
+
+
+def build_installation(project_name: str, requirements: list[ProjectInstallRequirement]) -> ProjectInstallation:
+    """Build the installation prompt; the version hash changes whenever the requirements change."""
+    lines = [f"Instala los requisitos del proyecto {project_name} antes de usar sus agentes.", "Pide aprobación para cada paso y no omitas ninguno."]
+    for item in requirements:
+        lines.append(f"- [{item.kind}] {item.name}: {item.action}")
+        if item.command:
+            lines.append(f"  Comando: {item.command}")
+    prompt = "\n".join(lines)
+    digest = sha256("|".join(f"{item.kind}:{item.id}:{item.name}:{item.command}" for item in requirements).encode()).hexdigest()[:16]
+    return ProjectInstallation(version=digest, prompt=prompt, requirements=requirements)
+
+
+def installation_requirements(providers, mcp_servers, skills) -> list[ProjectInstallRequirement]:
+    """Requisitos de instalación a partir de proveedores, MCPs y skills (objetos con id, name, kind o command)."""
+    return [
+        ProjectInstallRequirement(kind="provider", id=uuid5(NAMESPACE_URL, provider.kind), name=provider.display_name, action=f"Verificar acceso al proveedor {provider.display_name}.")
+        for provider in providers
+    ] + [
+        ProjectInstallRequirement(kind="mcp_server", id=server.id, name=server.name, action=f"Configurar y arrancar el MCP {server.name} en local.", command=server.install_command)
+        for server in mcp_servers
+    ] + [
+        ProjectInstallRequirement(kind="skill", id=skill.id, name=skill.name, action=f"Instalar la skill {skill.name} en el workspace.", command=skill.install_command)
+        for skill in skills
+    ]
+
+
+def project_installation(project_name: str, providers, mcp_servers, skills) -> ProjectInstallation:
+    return build_installation(project_name, installation_requirements(providers, mcp_servers, skills))
+
+
+async def draft_installation(session: AsyncSession, snapshot: dict, authorize=None) -> ProjectInstallation:
+    """Vista previa de instalación del borrador: asignaciones directas y de agentes, sin fusionar agentes estándar.
+    Si se pasa `authorize`, se comprueba el acceso a cada MCP y skill antes de mostrar sus nombres."""
+    agents = snapshot.get("agents", [])
+    skill_ids = {*snapshot.get("skill_ids", []), *(skill for item in agents for skill in item.get("skill_ids", []))}
+    mcp_ids = {
+        *snapshot.get("allowed_mcp_ids", []), *snapshot.get("mcp_tools_json", {}),
+        *(mcp for item in agents for mcp in [*item.get("allowed_mcp_ids", []), *item.get("mcp_tools_json", {})]),
+    }
+    if authorize is not None:
+        for skill_id in skill_ids:
+            await authorize(ResourceType.SKILL, UUID(str(skill_id)))
+        for mcp_id in mcp_ids:
+            await authorize(ResourceType.MCP, UUID(str(mcp_id)))
+    providers = (await session.scalars(
+        select(LLMProvider).where(LLMProvider.kind.in_(snapshot.get("provider_kinds", [])))
+    )).all() if snapshot.get("provider_kinds") else []
+    servers = (await session.scalars(select(MCPServerConfig).where(MCPServerConfig.id.in_([UUID(str(item)) for item in mcp_ids])))).all() if mcp_ids else []
+    skills = (await session.scalars(select(SkillPackage).where(SkillPackage.id.in_([UUID(str(item)) for item in skill_ids])))).all() if skill_ids else []
+    return project_installation(snapshot.get("name", ""), providers, servers, skills)
 
 
 def assignment_data(value: ProjectAgentAssignment) -> AgentAssignment:

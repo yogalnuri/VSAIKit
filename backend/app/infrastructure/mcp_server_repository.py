@@ -24,6 +24,7 @@ def _snapshot(server: MCPServerConfig) -> MCPServer:
         server.transport_type, server.command_or_url, list(server.args_json), dict(server.env_vars_json),
         list(server.enabled_tools_json), dict(server.headers_json), server.is_active,
         list(server.discovered_tools_json), server.created_at, server.updated_at, server.is_draft,
+        install_command=server.install_command,
     )
 
 

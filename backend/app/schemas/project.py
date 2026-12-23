@@ -159,6 +159,7 @@ class ProjectBundleSkill(BaseModel):
     files: dict[str, str]
     tools: list[str]
     mcp_tools_json: dict[str, list[str]]
+    install_command: str
 
 
 class ProjectBundleMCP(BaseModel):
@@ -167,6 +168,7 @@ class ProjectBundleMCP(BaseModel):
     description: str
     transport_type: str
     enabled_tools: list[str]
+    install_command: str
 
 
 class ProjectBundleKnowledgeChunk(BaseModel):
@@ -177,8 +179,24 @@ class ProjectBundleKnowledgeChunk(BaseModel):
     chunk_index: int | None
 
 
+class ProjectInstallRequirement(BaseModel):
+    kind: Literal["provider", "mcp_server", "skill"]
+    id: UUID
+    name: str
+    action: str
+    command: str = ""
+
+
+class ProjectInstallation(BaseModel):
+    """Installation prompt and requirements derived from the published project; `version` changes when they do."""
+
+    version: str
+    prompt: str
+    requirements: list[ProjectInstallRequirement]
+
+
 class ProjectBundle(BaseModel):
-    """Installable snapshot of a project. Secrets, API keys and connection commands/URLs are never included."""
+    """Installable snapshot of a project. Secrets, API keys and connection URLs are never included; install commands are shown to the user for approval."""
 
     bundle_version: Literal[2] = 2
     project: ProjectRead
@@ -189,3 +207,4 @@ class ProjectBundle(BaseModel):
     providers: list[ProjectBundleProvider]
     workflows: list[ProjectWorkflowRead]
     knowledge: list[ProjectBundleKnowledgeChunk]
+    installation: ProjectInstallation | None = None

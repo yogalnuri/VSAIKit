@@ -8,6 +8,7 @@ export type Resource = {
   output_schema_json?: Record<string, unknown> | null; is_active?: boolean;
   prompt_id?: string | null; allowed_mcp_ids?: string[];
   requires_approval?: boolean; routing_instructions?: string; format?: SkillFormat; entrypoint?: string; files?: Record<string, string>;
+  install_command?: string;
   response_template?: string; response_template_name?: string;
   is_draft: boolean; template_content: string; can_modify?: boolean;
   tools?: string[]; agent_sections?: AgentSections;

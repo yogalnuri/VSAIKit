@@ -24,7 +24,10 @@ import {
   ProjectBundle,
   effectivePrompt,
   installFiles,
+  parseInstallManifest,
   parseProjectBundle,
+  pendingRequirements,
+  requirementKey,
   safeRelativePath,
 } from '../src/domain/projects';
 import { parseProjectWorkflows, type ProjectWorkflow } from '../src/domain/workflows';
@@ -398,6 +401,52 @@ test('split prompts use the project SYSTEM and agent USER with local overrides',
     project: { ...raw.project, system_prompt_id: 'pr1' },
     prompts: [userPrompt],
   }));
+});
+
+test('install requirements block until every step is approved', () => {
+  const raw = completeBundle();
+  const bundle = parseProjectBundle({
+    ...raw,
+    installation: {
+      version: 'v1',
+      prompt: 'Instala',
+      requirements: [
+        { kind: 'mcp_server', id: 'm1', name: 'MCP', action: 'Configurar' },
+        { kind: 'skill', id: 's1', name: 'Skill', action: 'Copiar' },
+      ],
+    },
+  });
+  const key = requirementKey(bundle.installation!.requirements[0]);
+  assert.equal(key, 'mcp_server:m1');
+  const manifest = parseInstallManifest({
+    project_id: bundle.project.id,
+    selected_agent_ids: [],
+    prompt_overrides: {},
+    installation_version: 'v1',
+  });
+  assert.deepEqual(manifest.approved_requirements, []);
+  assert.equal(pendingRequirements(bundle, manifest).length, 2);
+  const partial = { ...manifest, approved_requirements: [key] };
+  assert.equal(pendingRequirements(bundle, partial).length, 1);
+  assert.throws(() =>
+    parseProjectBundle({ ...raw, installation: { version: 'v1', prompt: 'x', requirements: [{ kind: 'bad', id: 'a', name: 'a', action: 'a' }] } })
+  );
+});
+
+test('install requirements keep their command and default it to empty', () => {
+  const bundle = parseProjectBundle({
+    ...completeBundle(),
+    installation: {
+      version: 'v1',
+      prompt: 'Instala',
+      requirements: [
+        { kind: 'mcp_server', id: 'm1', name: 'MCP', action: 'Configurar', command: 'npx -y server' },
+        { kind: 'skill', id: 's1', name: 'Skill', action: 'Copiar' },
+      ],
+    },
+  });
+  assert.equal(bundle.installation!.requirements[0].command, 'npx -y server');
+  assert.equal(bundle.installation!.requirements[1].command, '');
 });
 
 test('accepts current backend bundles without the removed model catalog', () => {

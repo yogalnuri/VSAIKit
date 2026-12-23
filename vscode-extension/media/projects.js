@@ -18,6 +18,32 @@
     return node;
   };
 
+  /** Renders the install steps; returns true while any mandatory step is still unapproved. */
+  function renderRequirements(state) {
+    const requirements = state.installation ? state.installation.requirements : [];
+    const pending = requirements.filter((requirement) => !requirement.approved);
+    byId('install-steps').hidden = !requirements.length;
+    byId('install-pending').textContent = pending.length
+      ? `Quedan ${pending.length} paso(s) por aprobar. El chat se habilitará cuando estén todos aprobados.`
+      : 'Todos los pasos de instalación están aprobados.';
+    byId('requirement-list').replaceChildren(
+      ...requirements.map((requirement) => {
+        const item = element('li', '', `${requirement.name}: ${requirement.action}`);
+        if (requirement.command) item.append(' ', element('code', '', requirement.command));
+        if (requirement.approved) {
+          item.append(' ', element('em', '', '(aprobado)'));
+        } else {
+          const button = element('button', '', 'Aprobar');
+          button.type = 'button';
+          button.onclick = () => send('approveRequirement', { key: requirement.key });
+          item.append(' ', button);
+        }
+        return item;
+      })
+    );
+    return pending.length > 0;
+  }
+
   function renderChat(state) {
     const usable = state.agents.filter(
       (agent) => agent.promptId || agent.hasResponseTemplate || agent.hasAgentInstructions
@@ -33,10 +59,11 @@
     );
     if (usable.some((agent) => agent.id === previous)) select.value = previous;
     const hasAgent = usable.length > 0;
+    const blocked = renderRequirements(state);
     byId('chat-empty').hidden = hasAgent;
-    select.disabled = !hasAgent || chatPending;
-    byId('chat-input').disabled = !hasAgent || chatPending;
-    byId('chat-send').disabled = !hasAgent || chatPending;
+    select.disabled = !hasAgent || chatPending || blocked;
+    byId('chat-input').disabled = !hasAgent || chatPending || blocked;
+    byId('chat-send').disabled = !hasAgent || chatPending || blocked;
     const log = byId('chat-log');
     log.replaceChildren(
       ...(state.chats[select.value] || []).map((message) => {

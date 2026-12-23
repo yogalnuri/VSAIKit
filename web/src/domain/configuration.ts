@@ -20,6 +20,7 @@ export type Prompt = {
 
 export type MCPServer = {
   id: string; name: string; transport_type: 'stdio' | 'sse' | 'streamable-http'; command_or_url: string;
+  install_command?: string;
   args_json: string[]; env_vars_json: Record<string, string>; enabled_tools_json: string[]; is_active: boolean;
   description?: string; deployment_type?: 'local' | 'remote'; registry_id?: string | null;
   headers_json?: Record<string, string>; discovered_tools_json?: MCPTool[];

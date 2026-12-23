@@ -14,3 +14,7 @@ export type Publication<T = unknown> = {
   snapshot: T | null;
 };
 export type PublishedVersion = { version: number; published_at: string; snapshot: unknown };
+export type InstallationPreview = {
+  version: string; prompt: string;
+  requirements: { kind: string; id: string; name: string; action: string; command: string }[];
+};

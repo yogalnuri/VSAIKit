@@ -21,6 +21,7 @@ class SkillPackage(ResourceLifecycle, Base):
     description: Mapped[str | None] = mapped_column(Text)
     format: Mapped[str] = mapped_column(String(32), nullable=False)
     entrypoint: Mapped[str] = mapped_column(String(512), nullable=False)
+    install_command: Mapped[str] = mapped_column(String(2048), default="", server_default="")
     files: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     title: Mapped[str] = mapped_column(String(200), default="", server_default="")

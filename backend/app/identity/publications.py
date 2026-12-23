@@ -19,9 +19,9 @@ from app.infrastructure.publications import PublicationStore
 from app.models import AgentConfig, MCPServerConfig, PromptTemplate, SkillPackage
 from app.models.project import Project
 from app.schemas.configuration import AgentUpdate, MCPServerUpdate, PromptUpdate, SkillUpdate
-from app.schemas.project import ProjectWrite
+from app.schemas.project import ProjectInstallation, ProjectWrite
 from app.schemas.project_workflow import ProjectWorkflowDefinition
-from app.services.projects import project_write_data
+from app.services.projects import draft_installation, project_write_data
 from app.identity.models import IdentityUser
 from app.composition import project_service
 from app.application.projects import ProjectConflict, ProjectForbidden, ProjectNotFound
@@ -76,6 +76,16 @@ async def publication_versions(kind: Kind, resource_id: UUID, session: DB, ident
     row = await require_publication(kind, resource_id, session, identity, actor)
     store = await ensure_baseline(kind, row, session)
     return await store.versions(kind, resource_id)
+
+
+@router.get("/projects/{resource_id}/installation", response_model=ProjectInstallation)
+async def project_installation_preview(resource_id: UUID, session: DB, identity: Session, actor: CurrentUser):
+    row = await require_publication("projects", resource_id, session, identity, actor)
+    store = await ensure_baseline("projects", row, session)
+    state = await store.find("projects", resource_id)
+    return await draft_installation(
+        session, (state.draft_snapshot if state else None) or {}, resource_authorizer(identity, actor)
+    )
 
 
 def update_payload(schema: Any, snapshot: dict[str, Any]) -> Any:

@@ -20,6 +20,7 @@ function queryPath(query: Query): string {
 export const configurationHttp: ConfigurationPort = {
   publication: (kind, id) => api(`/publications/${kind}/${id}`),
   publishedVersions: (kind, id) => api(`/publications/${kind}/${id}/versions`),
+  projectInstallationPreview: (id) => api(`/publications/projects/${id}/installation`),
   async publish(kind, id, draftRevision) {
     await api(`/publications/${kind}/${id}/publish`, { method: 'POST', body: { expected_draft_revision: draftRevision } });
   },
