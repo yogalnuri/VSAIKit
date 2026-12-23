@@ -5,7 +5,8 @@ import { saveWithDraftFallback } from './publication-save';
 
 export const projectRepository: ProjectRepository = {
   save: async (id, changes) => {
-    await saveWithDraftFallback(id ? `/projects/${id}` : '/projects', id ? 'PUT' : 'POST', changes);
+    const saved = await saveWithDraftFallback<{ id: string }>(id ? `/projects/${id}` : '/projects', id ? 'PUT' : 'POST', changes);
+    return saved.id;
   },
   remove: async (id) => { await api(`/projects/${id}`, { method: 'DELETE' }); },
   effectiveAgent: (projectId, agentId) =>

@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { Field, Notice, selectClass, useResource } from '@/components/configuration-common';
 import { MCPToolPicker } from '@/components/mcp-tool-picker';
 import { ProjectWorkflows } from '@/components/project-workflows';
+import { RagPublishPrompt } from '@/components/rag-publish-prompt';
 import { PublicationControls } from '@/components/publication-controls';
 import { PublicationBadge } from '@/components/publication-badge';
 import { BulkSelection } from '@/components/bulk-selection';
@@ -37,7 +38,10 @@ export function ProjectsPanel() {
   const skills = useResource({ kind: 'list', resource: 'skills' });
   const providers = useResource({ kind: 'list', resource: 'llm-providers' });
   const servers = useResource({ kind: 'list', resource: 'mcp-servers' });
+  const rags = useResource({ kind: 'list', resource: 'rags' });
   const [query, setQuery] = useState('');
+  const [ragId, setRagId] = useState('');
+  const [initialRagId, setInitialRagId] = useState('');
   const [form, setForm] = useState<ProjectChanges>(empty);
   const [editing, setEditing] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -51,6 +55,7 @@ export function ProjectsPanel() {
   const [assignError, setAssignError] = useState('');
   const [draftRevision, setDraftRevision] = useState<number>();
   const [publicationRefresh, setPublicationRefresh] = useState(0);
+  const [ragPromptProject, setRagPromptProject] = useState<Project>();
   const [publishedVersion, setPublishedVersion] = useState<number>();
   const [selected, setSelected] = useState<string[]>([]);
   const resourceError = agents.error || prompts.error || skills.error || providers.error || servers.error;
@@ -69,6 +74,7 @@ export function ProjectsPanel() {
   const skillName = (id: string) => skills.data?.find((skill) => skill.id === id)?.title ||
     skills.data?.find((skill) => skill.id === id)?.name || `Skill no disponible: ${id}`;
   const serverName = (id: string) => servers.data?.find((server) => server.id === id)?.name ?? `MCP no disponible: ${id}`;
+  const ragOf = (projectId: string) => rags.data?.find((rag) => rag.project_ids.includes(projectId));
 
   async function edit(project?: Project) {
     setBusy(true); setError(''); setDraftRevision(undefined); setPublishedVersion(undefined);
@@ -76,6 +82,8 @@ export function ProjectsPanel() {
       const publication = project ? await configuration.publication('projects', project.id) : undefined;
       const working = publication?.snapshot ?? project;
       setEditing(project?.id ?? null);
+      const currentRag = project ? ragOf(project.id) : undefined;
+      setRagId(currentRag?.id ?? ''); setInitialRagId(currentRag?.id ?? '');
       setDraftRevision(project ? publication?.draft_revision ?? 0 : undefined);
       setPublishedVersion(project ? publication?.published_version ?? 0 : undefined);
       setForm(working ? structuredClone({
@@ -113,10 +121,11 @@ export function ProjectsPanel() {
     }
     setBusy(true); setError(''); setSuccess('');
     try {
-      await projectConfiguration.save(editing, { ...form, is_draft: draft,
+      const projectId = await projectConfiguration.save(editing, { ...form, is_draft: draft,
         expected_draft_revision: draftRevision, expected_published_version: publishedVersion });
+      if (ragId !== initialRagId) await configuration.assignProjectRag(projectId, ragId || null);
       setOpen(false); setSuccess(draft ? 'Borrador guardado.' : 'Proyecto publicado.');
-      await projects.reload(); setPublicationRefresh((value) => value + 1);
+      await Promise.all([projects.reload(), rags.reload()]); setPublicationRefresh((value) => value + 1);
     } catch (reason) {
       setError(message(reason));
       if (reason instanceof DraftSavedError) {
@@ -210,6 +219,7 @@ export function ProjectsPanel() {
         <h2 className="text-xl font-semibold">{project.name}</h2>
         <PublicationBadge state={project.is_draft ? 'draft' : 'published'} />
         <p className="whitespace-pre-wrap text-sm text-slate-600">{project.description}</p>
+        <p className="text-sm text-slate-600">RAG: {ragOf(project.id)?.name ?? 'Sin RAG asignado'}</p>
         <div className="flex flex-wrap gap-2">
           <Badge variant="secondary">{project.agents.length} agentes</Badge>
           <Badge variant="secondary">{project.prompt_ids.length} prompts</Badge>
@@ -229,11 +239,13 @@ export function ProjectsPanel() {
           <Button variant="destructive" disabled={busy} onClick={() => void remove(project)}>Eliminar</Button>
         </div>
         <PublicationControls kind="projects" id={project.id} refresh={publicationRefresh} disabled={busy}
-          onPublished={async () => { await projects.reload(); setPublicationRefresh((value) => value + 1); }} />
+          onPublished={async () => { await projects.reload(); setPublicationRefresh((value) => value + 1); setRagPromptProject(project); }} />
       </CardContent></Card>)}
+    {ragPromptProject && <RagPublishPrompt project={ragPromptProject} onClose={() => setRagPromptProject(undefined)}
+      onAssigned={() => void projects.reload()} />}
     {workflowProject && <ProjectWorkflows project={workflowProject} agentName={agentName} onClose={() => {
       setWorkflowProject(undefined); setPublicationRefresh((value) => value + 1);
-    }} />}
+    }} onPublished={() => { setWorkflowProject(undefined); setRagPromptProject(workflowProject); }} />}
     <Dialog open={open} onOpenChange={(value) => { if (!busy) setOpen(value); }}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader><DialogTitle>{editing ? 'Modificar proyecto' : 'Nuevo proyecto'}</DialogTitle>
@@ -253,6 +265,14 @@ export function ProjectsPanel() {
               <summary className="cursor-pointer font-medium">Datos generales</summary>
               <Field label="Nombre"><Input required maxLength={200} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>
               <Field label="Descripción"><Textarea maxLength={10000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field>
+              <Field label="RAG">
+                <select className={selectClass} value={ragId}
+                  onChange={(event) => setRagId(event.target.value)}>
+                  <option value="">Sin RAG</option>
+                  {rags.data?.map((rag) => <option key={rag.id} value={rag.id}>{rag.name}</option>)}
+                </select>
+              </Field>
+              <p className="text-xs text-slate-500">Los RAG se crean y gestionan en la pestaña RAGs.</p>
               <Field label="Carpeta para respuestas Markdown"><Input maxLength={260} value={form.response_output_dir}
                 placeholder="documentacion/respuestas" onChange={(event) => setForm({ ...form, response_output_dir: event.target.value })} /></Field>
               <p className="text-xs text-slate-500">Ruta relativa al proyecto; también puedes cambiarla localmente en VS Code.</p>

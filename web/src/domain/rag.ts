@@ -1,3 +1,5 @@
+export const DEFAULT_RAG_URL = 'http://localhost:8765';
+
 export interface RagDefinition {
   id: string;
   name: string;
@@ -5,6 +7,7 @@ export interface RagDefinition {
   base_url: string;
   embedding_model: string;
   project_count: number;
+  project_ids: string[];
 }
 
 export interface RagDefinitionInput {

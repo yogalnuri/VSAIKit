@@ -10,9 +10,9 @@ import { useServices } from '@/components/services-context';
 import { message } from '@/application/configuration';
 import type { Role } from '@/application/configuration';
 import type { Project } from '@/domain/projects';
-import type { RagDefinition, RagDefinitionInput } from '@/domain/rag';
+import { DEFAULT_RAG_URL, type RagDefinition, type RagDefinitionInput } from '@/domain/rag';
 
-const emptyForm: RagDefinitionInput = { name: '', description: '', base_url: 'http://localhost:8765' };
+const emptyForm: RagDefinitionInput = { name: '', description: '', base_url: DEFAULT_RAG_URL };
 
 function RagForm({ initial, busy, onSubmit, onCancel }: {
   initial: RagDefinitionInput; busy: boolean; onSubmit: (input: RagDefinitionInput) => Promise<void>; onCancel?: () => void;
@@ -77,6 +77,18 @@ export function RagDefinitionsPanel({ role, projects, onAssigned }: {
         </div>
         <p className="text-sm">{rag.description || 'Sin descripción'}</p>
         <p className="break-all text-sm text-slate-500">{rag.base_url} · {rag.embedding_model}</p>
+        <div className="space-y-1 text-sm">
+          <p className="font-medium">Proyectos asignados</p>
+          {rag.project_ids.length === 0 && <p className="text-slate-500">Ninguno</p>}
+          {rag.project_ids.map((projectId) => <div key={projectId} className="flex flex-wrap items-center gap-2">
+            <span>{projects.find((project) => project.id === projectId)?.name ?? projectId}</span>
+            {canManage && <Button type="button" variant="outline" disabled={busy} onClick={() => run(async () => {
+              await configuration.assignProjectRag(projectId, null);
+              onAssigned();
+              return 'RAG quitado del proyecto.';
+            })}>Quitar</Button>}
+          </div>)}
+        </div>
         {canManage && <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" disabled={busy} onClick={() => setEditingId(rag.id)}>Editar</Button>
           <select className={selectClass + ' max-w-xs'} value={targetProject} disabled={busy}

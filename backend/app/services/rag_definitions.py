@@ -18,25 +18,34 @@ class RagDefinitionConflict(ValueError):
     pass
 
 
-def _read(definition: RagDefinition, project_count: int) -> RagDefinitionRead:
+def _read(definition: RagDefinition, project_ids: list[UUID]) -> RagDefinitionRead:
     return RagDefinitionRead(
         id=definition.id,
         name=definition.name,
         description=definition.description,
         base_url=definition.base_url,
         embedding_model=definition.embedding_model,
-        project_count=project_count,
+        project_count=len(project_ids),
+        project_ids=project_ids,
     )
+
+
+async def _project_ids_by_rag(session: AsyncSession, rag_ids: list[UUID]) -> dict[UUID, list[UUID]]:
+    if not rag_ids:
+        return {}
+    rows = await session.execute(
+        select(Project.rag_definition_id, Project.id).where(Project.rag_definition_id.in_(rag_ids))
+    )
+    grouped: dict[UUID, list[UUID]] = {}
+    for rag_id, project_id in rows.all():
+        grouped.setdefault(rag_id, []).append(project_id)
+    return grouped
 
 
 async def list_rag_definitions(session: AsyncSession) -> list[RagDefinitionRead]:
-    rows = await session.execute(
-        select(RagDefinition, func.count(Project.id))
-        .outerjoin(Project, Project.rag_definition_id == RagDefinition.id)
-        .group_by(RagDefinition.id)
-        .order_by(RagDefinition.name)
-    )
-    return [_read(definition, count) for definition, count in rows.all()]
+    definitions = (await session.scalars(select(RagDefinition).order_by(RagDefinition.name))).all()
+    grouped = await _project_ids_by_rag(session, [definition.id for definition in definitions])
+    return [_read(definition, grouped.get(definition.id, [])) for definition in definitions]
 
 
 async def _ensure_unique_name(session: AsyncSession, name: str, current_id: UUID | None) -> None:
@@ -66,7 +75,7 @@ async def create_rag_definition(
     except IntegrityError as exc:
         await session.rollback()
         raise RagDefinitionConflict("Ya existe un RAG con ese nombre.") from exc
-    return _read(definition, 0)
+    return _read(definition, [])
 
 
 async def update_rag_definition(
@@ -77,8 +86,8 @@ async def update_rag_definition(
         raise RagDefinitionNotFound("RAG no encontrado.")
     await _ensure_unique_name(session, normalize_rag_name(payload.name), rag_id)
     _apply(definition, payload)
-    count = await session.scalar(select(func.count(Project.id)).where(Project.rag_definition_id == rag_id))
-    return _read(definition, count or 0)
+    grouped = await _project_ids_by_rag(session, [rag_id])
+    return _read(definition, grouped.get(rag_id, []))
 
 
 async def assign_project_rag(session: AsyncSession, project: Project, rag_definition_id: UUID | None) -> None:

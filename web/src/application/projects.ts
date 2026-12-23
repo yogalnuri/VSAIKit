@@ -1,7 +1,7 @@
 import type { ProjectAgentEffective, ProjectChanges, ProjectWorkflow, WorkflowDefinition } from '@/domain/projects';
 
 export interface ProjectRepository {
-  save(id: string | null, changes: ProjectChanges): Promise<void>;
+  save(id: string | null, changes: ProjectChanges): Promise<string>;
   remove(id: string): Promise<void>;
   effectiveAgent(projectId: string, agentId: string): Promise<ProjectAgentEffective>;
   workflows(projectId: string): Promise<ProjectWorkflow[]>;
@@ -12,8 +12,8 @@ export interface ProjectRepository {
 export class ProjectConfiguration {
   constructor(private readonly repository: ProjectRepository) {}
 
-  async save(id: string | null, changes: ProjectChanges): Promise<void> {
-    await this.repository.save(id, changes);
+  async save(id: string | null, changes: ProjectChanges): Promise<string> {
+    return this.repository.save(id, changes);
   }
 
   async remove(id: string): Promise<void> {

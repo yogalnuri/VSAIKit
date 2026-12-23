@@ -20,6 +20,7 @@ class RagDefinitionRead(BaseModel):
     base_url: str
     embedding_model: str
     project_count: int
+    project_ids: list[UUID] = Field(default_factory=list)
 
 
 class ProjectRagAssign(BaseModel):

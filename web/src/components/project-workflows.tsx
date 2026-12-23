@@ -16,8 +16,8 @@ function newStep(): WorkflowStep {
   return { id: crypto.randomUUID(), name: '', instructions: '', agent_ids: [], transitions: [] };
 }
 
-export function ProjectWorkflows({ project, agentName, onClose }: {
-  project: Project; agentName: (id: string) => string; onClose: () => void;
+export function ProjectWorkflows({ project, agentName, onClose, onPublished }: {
+  project: Project; agentName: (id: string) => string; onClose: () => void; onPublished?: () => void;
 }) {
   const { projectConfiguration, configuration } = useServices();
   const [workflows, setWorkflows] = useState<ProjectWorkflow[]>();
@@ -81,6 +81,7 @@ export function ProjectWorkflows({ project, agentName, onClose }: {
       }
       setForm(undefined); setEditing(undefined);
       setPublicationRefresh((value) => value + 1);
+      if (published) onPublished?.();
     } catch (reason) {
       setError(published ? `Proyecto publicado, pero no se pudieron actualizar los flujos: ${message(reason)}` :
         saved && publish ? `Flujo guardado en borrador, pero no se pudo publicar el proyecto: ${message(reason)}` : message(reason));
@@ -115,6 +116,7 @@ export function ProjectWorkflows({ project, agentName, onClose }: {
         onPublished={async () => {
           setWorkflows(await projectConfiguration.workflows(project.id));
           setPublicationRefresh((value) => value + 1);
+          onPublished?.();
         }} />
       {!workflows && !error && <p role="status">Cargando flujos...</p>}
       {!form && workflows && <div className="space-y-3">

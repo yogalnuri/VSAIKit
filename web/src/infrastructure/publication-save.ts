@@ -1,11 +1,11 @@
 import { DraftSavedError } from '@/application/publication-save';
 import { api, ApiError } from './configuration-http';
 
-export async function saveWithDraftFallback(
+export async function saveWithDraftFallback<T = unknown>(
   path: string, method: 'POST' | 'PATCH' | 'PUT', body: { is_draft?: boolean },
-): Promise<void> {
+): Promise<T> {
   try {
-    await api(path, { method, body });
+    return await api<T>(path, { method, body });
   } catch (reason) {
     if (!(reason instanceof ApiError) || reason.status !== 422 || body.is_draft !== false) throw reason;
     try {
