@@ -195,8 +195,16 @@ class ProjectInstallation(BaseModel):
     requirements: list[ProjectInstallRequirement]
 
 
+class ProjectBundleRag(BaseModel):
+    """RAG assigned to the project. Only the base URL is shared; the access token is configured locally in the extension."""
+
+    id: UUID
+    name: str
+    base_url: str
+
+
 class ProjectBundle(BaseModel):
-    """Installable snapshot of a project. Secrets, API keys and connection URLs are never included; install commands are shown to the user for approval."""
+    """Installable snapshot of a project. Secrets and API keys are never included; install commands are shown to the user for approval."""
 
     bundle_version: Literal[2] = 2
     project: ProjectRead
@@ -207,4 +215,5 @@ class ProjectBundle(BaseModel):
     providers: list[ProjectBundleProvider]
     workflows: list[ProjectWorkflowRead]
     knowledge: list[ProjectBundleKnowledgeChunk]
+    rag: ProjectBundleRag | None = None
     installation: ProjectInstallation | None = None

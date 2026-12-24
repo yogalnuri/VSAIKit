@@ -18,9 +18,10 @@ from app.identity.models import IdentityUser
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
 from app.models import AgentConfig, KnowledgeChunk, LLMProvider, MCPServerConfig, PromptTemplate, SkillPackage
 from app.models.project import Project, ProjectAgent, ProjectAgentParent, ProjectWorkflow
+from app.models.rag import RagDefinition
 from app.schemas.project import (
     ProjectAgentEffective, ProjectBundle, ProjectBundleAgent, ProjectBundleMCP, ProjectBundleProvider,
-    ProjectBundlePrompt, ProjectBundleSkill, ProjectBundleKnowledgeChunk, ProjectCreateOrUpdate,
+    ProjectBundlePrompt, ProjectBundleRag, ProjectBundleSkill, ProjectBundleKnowledgeChunk, ProjectCreateOrUpdate,
     ProjectRead, ProjectWrite,
 )
 from app.services.projects import (
@@ -411,11 +412,18 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
             chunk_index=chunk.metadata_json.get("chunk_index"),
         ) for chunk in chunks
     ]
+    rag = None
+    project_row = await session.get(Project, item_id)
+    if project_row is not None and project_row.rag_definition_id is not None:
+        definition = await session.get(RagDefinition, project_row.rag_definition_id)
+        if definition is None:
+            raise HTTPException(status_code=409, detail="El RAG del proyecto ya no está disponible.")
+        rag = ProjectBundleRag(id=definition.id, name=definition.name, base_url=definition.base_url)
     await resource_authorizer(identity, actor)(ResourceType.PROJECT, item_id)
     for agent in agents:
         await resource_authorizer(identity, actor)(ResourceType.AGENT, agent.id)
     return ProjectBundle(
         project=project_read_schema(data), agents=agents, prompts=prompts, skills=skills,
         mcp_servers=mcp_servers, providers=providers, workflows=[workflow_schema(item) for item in workflows],
-        knowledge=knowledge, installation=project_installation(data.name, providers, mcp_servers, skills),
+        knowledge=knowledge, rag=rag, installation=project_installation(data.name, providers, mcp_servers, skills),
     )

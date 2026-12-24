@@ -48,8 +48,13 @@ export class ProjectsService {
   constructor(
     private readonly backend: ProjectsBackend,
     private readonly store: ProjectStore,
-    private readonly chat: AgentChat
+    private readonly chat: AgentChat,
+    private readonly environment: () => Promise<Record<string, string>> = async () => ({})
   ) {}
+
+  private async writeInstall(bundle: ProjectBundle, manifest: InstallManifest): Promise<void> {
+    await this.store.write(installFiles(bundle, manifest, await this.environment()));
+  }
 
   listAccessible(): Promise<ProjectSummary[]> {
     return this.backend.listAccessible();
@@ -88,7 +93,7 @@ export class ProjectsService {
       installation_version: current.bundle.installation?.version,
       approved_requirements: [],
     };
-    await this.store.write(installFiles(current.bundle, manifest));
+    await this.writeInstall(current.bundle, manifest);
     return { kind: 'installed', bundle: current.bundle, manifest };
   }
 
@@ -102,7 +107,7 @@ export class ProjectsService {
     const approved = current.manifest.approved_requirements ?? [];
     if (approved.includes(key)) return { kind: 'installed', bundle: current.bundle, manifest: current.manifest };
     const manifest = { ...current.manifest, approved_requirements: [...approved, key] };
-    await this.store.write(installFiles(current.bundle, manifest));
+    await this.writeInstall(current.bundle, manifest);
     return { kind: 'installed', bundle: current.bundle, manifest };
   }
 
@@ -112,7 +117,7 @@ export class ProjectsService {
     if (agentIds.some((id) => !known.has(id)))
       throw new Error('Algún agente no pertenece al proyecto.');
     const manifest = { ...current.manifest, selected_agent_ids: [...new Set(agentIds)] };
-    await this.store.write(installFiles(current.bundle, manifest));
+    await this.writeInstall(current.bundle, manifest);
     return { kind: 'installed', bundle: current.bundle, manifest };
   }
 
@@ -128,7 +133,7 @@ export class ProjectsService {
       ...current.manifest,
       prompt_overrides: { ...current.manifest.prompt_overrides, [promptId]: text },
     };
-    await this.store.write(installFiles(current.bundle, manifest));
+    await this.writeInstall(current.bundle, manifest);
     return { kind: 'installed', bundle: current.bundle, manifest };
   }
 
@@ -137,7 +142,7 @@ export class ProjectsService {
     const overrides = { ...current.manifest.prompt_overrides };
     delete overrides[promptId];
     const manifest = { ...current.manifest, prompt_overrides: overrides };
-    await this.store.write(installFiles(current.bundle, manifest));
+    await this.writeInstall(current.bundle, manifest);
     return { kind: 'installed', bundle: current.bundle, manifest };
   }
 
@@ -145,7 +150,7 @@ export class ProjectsService {
     const current = await this.requireInstalled();
     const normalized = responseDirectory(directory);
     const manifest = { ...current.manifest, response_output_dir: normalized };
-    await this.store.write(installFiles(current.bundle, manifest));
+    await this.writeInstall(current.bundle, manifest);
     return { kind: 'installed', bundle: current.bundle, manifest };
   }
 

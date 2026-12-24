@@ -108,7 +108,19 @@ export interface ProjectBundle {
   providers?: BundleProvider[];
   workflows?: ProjectWorkflow[];
   knowledge?: BundleKnowledgeChunk[];
+  rag?: BundleRag | null;
   installation?: BundleInstallation;
+}
+
+/** Name of the MCP server entry that gives agents access to the project's RAG. */
+export const RAG_MCP_NAME = 'argos-rag';
+/** Environment variable holding the RAG token; the token is never written to mcp.json. */
+export const RAG_TOKEN_ENV = 'ARGOS_RAG_TOKEN';
+
+export interface BundleRag {
+  id: string;
+  name: string;
+  base_url: string;
 }
 
 export type InstallRequirementKind = 'provider' | 'mcp_server' | 'skill';
@@ -448,6 +460,22 @@ function parseKnowledge(value: unknown): BundleKnowledgeChunk {
   };
 }
 
+function parseRag(value: unknown): BundleRag | null {
+  if (value === undefined || value === null) return null;
+  const item = record(value);
+  if (!item) throw new Error(INVALID);
+  const baseUrl = text(item, 'base_url');
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new Error(INVALID);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(INVALID);
+  if (url.username || url.password) throw new Error(INVALID);
+  return { id: text(item, 'id'), name: text(item, 'name'), base_url: baseUrl };
+}
+
 function requireFields(value: unknown, fields: string[]): void {
   const item = record(value);
   if (!item || fields.some((field) => !(field in item))) throw new Error(INVALID);
@@ -516,6 +544,7 @@ export function parseProjectBundle(value: unknown): ProjectBundle {
     providers: version === 2 ? list(root.providers, parseProvider) : undefined,
     workflows: version === 2 ? parseProjectWorkflows(root.workflows) : undefined,
     knowledge: version === 2 ? list(root.knowledge, parseKnowledge) : undefined,
+    rag: version === 2 ? parseRag(root.rag) : undefined,
     installation: version === 2 ? parseInstallation(root.installation) : undefined,
   };
   if (
@@ -614,11 +643,27 @@ export function downloadFiles(bundle: ProjectBundle): Record<string, string> {
 /** Files written on install: manifest, MCP servers, and skill files under skills/<name>/. */
 export function installFiles(
   bundle: ProjectBundle,
-  manifest: InstallManifest
+  manifest: InstallManifest,
+  environment: Record<string, string> = {}
 ): Record<string, string> {
+  const servers: Record<string, unknown>[] = bundle.mcp_servers.map((server) => ({ ...server }));
+  if (bundle.rag) {
+    servers.push({
+      id: RAG_MCP_NAME,
+      name: RAG_MCP_NAME,
+      description: `RAG del proyecto: ${bundle.rag.name}`,
+      transport_type: 'rag',
+      enabled_tools: [],
+      install_command: null,
+      env: {
+        ARGOS_RAG_URL: bundle.rag.base_url,
+        [RAG_TOKEN_ENV]: environment[RAG_TOKEN_ENV] ?? `\${env:${RAG_TOKEN_ENV}}`,
+      },
+    });
+  }
   const files: Record<string, string> = {
     'manifest.json': JSON.stringify(manifest, null, 2),
-    'mcp.json': JSON.stringify({ servers: bundle.mcp_servers }, null, 2),
+    'mcp.json': JSON.stringify({ servers }, null, 2),
   };
   for (const skill of bundle.skills) {
     if (!SAFE_NAME.test(skill.name)) throw new Error(`Nombre de skill no permitido: ${skill.name}`);

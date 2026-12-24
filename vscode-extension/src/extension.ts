@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ExtensionLogger } from './infrastructure/logger';
 import { AccountPanel } from './presentation/accountPanel';
@@ -11,6 +12,7 @@ import { SsoLogin } from './application/sso';
 import { createLoopbackCallbackListener } from './infrastructure/loopbackCallback';
 import { createPkcePair } from './infrastructure/pkce';
 import { WorkspaceProjectStore } from './infrastructure/workspaceProjectStore';
+import { readEnvFile } from './infrastructure/envFile';
 import {
   activateAccount,
   backendOrigin,
@@ -27,8 +29,9 @@ import {
 } from './providers/backendProvider';
 import { LocalGenkitProvider } from './providers/localGenkitProvider';
 import {
-  AnthropicAdapter,
   apiKeySecretName,
+  GENKIT_CLOUD_PROVIDERS,
+  GenkitCloudAdapter,
   ModelRouter,
   OllamaAdapter,
   OpenAiCompatibleAdapter,
@@ -77,7 +80,7 @@ export function activate(context: vscode.ExtensionContext): void {
     [
       new OllamaAdapter((system, messages, model) => local().chat(system, messages, model)),
       new CopilotAdapter(),
-      new AnthropicAdapter(),
+      new GenkitCloudAdapter(),
       new OpenAiCompatibleAdapter(),
     ],
     {
@@ -111,7 +114,8 @@ export function activate(context: vscode.ExtensionContext): void {
         model && provider
           ? chatRouter.chat(system, messages, model, provider)
           : local().chat(system, messages),
-    }
+    },
+    () => readEnvFile(path.join(context.extensionPath, '.env'))
   );
   const projects = new ProjectsPanel(context, service, logger, () => account.signOut());
   const account = new AccountPanel(
@@ -152,6 +156,28 @@ export function activate(context: vscode.ExtensionContext): void {
     openPanel,
     createOpenPanelButton('argosAgents.openProjects'),
     registerActivityBarEntry('argosAgents.openProjects', logger),
+    vscode.commands.registerCommand(
+      'argosAgents.setProviderApiKey',
+      run(async () => {
+        const picked = await vscode.window.showQuickPick(
+          Object.entries(GENKIT_CLOUD_PROVIDERS).map(([providerKind, item]) => ({
+            label: item.label,
+            providerKind,
+          })),
+          { title: 'Proveedor de IA', ignoreFocusOut: true }
+        );
+        if (!picked) return;
+        const apiKey = await vscode.window.showInputBox({
+          title: `API key de ${picked.label}`,
+          prompt: 'Se guardará en el almacén seguro de VS Code.',
+          password: true,
+          ignoreFocusOut: true,
+        });
+        if (!apiKey) return;
+        await context.secrets.store(apiKeySecretName(picked.providerKind), apiKey);
+        vscode.window.showInformationMessage(`API key de ${picked.label} guardada.`);
+      })
+    ),
     vscode.commands.registerCommand(
       'argosAgents.removeLocalProject',
       run(() => projects.removeLocalProject())

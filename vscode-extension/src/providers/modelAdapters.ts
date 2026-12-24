@@ -1,3 +1,5 @@
+import { openAICompatible } from '@genkit-ai/compat-oai';
+import { genkit } from 'genkit';
 import type { BundleModel, BundleProvider, ChatMessage } from '../domain/projects';
 
 export interface ModelRequest {
@@ -99,36 +101,51 @@ export class OpenAiCompatibleAdapter implements ModelAdapter {
   }
 }
 
-/** Anthropic Messages API. The API key comes from VS Code SecretStorage, never from the bundle. */
-export class AnthropicAdapter implements ModelAdapter {
-  readonly kinds = ['anthropic'] as const;
+/**
+ * Cloud providers that need an API key, reached through Genkit's OpenAI-compatible plugin.
+ * Base URLs are fixed here so the key is only ever sent to the provider's own endpoint.
+ */
+export const GENKIT_CLOUD_PROVIDERS: Readonly<Record<string, { label: string; baseUrl: string }>> =
+  {
+    openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
+    anthropic: { label: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1' },
+    google_ai_studio: {
+      label: 'Google AI Studio',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    },
+    openrouter: { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
+    together: { label: 'Together', baseUrl: 'https://api.together.xyz/v1' },
+  };
+
+export class GenkitCloudAdapter implements ModelAdapter {
+  readonly kinds = Object.keys(GENKIT_CLOUD_PROVIDERS);
+
+  constructor(
+    private readonly baseUrls: Readonly<Record<string, string>> = Object.fromEntries(
+      Object.entries(GENKIT_CLOUD_PROVIDERS).map(([kind, item]) => [kind, item.baseUrl])
+    )
+  ) {}
 
   async chat({ system, messages, model, provider, apiKey }: ModelRequest): Promise<string> {
-    if (!apiKey) throw new Error('Guarda la API key de Anthropic en el almacén seguro de VS Code.');
-    const base = requireBaseUrl(provider, 'https://api.anthropic.com');
-    const response = await fetch(`${base}/v1/messages`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: model.model_identifier,
-        temperature: model.temperature,
-        max_tokens: model.max_tokens,
-        system,
-        messages,
-      }),
+    if (!apiKey)
+      throw new Error(
+        `Guarda la API key de ${provider.display_name} en el almacén seguro de VS Code.`
+      );
+    const name = `argos-${provider.kind}`;
+    const ai = genkit({
+      plugins: [openAICompatible({ name, apiKey, baseURL: this.baseUrls[provider.kind] })],
     });
-    if (!response.ok) throw new Error(`Anthropic respondió con HTTP ${response.status}.`);
-    const data = (await response.json()) as { content?: { type?: string; text?: string }[] };
-    const text = (data.content ?? [])
-      .filter((block) => block.type === 'text' && typeof block.text === 'string')
-      .map((block) => block.text)
-      .join('');
-    if (!text) throw new Error('La respuesta de Anthropic no tiene texto.');
-    return text;
+    const response = await ai.generate({
+      model: `${name}/${model.model_identifier}`,
+      config: { temperature: model.temperature, maxOutputTokens: model.max_tokens },
+      system,
+      messages: messages.map((message) => ({
+        role: (message.role === 'assistant' ? 'model' : 'user') as 'model' | 'user',
+        content: [{ text: message.content }],
+      })),
+    });
+    if (!response.text) throw new Error('La respuesta del proveedor no tiene texto.');
+    return response.text;
   }
 }
 

@@ -31,9 +31,10 @@ import {
   safeRelativePath,
 } from '../src/domain/projects';
 import { parseProjectWorkflows, type ProjectWorkflow } from '../src/domain/workflows';
+import { readEnvFile } from '../src/infrastructure/envFile';
 import { WorkspaceProjectStore } from '../src/infrastructure/workspaceProjectStore';
 import { LocalGenkitProvider } from '../src/providers/localGenkitProvider';
-import { ModelRouter, type ModelAdapter } from '../src/providers/modelAdapters';
+import { GenkitCloudAdapter, ModelRouter, type ModelAdapter } from '../src/providers/modelAdapters';
 
 let server: Server;
 let origin: string;
@@ -367,11 +368,17 @@ test('complete project snapshots retain runtime configuration and scoped knowled
 test('split prompts use the project SYSTEM and agent USER with local overrides', async () => {
   const raw = completeBundle();
   const systemPrompt = {
-    ...raw.prompts[0], id: 'system1', slug: 'system1', prompt_type: 'system',
-    system_prompt: 'Project instructions', user_prompt_template: '',
+    ...raw.prompts[0],
+    id: 'system1',
+    slug: 'system1',
+    prompt_type: 'system',
+    system_prompt: 'Project instructions',
+    user_prompt_template: '',
   };
   const userPrompt = {
-    ...raw.prompts[0], prompt_type: 'user', system_prompt: '',
+    ...raw.prompts[0],
+    prompt_type: 'user',
+    system_prompt: '',
     user_prompt_template: 'Analiza {ticket}',
   };
   const parsed = parseProjectBundle({
@@ -396,11 +403,13 @@ test('split prompts use the project SYSTEM and agent USER with local overrides',
   assert.match(system, /Local system/);
   assert.doesNotMatch(system, /Local user/);
   assert.match(messages[messages.length - 1].content, /Local user: Mi tarea/);
-  assert.throws(() => parseProjectBundle({
-    ...raw,
-    project: { ...raw.project, system_prompt_id: 'pr1' },
-    prompts: [userPrompt],
-  }));
+  assert.throws(() =>
+    parseProjectBundle({
+      ...raw,
+      project: { ...raw.project, system_prompt_id: 'pr1' },
+      prompts: [userPrompt],
+    })
+  );
 });
 
 test('install requirements block until every step is approved', () => {
@@ -429,7 +438,14 @@ test('install requirements block until every step is approved', () => {
   const partial = { ...manifest, approved_requirements: [key] };
   assert.equal(pendingRequirements(bundle, partial).length, 1);
   assert.throws(() =>
-    parseProjectBundle({ ...raw, installation: { version: 'v1', prompt: 'x', requirements: [{ kind: 'bad', id: 'a', name: 'a', action: 'a' }] } })
+    parseProjectBundle({
+      ...raw,
+      installation: {
+        version: 'v1',
+        prompt: 'x',
+        requirements: [{ kind: 'bad', id: 'a', name: 'a', action: 'a' }],
+      },
+    })
   );
 });
 
@@ -440,7 +456,13 @@ test('install requirements keep their command and default it to empty', () => {
       version: 'v1',
       prompt: 'Instala',
       requirements: [
-        { kind: 'mcp_server', id: 'm1', name: 'MCP', action: 'Configurar', command: 'npx -y server' },
+        {
+          kind: 'mcp_server',
+          id: 'm1',
+          name: 'MCP',
+          action: 'Configurar',
+          command: 'npx -y server',
+        },
         { kind: 'skill', id: 's1', name: 'Skill', action: 'Copiar' },
       ],
     },
@@ -621,7 +643,9 @@ test('project panel asks for the response directory then shows only chat', async
         status: 'downloaded',
         projects: [],
         project: { ...bundle.project, response_output_dir: 'docs' },
-        agents: [{ id: 'a1', name: 'Analista', role: 'subagente_tipo_1', hasResponseTemplate: true }],
+        agents: [
+          { id: 'a1', name: 'Analista', role: 'subagente_tipo_1', hasResponseTemplate: true },
+        ],
         chats: {},
       },
     },
@@ -675,6 +699,51 @@ test('installFiles writes manifest, MCP config and skill files under skills/<nam
   ]);
   const unsafeSkill = { ...bundle, skills: [{ ...bundle.skills[0], name: '../escape' }] };
   assert.throws(() => installFiles(unsafeSkill, manifest));
+});
+
+test('installFiles adds the project RAG to mcp.json without writing the token', () => {
+  const manifest: InstallManifest = {
+    project_id: 'p1',
+    selected_agent_ids: [],
+    prompt_overrides: {},
+  };
+  const withRag = {
+    ...bundle,
+    rag: { id: 'r1', name: 'Docs', base_url: 'https://rag.example.com' },
+  };
+  const mcp = JSON.parse(installFiles(withRag, manifest)['mcp.json']);
+  const entry = mcp.servers.find((server: { id: string }) => server.id === 'argos-rag');
+  assert.equal(entry.env.ARGOS_RAG_URL, 'https://rag.example.com');
+  assert.equal(entry.env.ARGOS_RAG_TOKEN, '${env:ARGOS_RAG_TOKEN}');
+  const fromEnv = JSON.parse(
+    installFiles(withRag, manifest, { ARGOS_RAG_TOKEN: 'from-dotenv' })['mcp.json']
+  );
+  assert.equal(
+    fromEnv.servers.find((server: { id: string }) => server.id === 'argos-rag').env.ARGOS_RAG_TOKEN,
+    'from-dotenv'
+  );
+});
+
+test('readEnvFile parses KEY=VALUE lines and tolerates a missing file', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'argos-env-'));
+  try {
+    const file = path.join(dir, '.env');
+    await writeFile(file, '# comentario\nARGOS_RAG_TOKEN="abc=123"\nexport OTHER= plain \n');
+    assert.deepEqual(await readEnvFile(file), { ARGOS_RAG_TOKEN: 'abc=123', OTHER: 'plain' });
+    assert.deepEqual(await readEnvFile(path.join(dir, 'missing.env')), {});
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('parseProjectBundle rejects RAG URLs that embed credentials', () => {
+  const raw = completeBundle();
+  assert.throws(() =>
+    parseProjectBundle({
+      ...raw,
+      rag: { id: 'r1', name: 'Docs', base_url: 'https://user:secret@rag.example.com' },
+    })
+  );
 });
 
 test('effectivePrompt prefers the user override and falls back to the bundle prompt', () => {
@@ -942,6 +1011,72 @@ test('workflow lookup discards results if the local project changes during the r
   await service.leave();
   release([workflow]);
   await assert.rejects(pending, /Instala el proyecto/);
+});
+
+test('GenkitCloudAdapter sends the key only to the configured provider endpoint', async () => {
+  let received: { authorization?: string; model?: string } = {};
+  const fake = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      received = { authorization: request.headers.authorization, model: body.model };
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          id: 'x',
+          object: 'chat.completion',
+          created: 0,
+          model: body.model,
+          choices: [
+            { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'hola' } },
+          ],
+        })
+      );
+    });
+  });
+  await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve));
+  try {
+    const { port } = fake.address() as AddressInfo;
+    const adapter = new GenkitCloudAdapter({ openai: `http://127.0.0.1:${port}/v1` });
+    const text = await adapter.chat({
+      system: 'sistema',
+      messages: [{ role: 'user', content: 'hola' }],
+      model: {
+        id: 'm1',
+        name: 'GPT',
+        provider: 'openai',
+        model_identifier: 'gpt-x',
+        temperature: 0.1,
+        max_tokens: 50,
+        is_available: true,
+      },
+      provider: { kind: 'openai', display_name: 'OpenAI', base_url: null },
+      apiKey: 'synthetic-openai-key',
+    });
+    assert.equal(text, 'hola');
+    assert.equal(received.authorization, 'Bearer synthetic-openai-key');
+    assert.equal(received.model, 'gpt-x');
+    await assert.rejects(
+      adapter.chat({
+        system: 's',
+        messages: [],
+        model: {
+          id: 'm1',
+          name: 'GPT',
+          provider: 'openai',
+          model_identifier: 'gpt-x',
+          temperature: 0,
+          max_tokens: 1,
+          is_available: true,
+        },
+        provider: { kind: 'openai', display_name: 'OpenAI', base_url: null },
+      }),
+      /Guarda la API key de OpenAI/
+    );
+  } finally {
+    await new Promise<void>((resolve) => fake.close(() => resolve()));
+  }
 });
 
 test('model router dispatches by provider kind and passes the stored API key only to that adapter', async () => {

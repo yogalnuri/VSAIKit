@@ -28,6 +28,10 @@
         "title": "AI Delivery: Abrir proyectos"
       },
       {
+        "command": "argosAgents.setProviderApiKey",
+        "title": "AI Delivery: Configurar API key del proveedor de IA"
+      },
+      {
         "command": "argosAgents.removeLocalProject",
         "title": "AI Delivery: Eliminar proyecto local"
       },
@@ -111,6 +115,7 @@
     "package": "vsce package --out argos.vsix"
   },
   "dependencies": {
+    "@genkit-ai/compat-oai": "^1.44.0",
     "genkit": "^1.44.0",
     "genkitx-ollama": "^1.44.0"
   },
