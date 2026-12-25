@@ -22,7 +22,7 @@ from app.db.session import AsyncSessionLocal, engine, get_db
 from app.identity.api import identity_session, router as identity_router
 from app.identity.sso_api import router as identity_sso_router
 from app.identity.configuration import router as identity_configuration_router
-from app.identity.prompt_split import copy_split_prompt_grants
+from app.infrastructure.prompt_split_repository import copy_split_prompt_grants
 from app.identity.resource_lookup import resource_lookup
 from app.identity.session import create_identity_engine
 from app.identity.skills import router as identity_skills_router

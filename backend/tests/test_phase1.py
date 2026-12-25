@@ -114,7 +114,7 @@ async def test_health_check(phase_client):
     client, _ = phase_client
     response = await client.get("/api/v1/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "database": "ok"}
+    assert response.json() == {"status": "ok", "database": "ok", "identity_database": "ok"}
 
 
 @pytest.mark.asyncio

@@ -4,17 +4,17 @@ from datetime import datetime
 from hashlib import sha256
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.application.projects import (
     AgentAssignment, Authorize, EffectiveAgent, Project as ProjectData, ProjectAssignments,
     ProjectWrite as ProjectWriteData,
 )
 from app.composition import project_assignment_service
 from app.domain.authorization import ResourceType
+from app.infrastructure.project_queries import (
+    mcp_servers_by_ids, providers_by_kinds, skills_by_ids,
+)
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
-from app.models import AgentConfig, LLMProvider, MCPServerConfig, PromptTemplate, SkillPackage
+from app.models import AgentConfig, PromptTemplate
 from app.models.project import Project
 from app.schemas.project import (
     ProjectAgentAssignment,
@@ -70,11 +70,9 @@ async def draft_installation(session: AsyncSession, snapshot: dict, authorize=No
             await authorize(ResourceType.SKILL, UUID(str(skill_id)))
         for mcp_id in mcp_ids:
             await authorize(ResourceType.MCP, UUID(str(mcp_id)))
-    providers = (await session.scalars(
-        select(LLMProvider).where(LLMProvider.kind.in_(snapshot.get("provider_kinds", [])))
-    )).all() if snapshot.get("provider_kinds") else []
-    servers = (await session.scalars(select(MCPServerConfig).where(MCPServerConfig.id.in_([UUID(str(item)) for item in mcp_ids])))).all() if mcp_ids else []
-    skills = (await session.scalars(select(SkillPackage).where(SkillPackage.id.in_([UUID(str(item)) for item in skill_ids])))).all() if skill_ids else []
+    providers = await providers_by_kinds(session, list(snapshot.get("provider_kinds", [])))
+    servers = await mcp_servers_by_ids(session, [UUID(str(item)) for item in mcp_ids])
+    skills = await skills_by_ids(session, [UUID(str(item)) for item in skill_ids])
     return project_installation(snapshot.get("name", ""), providers, servers, skills)
 
 

@@ -1,6 +1,7 @@
 import pytest
 
-from app.domain.rag import RagDefinitionError, normalize_rag_base_url, normalize_rag_name
+from app.domain.rag import RagDefinitionError, normalize_rag_name
+from app.infrastructure.rag_url import normalize_rag_base_url
 
 
 def test_rag_base_url_is_trimmed_and_loses_trailing_slash() -> None:

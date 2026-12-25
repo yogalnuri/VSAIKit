@@ -9,7 +9,6 @@ from uuid import UUID
 import jwt
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.application.accounts import AccountError, token_digest
@@ -20,7 +19,7 @@ from app.composition import account_service, identity_management, sso_gateway, s
 from app.identity.api import CurrentUser, IdentityRoute, Session, current_user, require_admin
 from app.identity.models import IdentityProvider
 from app.infrastructure.identity_providers import (
-    configured_providers, encrypt_secret, provider_rows, stored_provider, validate_provider,
+    configured_providers, encrypt_secret, locked_provider_row, provider_rows, stored_provider, validate_provider,
 )
 from app.infrastructure.oidc import Provider
 from app.identity.tokens import create_token
@@ -264,7 +263,7 @@ async def admin_providers(response: Response, session: Session, actor: CurrentUs
 
 
 async def _save_provider(payload: ProviderWrite, session: Session, *, editing: bool) -> dict:
-    row = await session.scalar(select(IdentityProvider).where(IdentityProvider.id == payload.id).with_for_update())
+    row = await locked_provider_row(session, payload.id)
     if editing and row is None:
         raise HTTPException(status_code=404, detail="Proveedor no encontrado o gestionado mediante el entorno.")
     if not editing and row is not None:

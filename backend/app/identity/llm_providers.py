@@ -2,7 +2,6 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db
@@ -11,6 +10,7 @@ from app.domain.authorization import UserRole
 from app.domain.projects import can_manage_projects
 from app.identity.api import CurrentUser, IdentityRoute
 from app.identity.models import IdentityUser
+from app.infrastructure.llm_provider_repository import list_llm_providers_ordered
 from app.infrastructure.openrouter_catalog import OpenRouterCatalogError, fetch_models_for_provider
 from app.models import LLMProvider
 from app.schemas.llm_provider import LLMProviderModelRead, LLMProviderRead, LLMProviderUpdate
@@ -26,8 +26,8 @@ def require_catalog_manager(actor: IdentityUser) -> None:
 
 @router.get("", response_model=list[LLMProviderRead])
 async def list_llm_providers(session: DB, actor: CurrentUser):
-    rows = await session.scalars(select(LLMProvider).order_by(LLMProvider.kind))
-    return [LLMProviderRead.model_validate(row) for row in rows.all()]
+    rows = await list_llm_providers_ordered(session)
+    return [LLMProviderRead.model_validate(row) for row in rows]
 
 
 @router.get("/{item_id}/models", response_model=list[LLMProviderModelRead])

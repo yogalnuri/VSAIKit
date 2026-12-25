@@ -2,7 +2,6 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,9 +14,13 @@ from app.domain.projects import ProjectAssignmentError, can_manage_projects, req
 from app.identity.api import CurrentUser, IdentityRoute, Session
 from app.identity.grants import authorize_resource, granted_resource_ids
 from app.identity.models import IdentityUser
+from app.infrastructure.project_queries import (
+    agent_parent_links, assigned_agent_ids, mcp_servers_by_ids, project_knowledge_chunks,
+    project_workflows, provider_by_kind, providers_by_kinds, skills_by_ids,
+)
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
-from app.models import AgentConfig, KnowledgeChunk, LLMProvider, MCPServerConfig, PromptTemplate, SkillPackage
-from app.models.project import Project, ProjectAgent, ProjectAgentParent, ProjectWorkflow
+from app.models import AgentConfig, MCPServerConfig, PromptTemplate, SkillPackage
+from app.models.project import Project, ProjectWorkflow
 from app.models.rag import RagDefinition
 from app.schemas.project import (
     ProjectAgentEffective, ProjectBundle, ProjectBundleAgent, ProjectBundleMCP, ProjectBundleProvider,
@@ -90,18 +93,11 @@ async def validate_workflow_agents(
             for item in agents
         }
     else:
-        assigned = set((await session.scalars(
-            select(ProjectAgent.agent_id).where(ProjectAgent.project_id == project_id)
-        )).all())
+        assigned = await assigned_agent_ids(session, project_id)
     if not definition.agent_ids().issubset(assigned):
         raise HTTPException(status_code=422, detail="Todos los agentes del flujo deben estar asignados al proyecto.")
     if not (state and state.draft_snapshot is not None):
-        parents: dict[UUID, list[UUID]] = {}
-        for child_id, parent_id in (await session.execute(
-            select(ProjectAgentParent.agent_id, ProjectAgentParent.parent_agent_id)
-            .where(ProjectAgentParent.project_id == project_id)
-        )).all():
-            parents.setdefault(child_id, []).append(parent_id)
+        parents = await agent_parent_links(session, project_id)
     try:
         require_reachable_from_router(definition.router_agent_id, definition.agent_ids(), parents)
     except ProjectAssignmentError as exc:
@@ -124,9 +120,7 @@ async def require_workflow_agents_preserved(session: AsyncSession, project_id: U
         if any(not definition.agent_ids().issubset(assigned) for definition in definitions):
             raise HTTPException(status_code=422, detail="Preserve agents used by staged workflows")
         return
-    workflows = (await session.scalars(
-        select(ProjectWorkflow).where(ProjectWorkflow.project_id == project_id)
-    )).all()
+    workflows = await project_workflows(session, project_id)
     for workflow in workflows:
         definition = ProjectWorkflowDefinition.model_validate(workflow.definition_json)
         if not definition.agent_ids().issubset(assigned):
@@ -160,10 +154,8 @@ async def list_project_workflows(item_id: UUID, session: DB, identity: Session, 
         await permitted_project(session, actor, item_id)
     elif await session.get(Project, item_id) is None:
         raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
-    workflows = (await session.scalars(
-        select(ProjectWorkflow).where(ProjectWorkflow.project_id == item_id).order_by(ProjectWorkflow.created_at)
-    )).all()
-    return [workflow_schema(workflow) for workflow in workflows]
+    workflows = await project_workflows(session, item_id)
+
 
 
 @router.post("/{item_id}/workflows", response_model=ProjectWorkflowRead, status_code=status.HTTP_201_CREATED)
@@ -361,7 +353,7 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
         ))
     providers = []
     for kind in data.assignments.provider_kinds:
-        provider = await session.scalar(select(LLMProvider).where(LLMProvider.kind == kind))
+        provider = await provider_by_kind(session, kind)
         if provider is None:
             raise HTTPException(status_code=409, detail="Un proveedor del proyecto ya no está disponible.")
         providers.append(ProjectBundleProvider(kind=provider.kind, display_name=provider.display_name, base_url=provider.base_url))
@@ -397,15 +389,8 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
             transport_type=server.transport_type, enabled_tools=list(server.enabled_tools_json),
             install_command=server.install_command,
         ))
-    workflows = (await session.scalars(
-        select(ProjectWorkflow).where(ProjectWorkflow.project_id == item_id).order_by(ProjectWorkflow.created_at)
-    )).all()
-    chunks = (await session.scalars(
-        select(KnowledgeChunk).where(
-            KnowledgeChunk.project_id == item_id,
-            or_(KnowledgeChunk.agent_id.is_(None), KnowledgeChunk.agent_id.in_([agent.id for agent in agents])),
-        ).order_by(KnowledgeChunk.source_name, KnowledgeChunk.id)
-    )).all()
+    workflows = await project_workflows(session, item_id)
+    chunks = await project_knowledge_chunks(session, item_id, [agent.id for agent in agents])
     knowledge = [
         ProjectBundleKnowledgeChunk(
             id=chunk.id, agent_id=chunk.agent_id, source_name=chunk.source_name, content=chunk.content,

@@ -41,6 +41,12 @@ def stored_provider(row: IdentityProvider) -> Provider:
     )
 
 
+async def locked_provider_row(session: AsyncSession, provider_id: str) -> IdentityProvider | None:
+    return await session.scalar(
+        select(IdentityProvider).where(IdentityProvider.id == provider_id).with_for_update()
+    )
+
+
 async def provider_rows(session: AsyncSession) -> list[IdentityProvider]:
     return list((await session.scalars(select(IdentityProvider).order_by(IdentityProvider.name))).all())
 
