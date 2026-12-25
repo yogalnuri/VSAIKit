@@ -4,6 +4,8 @@ from datetime import datetime
 from hashlib import sha256
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.application.projects import (
     AgentAssignment, Authorize, EffectiveAgent, Project as ProjectData, ProjectAssignments,
     ProjectWrite as ProjectWriteData,
@@ -14,7 +16,7 @@ from app.infrastructure.project_queries import (
     mcp_servers_by_ids, providers_by_kinds, skills_by_ids,
 )
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
-from app.models import AgentConfig, PromptTemplate
+from app.models import AgentConfig, PromptTemplate, SkillPackage
 from app.models.project import Project
 from app.schemas.project import (
     ProjectAgentAssignment,

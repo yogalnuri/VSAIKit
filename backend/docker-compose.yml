@@ -1,3 +1,5 @@
+name: argos
+
 services:
   identity-db:
     profiles: ["identity"]
