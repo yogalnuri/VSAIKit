@@ -17,6 +17,7 @@ from app.core.config import settings
 from app.db.base import Base
 from app.db.seed import DEMO_EMAIL, DEMO_PASSWORD, run_seed
 from app.domain.errors import LLMGatewayError
+from app.identity.api import identity_session
 from app.main import app
 from app.application.llm import LLMRoute
 from app.models import MCPServerConfig
@@ -52,7 +53,12 @@ async def phase_client(monkeypatch):
                 async with sessions() as request_session:
                     yield request_session
 
+            async def override_identity_session():
+                async with sessions() as request_session:
+                    yield request_session
+
             app.dependency_overrides[get_db] = override_db
+            app.dependency_overrides[identity_session] = override_identity_session
             try:
                 async with AsyncClient(
                     transport=ASGITransport(app=app), base_url="http://test"
@@ -61,6 +67,7 @@ async def phase_client(monkeypatch):
             finally:
                 await executions.shutdown_workers()
                 app.dependency_overrides.pop(get_db, None)
+                app.dependency_overrides.pop(identity_session, None)
     finally:
         await engine.dispose()
         async with admin.begin() as connection:

@@ -10,15 +10,18 @@ from httpx import ASGITransport, AsyncClient
 from app.api.deps import get_db
 from app.core.config import settings
 from app.core.security import get_password_hash, verify_password
+from app.identity.api import identity_session
+from app.identity.models import IdentityUser
+from app.identity.tokens import AUDIENCE, ISSUER
 from app.main import app
-from app.models import User
 
 
 @pytest_asyncio.fixture
 async def auth_client():
-    user = User(
-        id=uuid4(), email="demo@example.test", hashed_password=get_password_hash("test-password"),
-        full_name="Test User", is_active=True,
+    user = IdentityUser(
+        id=uuid4(), email="demo@example.test", full_name="Test User", role="developer",
+        is_active=True, password_hash=get_password_hash("test-password"),
+        password_changed_at=datetime.now(timezone.utc), token_version=0, failed_attempts=0,
     )
     session = AsyncMock()
     session.scalar.return_value = user
@@ -27,12 +30,17 @@ async def auth_client():
     async def override_db():
         yield session
 
+    async def override_identity_session():
+        yield session
+
     app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[identity_session] = override_identity_session
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             yield client, user, session
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(identity_session, None)
 
 
 @pytest.mark.asyncio
@@ -46,7 +54,10 @@ async def test_login_json_form_and_authenticated_user(auth_client):
         assert response.status_code == 200
         token = response.json()["access_token"]
         assert response.json()["token_type"] == "bearer"
-        claims = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+        claims = jwt.decode(
+            token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM],
+            audience=AUDIENCE, issuer=ISSUER,
+        )
         assert claims["sub"] == str(user.id)
         assert claims["exp"] > datetime.now(timezone.utc).timestamp()
         me = await client.get(
@@ -54,7 +65,8 @@ async def test_login_json_form_and_authenticated_user(auth_client):
         )
         assert me.status_code == 200
         assert me.json() == {
-            "id": str(user.id), "email": user.email, "full_name": "Test User", "is_active": True
+            "id": str(user.id), "email": user.email, "full_name": "Test User", "is_active": True,
+            "role": "developer", "session_minutes": None,
         }
 
 

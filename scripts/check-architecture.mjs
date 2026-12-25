@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import ts from 'typescript';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const projects = ['web', 'mobile-web', 'vscode-extension', 'legacy-extension'];
+const projects = ['backend/web', 'mobile-app', 'vscode-extension'];
 const networkCalls = new Set(['fetch', 'EventSource', 'WebSocket', 'XMLHttpRequest']);
 const networkModules = /^(?:axios(?:\/|$)|ky(?:\/|$)|got(?:\/|$)|node:(?:http|https|net)|genkit(?:\/|$)|@modelcontextprotocol\/)/;
 
@@ -26,7 +26,7 @@ function layerOf(project, file) {
 }
 
 function configFor(project) {
-  const file = path.join(root, project === 'legacy-extension' ? '' : project, 'tsconfig.json');
+  const file = path.join(root, project, 'tsconfig.json');
   const result = ts.readConfigFile(file, ts.sys.readFile);
   if (result.error) throw new Error(ts.flattenDiagnosticMessageText(result.error.messageText, '\n'));
   return ts.parseJsonConfigFileContent(result.config, ts.sys, path.dirname(file)).options;

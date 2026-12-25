@@ -5,7 +5,7 @@ sesión, seguimiento SSE, aprobaciones, búsqueda de knowledge y selección de
 modelo por agente. Los cambios de modelo afectan a la configuración compartida.
 
 ```powershell
-cd mobile-web
+cd mobile-app
 npm ci
 Copy-Item .env.example .env.local
 npm run dev
@@ -47,7 +47,7 @@ no son aptas para producción ni para usuarios no confiables.
 
 1. Despliega un backend FastAPI accesible mediante HTTPS, con credenciales
    seguras y persistencia de PostgreSQL, y configura los proveedores necesarios.
-2. Crea un proyecto en Vercel conectado al repositorio, selecciona `mobile-web`
+2. Crea un proyecto en Vercel conectado al repositorio, selecciona `mobile-app`
    como directorio raíz y configura `NEXT_PUBLIC_API_URL` en el entorno del
    servidor con la URL HTTPS del backend terminada en `/api/v1`.
 3. La PWA usa un proxy Next.js del mismo origen: el navegador no llama

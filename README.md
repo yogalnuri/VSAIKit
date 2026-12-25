@@ -198,8 +198,7 @@ Para desarrollo local puedes capturar las invitaciones en Mailpit sin enviarlas
 a Internet. Con identidad ya configurada y migrada, arranca con:
 
 ```powershell
-docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
-```
+docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml up -d```
 
 Consulta el buzón en `http://127.0.0.1:8025` y abre desde el mismo equipo el
 enlace recibido. Para cambiar el puerto usa `MAILPIT_WEB_PORT` en `.env`; el
@@ -214,8 +213,8 @@ por defecto y nunca recurre al buzón simulado si falla el envío. Para volver a
 envío real, configura `.env` y recrea el backend sin el archivo local:
 
 ```powershell
-docker compose -f docker-compose.yml up -d --no-deps --force-recreate backend
-docker compose -f docker-compose.yml -f docker-compose.local.yml stop mailpit
+docker compose -f backend/docker-compose.yml up -d --no-deps --force-recreate backend
+docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml stop mailpit
 ```
 
 En cloud configura `INVITATION_WEB_URL` con el origen HTTPS del panel accesible para los
@@ -355,7 +354,7 @@ apunta al propio contenedor.
 Después de cambiar `.env`, recrea el backend para cargar la configuración:
 
 ```powershell
-docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --no-deps --force-recreate backend
+docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml up -d --no-deps --force-recreate backend
 ```
 
 La migración `m07_model_catalogs` añade los inventarios y metadatos sin cambiar
@@ -564,10 +563,10 @@ no se eliminan.
 
 ### Cliente web móvil (PWA)
 
-El cliente mobile-first está en `mobile-web/`. Ejecuta `npm ci`, copia
+El cliente mobile-first está en `mobile-app/`. Ejecuta `npm ci`, copia
 `.env.example` a `.env.local` y arranca con `npm run dev`. La URL del backend
 debe terminar en `/api/v1`. Las instrucciones de instalación en iOS/Android,
-seguridad y limitaciones están en `mobile-web/README.md`.
+seguridad y limitaciones están en `mobile-app/README.md`.
 
 El despliegue público en Vercel todavía no está configurado.
 
@@ -578,7 +577,7 @@ Capturas con datos sintéticos, en un viewport de 375 × 812:
 
 ### Panel web (fase 3)
 
-El panel Next.js está en `web/`. `docker compose up --build -d` también
+El panel Next.js está en `backend/web/`. `docker compose up --build -d` también
 lo inicia, sin necesitar Node.js instalado en el equipo. Alternativamente,
 con Docker y el backend iniciados, puedes ejecutarlo localmente:
 
@@ -593,7 +592,7 @@ Abre `http://localhost:3000/login`. El panel permite configurar modelos,
 prompts, servidores MCP y agentes, y gestionar conocimiento. Los tickets y
 aprobaciones se ejecutan desde la PWA móvil o la extensión de VS Code.
 La configuración, las limitaciones de seguridad y
-las instrucciones de prueba se explican en `web/README.md`.
+las instrucciones de prueba se explican en `backend/web/README.md`.
 Para una guía de uso de la web y de la extensión, consulta el
 [manual de usuario](docs/MANUAL_USUARIO.md).
 
@@ -916,113 +915,57 @@ empty volume. If reusing an existing volume without the extension, create it in
 the configured database with `CREATE EXTENSION IF NOT EXISTS vector;`. Changing
 PostgreSQL settings does not modify existing credentials or databases.
 
-## Features
+## Extensión VS Code (estado actual)
 
-The following section describes the legacy extension. The current AI Delivery
-application is in `backend/`, `web/`, and `vscode-extension/`; its architectural
-refactoring is still in progress.
+La extensión vive en `vscode-extension/` y es la única extensión activa. Su manifiesto es `vscode-extension/package.json`.
 
-- 🏗️ **Clean Architecture** - Presentation, Application, Domain, Infrastructure, and Shared layers
-- 🔌 **AI Provider Abstraction** - Ready for Genkit and multiple AI providers
-- 🎨 **Sidebar & WebView** - Built-in UI components
-- 📦 **VSIX Ready** - Pre-configured for VS Code Marketplace
-- 🧪 **Test Framework** - Unit and integration tests with @vscode/test-electron
-- 🔧 **TypeScript** - Full type safety with strict mode
-- 🎯 **CI/CD Ready** - GitHub Actions workflows included
-- 📱 **Cross-platform** - Windows, macOS, and Linux support
+```bash
+cd vscode-extension
+npm ci
+npm run compile   # comprobación de tipos (tsc --noEmit)
+npm run build     # bundle de producción en dist/extension.js
+npm test          # tests de núcleo (node --test)
+npm run package   # genera argos.vsix
+```
 
-## Project Structure
+Para depurar, abre `vscode-extension/` en VS Code y pulsa `F5` (`.vscode/launch.json`).
+
+## Estructura del repositorio
 
 ```
-legacy-extension/src/
-├── extension.ts              # Extension entry point
-├── presentation/             # UI Layer
-│   ├── sidebar/             # Sidebar webview
-│   ├── webview/             # Main webview panel
-│   └── commands/            # Command registry
-├── application/             # Business Logic Layer
-│   ├── services/            # Application services
-│   └── dto/                 # Data transfer objects
-├── domain/                  # Domain Layer
-│   ├── entities/            # Domain entities
-│   ├── repositories/        # Repository interfaces
-│   └── valueobjects/        # Value objects
-├── infrastructure/          # Infrastructure Layer
-│   ├── ai/                  # AI providers
-│   ├── config/              # Configuration
-│   └── logger/              # Logging
-├── shared/                  # Shared Utilities
-│   ├── types/               # Type definitions
-│   ├── constants/           # Constants
-│   └── utils/               # Utilities
-└── tests/                   # Test Suite
-    ├── unit/                # Unit tests
-    ├── integration/         # Integration tests
-    └── fixtures/            # Test fixtures
+backend/              # API FastAPI, docker-compose, .env y panel web (backend/web/)
+vscode-extension/     # Extensión de VS Code (package.json, src/, tests/)
+mobile-app/           # Cliente móvil PWA
+docs/                 # Documentación de la aplicación
+scripts/              # Comprobadores de arquitectura
 ```
 
 ## Getting Started
 
-### Prerequisites
-
-- Node.js 18+
-- npm 9+
-- VS Code 1.85+
-
-### Installation
+### Backend
 
 ```bash
-# Clone and navigate
-git clone <repository>
-cd ai-vscode-extension
-
-# Install dependencies
-npm install
-
-# Build for development
-npm run esbuild:dev
-
-# Start development with file watching
-npm run esbuild:watch
+cp backend/.env.example backend/.env
+docker compose -f backend/docker-compose.yml up -d
 ```
 
-### Development
-
-Press `F5` in VS Code to launch the extension in debug mode.
-
-**Available Commands:**
-
-- `AI Extension: Hello World` - Test command
-- `AI Extension: Open Sidebar` - Open the sidebar
-- `AI Extension: Open WebView` - Open the webview panel
-
-### Scripts
+### Extensión VS Code
 
 ```bash
-# Build
-npm run compile              # Compile TypeScript
-npm run esbuild:dev         # Development build with sourcemaps
-npm run esbuild:prod        # Production build (minified)
-npm run esbuild:watch       # Watch mode during development
+cd vscode-extension
+npm ci
+npm run compile
+```
 
-# Quality
-npm run lint                # Run ESLint
-npm run lint:fix            # Fix ESLint issues
-npm run format              # Format code with Prettier
-npm run format:check        # Check formatting
+Pulsa `F5` con `vscode-extension/` abierto para lanzar la extensión en modo depuración.
 
-# Testing
-npm run test                # Run all tests
-npm run test:unit           # Run unit tests
-npm run test:integration    # Run integration tests
+### Scripts de la extensión
 
-# Packaging
-npm run package             # Create VSIX package
-npm run package:dev         # Create dev VSIX (pre-release)
-npm run publish             # Publish to VS Code Marketplace
-
-# Maintenance
-npm run clean               # Remove build artifacts
+```bash
+npm run compile     # Comprobación de tipos (tsc --noEmit)
+npm run build       # Bundle de producción en dist/extension.js
+npm test            # Tests de núcleo (node --test)
+npm run package     # Genera argos.vsix
 ```
 
 ## Architecture Overview
@@ -1039,226 +982,61 @@ python scripts/check_architecture.py --self-test
 node scripts/check-architecture.mjs --self-test
 ```
 
-The layer examples below describe the legacy extension.
+Capas de la extensión (`vscode-extension/src/`):
 
-### Clean Architecture Layers
+- **presentation/**: paneles, barra de estado y actividad de VS Code. Sin lógica de negocio.
+- **application/**: casos de uso (SSO, cuentas, proyectos).
+- **domain/**: tipos y reglas puras (proyectos, flujos de trabajo, contraseñas, conocimiento).
+- **infrastructure/**: adaptadores (logger, `.env`, PKCE, callback loopback, almacenamiento de proyectos).
+- **providers/**: adaptadores de proveedores de IA (backend, Genkit local, Copilot).
 
-#### 1. **Presentation Layer** (`legacy-extension/src/presentation/`)
-- Handles all UI interactions (sidebar, webview, commands)
-- No business logic
-- Delegates to Application layer
-
-#### 2. **Application Layer** (`legacy-extension/src/application/`)
-- Orchestrates business processes
-- Contains use cases and services
-- Coordinates between Presentation and Domain layers
-
-#### 3. **Domain Layer** (`legacy-extension/src/domain/`)
-- Pure business logic
-- Entities, value objects, and repository interfaces
-- No external dependencies
-
-#### 4. **Infrastructure Layer** (`legacy-extension/src/infrastructure/`)
-- External service integrations (AI providers, logging, config)
-- Implements domain repository interfaces
-- Handles external communication
-
-#### 5. **Shared Layer** (`legacy-extension/src/shared/`)
-- Cross-cutting utilities, types, and constants
-- Framework-free type definitions; logging implementations live in infrastructure
-- No business logic
+Los alias `@presentation/*`, `@application/*`, `@domain/*`, `@infrastructure/*` y `@shared/*` se definen en `vscode-extension/tsconfig.json`.
 
 ## AI Provider Integration
 
-The extension uses an abstraction for AI providers, making it easy to add new ones.
-
-### Current Providers
-
-- **Mock Provider** - For development and testing (default)
-
-### Adding a New Provider
-
-1. Create a new provider in `legacy-extension/src/infrastructure/ai/`:
-
-```typescript
-export class NewAIProvider extends BaseAIProvider {
-  name = 'New Provider';
-
-  async isConfigured(): Promise<boolean> {
-    // Check if configured
-  }
-
-  async testConnection(): Promise<boolean> {
-    // Test connection
-  }
-
-  async generateCompletion(prompt: string): Promise<string> {
-    // Implementation
-  }
-
-  async *streamCompletion(prompt: string): AsyncIterableIterator<string> {
-    // Implementation
-  }
-}
-```
-
-2. Register in `AIProviderFactory`:
-
-```typescript
-case AI_PROVIDERS.NEW:
-  return new NewAIProvider();
-```
-
-3. Initialize in the sidebar or webview when needed.
+La extensión usa solo proveedores de IA que requieren inicio de sesión y que Genkit soporta. Los modelos se gestionan en el backend y no en la extensión. Ver `vscode-extension/src/providers/`.
 
 ## Testing
 
-The project includes a test framework with support for unit and integration tests.
-
-### Running Tests
-
 ```bash
-npm test                    # All tests
-npm run test:unit          # Unit tests only
-npm run test:integration   # Integration tests only
+cd vscode-extension
+npm test
 ```
 
-### Test Structure
-
-- Unit tests: `legacy-extension/src/tests/unit/`
-- Integration tests: `legacy-extension/src/tests/integration/`
-- Test fixtures: `legacy-extension/src/tests/fixtures/`
+Los tests están en `vscode-extension/tests/` (`core.test.ts`).
 
 ## CI/CD Pipeline
 
-Three GitHub Actions workflows are configured:
+Tres workflows de GitHub Actions en `.github/workflows/` (ejecutan en `vscode-extension`):
 
-1. **Build & Test** (`build.yml`)
-   - Runs on push and PRs
-   - Tests on Windows, macOS, and Linux
-   - Packages the extension
-
-2. **Code Quality** (`quality.yml`)
-   - ESLint validation
-   - Prettier format checking
-   - TypeScript compilation
-
-3. **Release & Publish** (`release.yml`)
-   - Triggered on version tags
-   - Creates GitHub release
-   - Publishes to VS Code Marketplace
+1. **Build** (`build.yml`): `compile`, `build`, tests y `package`.
+2. **Quality** (`quality.yml`): comprobaciones de arquitectura y `compile`.
+3. **Release** (`release.yml`): en tags de versión, `build`, `package` y `publish`.
 
 ## Configuration
 
-### Extension Settings
-
-Add to `package.json` `contributes.configuration`:
-
-```json
-"configuration": {
-  "properties": {
-    "ai-extension.aiProvider": {
-      "type": "string",
-      "default": "mock",
-      "description": "AI Provider to use"
-    }
-  }
-}
-```
+La extensión lee sus variables de un fichero `.env`. Ver `vscode-extension/src/infrastructure/envFile.ts`.
 
 ## Publishing to VS Code Marketplace
 
-1. Update version in `package.json`
-2. Create a release tag: `git tag v0.1.0`
-3. Push tags: `git push --tags`
-4. GitHub Actions will automatically:
-   - Run tests
-   - Build extension
-   - Create release
-   - Publish to marketplace (requires `VSCE_TOKEN`)
-
-### Prerequisites for Publishing
-
-1. VS Code Marketplace account
-2. Publisher name in `package.json`
-3. Personal Access Token (PAT) stored as `VSCE_TOKEN` secret
-
-## Development Tools
-
-### TypeScript Path Aliases
-
-The project is configured with path aliases for cleaner imports:
-
-```typescript
-// Instead of:
-import { SidebarProvider } from '../../../presentation/sidebar/sidebarProvider';
-
-// Use:
-import { SidebarProvider } from '@presentation/sidebar/sidebarProvider';
-```
-
-Available aliases:
-- `@presentation/*` → `legacy-extension/src/presentation/*`
-- `@application/*` → `legacy-extension/src/application/*`
-- `@domain/*` → `legacy-extension/src/domain/*`
-- `@infrastructure/*` → `legacy-extension/src/infrastructure/*`
-- `@shared/*` → `legacy-extension/src/shared/*`
+1. Actualiza la versión en `vscode-extension/package.json`
+2. Crea un tag: `git tag v0.1.0` y sube tags con `git push --tags`
+3. El workflow de release ejecuta el build, empaqueta y publica (requiere `VSCE_TOKEN`)
 
 ## Debugging
 
-### VSCode Debugging
-
-1. Open the extension in debug mode (F5)
-2. Set breakpoints in TypeScript files
-3. Debug console opens automatically
-
-### Logging
-
-Use the centralized logger:
-
-```typescript
-import { ExtensionLogger } from '@shared/utils/logger';
-
-const logger = ExtensionLogger.getInstance();
-logger.info('Message');
-logger.error('Error', error);
-```
-
-## Best Practices
-
-1. **Type Safety**: Always use TypeScript types, no `any`
-2. **Error Handling**: Use try-catch and log errors
-3. **Separation of Concerns**: Keep layers independent
-4. **Testing**: Write tests for new features
-5. **Documentation**: Add JSDoc comments to public APIs
+Abre `vscode-extension/` en VS Code y pulsa `F5` (`.vscode/launch.json`).
 
 ## Dependencies
 
-### Core
-- `@types/vscode` - VS Code API types
-- `vscode-nls` - Internationalization support
-- `vscode-uri` - URI utilities
-
-### UI
-- `@vscode/webview-ui-toolkit` - VSCode UI components
-
-### Development
-- `typescript` - Language
-- `esbuild` - Bundler
-- `eslint` - Linter
-- `prettier` - Formatter
-- `@vscode/test-electron` - Test runner
+- `vscode-extension/`: dependencias en `vscode-extension/package.json`
+- `backend/`: dependencias Python en `backend/`
+- `mobile-app/`: dependencias en `mobile-app/package.json`
 
 ## Future Enhancements
 
-- [ ] Genkit AI integration
-- [ ] Multiple AI provider support (OpenAI, Anthropic, Gemini)
-- [ ] Persistent configuration
-- [ ] Message history storage
-- [ ] Prompt templates
-- [ ] Code analysis features
-- [ ] Custom theme support
-- [ ] Internationalization (i18n)
+- [ ] Más proveedores de IA con inicio de sesión, según soporte de Genkit
+- [ ] Paridad funcional de `mobile-app` con la extensión
 
 ## License
 

@@ -29,7 +29,7 @@ Eres el arquitecto principal e ingeniero full-stack del Argos **AI Delivery Cont
 
 # Protocolo de ejecución
 
-1. Lee la tarea del plan y examina el código y las instrucciones existentes. El backend está en `backend/`, la web en `web/`, la extensión actual en `vscode-extension/` y la extensión anterior en `legacy-extension/src/`.
+1. Lee la tarea del plan y examina el código y las instrucciones existentes. El backend, incluido el cliente web en `backend/web/`, está en `backend/`; la extensión de VS Code está en `vscode-extension/`.
 2. Presenta brevemente los archivos afectados y la estrategia antes de implementar.
 3. Implementa una tarea atómica cada vez, salvo que el usuario solicite expresamente un bloque. Usa tipos, operaciones de E/S asíncronas y manejo explícito de errores; conserva las convenciones del repositorio.
 4. Ejecuta el criterio de verificación de la tarea y las pruebas pertinentes. Usa mocks para las llamadas externas a LLM en pruebas unitarias. Para cambios de esquema, comprueba la migración Alembic; para cambios TypeScript, usa los comandos disponibles y las instrucciones de verificación del repositorio.

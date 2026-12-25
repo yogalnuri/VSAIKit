@@ -4,13 +4,12 @@ Thank you for your interest in contributing to the AI VS Code Extension!
 
 ## Development Setup
 
-See [DEVELOPMENT.md](docs/DEVELOPMENT.md) for setup instructions.
+La extensión de VS Code está en `vscode-extension/`; el backend y su `docker-compose.yml` están en `backend/`; la aplicación móvil está en `mobile-app/`. Consulta [README.md](README.md) para la puesta en marcha.
 
 ## Code Style
 
 - **TypeScript**: Strict mode enabled, always use types
-- **Format**: Prettier (run `npm run format`)
-- **Lint**: ESLint (run `npm run lint`)
+- **Format**: Prettier-style (single quotes, semicolons, 2 spaces)
 - **Tests**: Write tests for new features
 
 ## Pull Request Process
@@ -18,13 +17,13 @@ See [DEVELOPMENT.md](docs/DEVELOPMENT.md) for setup instructions.
 1. **Fork the repository**
 2. **Create a feature branch**: `git checkout -b feat/my-feature`
 3. **Make your changes**
-4. **Run quality checks**:
+4. **Run quality checks** (desde `vscode-extension/`):
    ```bash
-   npm run lint:fix
-   npm run format
    npm run compile
    npm test
    ```
+   Desde la raíz: `python scripts/check_architecture.py --self-test` y `node scripts/check-architecture.mjs --self-test`.
+
 5. **Commit with clear message**: `git commit -m "feat: add my feature"`
 6. **Push and create PR**: `git push origin feat/my-feature`
 7. **Wait for CI/CD** to pass
@@ -70,7 +69,7 @@ Closes #123
 2. **Wait for feedback** before starting work
 3. **Design the solution** considering Clean Architecture
 4. **Implement incrementally** with tests
-5. **Update documentation** (README.md, ARCHITECTURE.md)
+5. **Update documentation** (README.md, docs/ARCHITECTURE.md)
 6. **Submit PR** with reference to the issue
 
 ## Reporting Bugs
@@ -86,7 +85,7 @@ Closes #123
 ## Questions?
 
 - Check [ARCHITECTURE.md](docs/ARCHITECTURE.md) for architecture questions
-- Check [DEVELOPMENT.md](docs/DEVELOPMENT.md) for setup/development questions
+- Check [README.md](README.md) for setup and development commands
 - Open an issue with `[question]` label
 
 ## Code Review

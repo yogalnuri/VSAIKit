@@ -23,6 +23,7 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
+        working-directory: vscode-extension
         run: npm ci
 
       - name: Setup Python
@@ -35,14 +36,6 @@ jobs:
           python scripts/check_architecture.py --self-test
           node scripts/check-architecture.mjs --self-test
 
-      - name: Run ESLint
-        run: npm run lint
-        continue-on-error: true
-
-      - name: Check formatting
-        run: npm run format:check
-        continue-on-error: true
-
-      - name: Type check
+      - name: Type check extension
+        working-directory: vscode-extension
         run: npm run compile
-        continue-on-error: true

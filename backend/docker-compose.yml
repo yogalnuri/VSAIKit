@@ -25,7 +25,7 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./backend/init.sql:/docker-entrypoint-initdb.d/10-vector.sql:ro
+      - ./init.sql:/docker-entrypoint-initdb.d/10-vector.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
@@ -36,7 +36,7 @@ services:
       start_period: 30s
 
   backend:
-    build: ./backend
+    build: .
     env_file: .env
     depends_on:
       db:
@@ -47,7 +47,7 @@ services:
     ports:
       - "${BACKEND_BIND_ADDRESS:-0.0.0.0}:8000:8000"
     volumes:
-      - ./backend:/app
+      - .:/app
     healthcheck:
       test:
         - CMD

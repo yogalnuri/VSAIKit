@@ -1,26 +1,28 @@
-# Repository instructions
+# Instrucciones del repositorio
 
-## Build and verification
+## Estructura
 
-- CI uses Node.js 20 and `npm ci`.
-- `npm run compile` runs TypeScript in strict mode and emits into `dist/`; it also overwrites `dist/extension.js` with an unbundled file. Run `npm run esbuild:dev` afterwards for F5 debugging with source maps, or `npm run esbuild:prod` for the minified extension bundle. `npm run esbuild:watch` rebuilds the bundle on changes.
-- `npm run lint` runs ESLint and permits up to 20 warnings; `npm run lint:fix` applies automatic fixes. The Prettier scripts target `legacy-extension/src/**/*.ts`.
-- `npm test` invokes compilation and linting through `pretest`, but its configured `dist/test/runTest.js` path does not match the emitted `dist/tests/runTest.js`. The test tsconfig excludes `*.test.ts`, while the Mocha suite searches for `.test.ts` under the output directory. The `test:unit` and `test:integration` scripts use the same incorrect path and their filters are not consumed by the runner. Do not treat these scripts as evidence that tests passed without fixing the pipeline and verifying test counts.
-- To run one existing non-VS-Code unit test independently, bundle it to CommonJS and use Mocha's TDD interface:
-  ```sh
-  npx esbuild legacy-extension/src/tests/unit/aiService.test.ts --bundle --platform=node --format=cjs --outfile=.copilot-test.cjs
-  npx mocha --ui tdd .copilot-test.cjs --grep "Should initialize with mock provider"
-  ```
-  Remove `.copilot-test.cjs` afterwards. This technique does not run tests requiring the VS Code extension host.
-- `npm run package` and `npm run publish` invoke `vsce`, but `@vscode/vsce` is not currently declared. Marketplace publisher and repository metadata are placeholders.
-- F5 uses `.vscode/launch.json` and runs the development bundle task. Note that `package.json` declares `"type": "module"` while esbuild emits CommonJS as `dist/extension.js`; verify extension-host loading when changing module or build configuration.
+- `backend/`: API FastAPI, `docker-compose.yml`, `init.sql`, `.env` y el panel Next.js en `backend/web/`.
+- `vscode-extension/`: extensión de VS Code. Su manifiesto y scripts están en `vscode-extension/package.json`.
+- `mobile-app/`: cliente móvil PWA.
+- `docs/`: documentación generada.
+- `scripts/`: comprobadores de arquitectura.
 
-## Architecture and integration
+No hay `package.json` ni `tsconfig.json` en la raíz. Ejecuta los comandos de la extensión desde `vscode-extension/`.
 
-- `legacy-extension/src/extension.ts` is the VS Code composition root: it registers the sidebar provider and creates the central webview and command registry. Commands and view IDs are coupled across `package.json`, `legacy-extension/src/shared/constants/index.ts`, and the presentation layer. The registered `openWebview` command is not currently contributed in the manifest.
-- Presentation owns VS Code commands and webviews. The sidebar and central panel use inline HTML and webview messages; shared message shapes live in `legacy-extension/src/shared/types/index.ts`. UI message handlers are placeholders and are not wired to the AI service.
-- The legacy extension uses presentation, application, domain, infrastructure, and shared layers. Its `AIService` receives its provider factory and logger as interfaces, and the `IAIProvider` contract resides in shared types.
-- The factory only implements `MockAIProvider`; unknown provider names currently fall back to it. Genkit and real provider integrations are not installed or implemented. The service checks configuration and connectivity during initialization and delegates completion/streaming to its provider.
-- TypeScript imports use the `@presentation/*`, `@application/*`, `@domain/*`, `@infrastructure/*`, and `@shared/*` aliases defined in `tsconfig.json`. esbuild resolves them when bundling, but plain `tsc` does not rewrite them for Node at runtime.
-- Register VS Code disposables in `context.subscriptions`, use the existing `ExtensionLogger` for extension logging, and keep contributed command/view identifiers consistent when adding surfaces.
-- Follow the repository's Prettier settings (single quotes, semicolons, two-space indentation) and Conventional Commits documented in `CONTRIBUTING.md`.
+## Comandos
+
+- `npm ci` en `vscode-extension/` (usa `package-lock.json` de esa carpeta).
+- `npm run compile`: TypeScript con `tsc --noEmit`.
+- `npm run build`: bundle de producción en `dist/extension.js`.
+- `npm test`: compila `tests/core.test.ts` con esbuild y lo ejecuta con `node --test`.
+- `npm run package`: genera `argos.vsix`.
+- `python scripts/check_architecture.py --self-test` y `node scripts/check-architecture.mjs --self-test` desde la raíz.
+
+## Arquitectura
+
+- Clean Architecture: presentación, aplicación, dominio, infraestructura y compartido.
+- Los alias de importación `@presentation/*`, `@application/*`, `@domain/*`, `@infrastructure/*` y `@shared/*` están definidos en `vscode-extension/tsconfig.json`.
+- `vscode-extension/src/extension.ts` es el punto de composición. Registra los disposables en `context.subscriptions`.
+- El `.env` del backend se lee desde `backend/.env` (`backend/app/core/config.py`).
+- Los identificadores de comandos y vistas deben coincidir entre `vscode-extension/package.json` y el código.
