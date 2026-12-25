@@ -5,7 +5,7 @@ import { useServices } from '@/components/services-context';
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, LoaderCircle, Sparkles } from 'lucide-react';
+import { ArrowRight, LoaderCircle } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 
 type Step = 'identify' | 'password' | 'activation' | 'initial_administrator' | 'password_change';
 
-export function LoginForm({ showDemo }: { showDemo: boolean }) {
+export function LoginForm() {
   const { authentication } = useServices();
   const router = useRouter();
   const [email, setEmail] = useState('');
@@ -151,16 +151,6 @@ export function LoginForm({ showDemo }: { showDemo: boolean }) {
           {step !== 'identify' && <Button type="button" variant="outline" className="h-10 w-full"
             disabled={submitting} onClick={() => { setStep('identify'); setError(''); setPassword(''); setNewPassword(''); setConfirmPassword(''); setCode(''); }}>
             Cambiar usuario
-          </Button>}
-          {showDemo && step === 'identify' && <Button
-            type="button" variant="outline" className="h-10 w-full" disabled={submitting}
-            onClick={() => {
-              setEmail('demo@argos-ai.dev');
-              setPassword('DemoArgos2026!');
-              setError('');
-            }}
-          >
-            <Sparkles /> Autocompletar credenciales demo
           </Button>}
         </form>
       </CardContent>

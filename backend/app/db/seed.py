@@ -1,26 +1,15 @@
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import get_password_hash
-from app.models import MCPServerConfig, PromptTemplate, User
+from app.models import MCPServerConfig, PromptTemplate
 from app.services.prompt_templates import snapshot_prompt, synchronize_prompt
 
 SEED_LOCK_ID = 7821301004
-DEMO_EMAIL = "demo@argos-ai.dev"
-DEMO_PASSWORD = "DemoArgos2026!"
 
 
 async def run_seed(session: AsyncSession) -> None:
-    """Initialize demo data once in the caller's transaction."""
+    """Initialize prompt and MCP catalog data once in the caller's transaction."""
     await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": SEED_LOCK_ID})
-
-    user = await session.scalar(select(User).where(User.email == DEMO_EMAIL))
-    if user is not None:
-        return
-    password_hash = get_password_hash(DEMO_PASSWORD)
-    session.add(
-        User(email=DEMO_EMAIL, hashed_password=password_hash, full_name="Usuario Demo Argos")
-    )
 
     prompt_specs = [
         (

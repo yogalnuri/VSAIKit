@@ -10,7 +10,6 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.db.seed import DEMO_EMAIL
 from app.domain.authorization import UserRole
 from app.identity.accounts import (
     AccountError,
@@ -92,12 +91,8 @@ async def identity_session():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("role,active", [(UserRole.DEVELOPER, False), (UserRole.ADMINISTRATOR, True)])
-async def test_demo_account_does_not_prevent_first_administrator(identity_session, role, active):
+async def test_first_administrator_is_created_once_under_concurrency(identity_session):
     session = identity_session
-    demo = IdentityUser(email=DEMO_EMAIL, role=role, is_active=active)
-    session.add(demo)
-    await session.commit()
     app = FastAPI()
     app.state.identity_sessions = async_sessionmaker(session.bind, expire_on_commit=False)
     app.state.allow_initial_administrator = True
@@ -106,12 +101,6 @@ async def test_demo_account_does_not_prevent_first_administrator(identity_sessio
         assert (await client.post("/api/v1/auth/identify", json={
             "email": "FIRST@example.test",
         })).json() == {"next": "initial_administrator"}
-        assert (await client.post("/api/v1/auth/identify", json={
-            "email": DEMO_EMAIL.upper(),
-        })).json() == {"next": "password"}
-        assert (await client.post("/api/v1/auth/initial-administrator", json={
-            "email": DEMO_EMAIL.upper(), "password": "Abc1!x",
-        })).status_code == 422
         attempts = await asyncio.gather(*(
             client.post("/api/v1/auth/initial-administrator", json={
                 "email": email, "password": "Abc1!x",
@@ -130,10 +119,6 @@ async def test_demo_account_does_not_prevent_first_administrator(identity_sessio
         assert (await client.post("/api/v1/auth/identify", json={
             "email": "third@example.test",
         })).json() == {"next": "password"}
-    await session.refresh(demo)
-    assert demo.role == role
-    assert demo.is_active == active
-    assert demo.password_hash is None
     administrator = await session.scalar(select(IdentityUser).where(IdentityUser.email == winner))
     assert administrator is not None
     assert administrator.role == UserRole.ADMINISTRATOR
@@ -357,12 +342,6 @@ async def test_authorized_request_holds_user_against_concurrent_revocation(ident
 async def test_initial_administrator_bootstrap_and_reissue(identity_session, monkeypatch):
     engine = identity_session.bind
     monkeypatch.setattr(bootstrap_module, "create_identity_engine", lambda: engine)
-    identity_session.add(IdentityUser(
-        email=DEMO_EMAIL, role=UserRole.ADMINISTRATOR, is_active=False,
-    ))
-    await identity_session.commit()
-    with pytest.raises(ValueError, match="demo"):
-        await bootstrap_module.bootstrap(DEMO_EMAIL, None, False)
     first = await bootstrap_module.bootstrap("admin@example.test", "Admin", False)
     with pytest.raises(RuntimeError, match="already exists"):
         await bootstrap_module.bootstrap("another@example.test", None, False)

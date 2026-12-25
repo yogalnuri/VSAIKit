@@ -3,9 +3,8 @@ import asyncio
 
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.application.bootstrap import IDENTITY_AUTH_LOCK, bootstrap_administrator, bootstrap_email
+from app.application.bootstrap import IDENTITY_AUTH_LOCK, bootstrap_administrator
 from app.composition import account_service
-from app.db.seed import DEMO_EMAIL
 from app.identity.accounts import normalize_email
 from app.infrastructure.bootstrap_repository import SqlAlchemyBootstrapRepository
 from app.identity.session import create_identity_engine
@@ -16,14 +15,13 @@ BOOTSTRAP_LOCK = IDENTITY_AUTH_LOCK
 
 
 async def bootstrap(email: str, full_name: str | None, reissue: bool) -> str:
-    email = bootstrap_email(email, DEMO_EMAIL)
     engine = create_identity_engine()
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with sessions.begin() as session:
             accounts, _ = account_service(session)
             token = await bootstrap_administrator(
-                SqlAlchemyBootstrapRepository(session), accounts, email, full_name, reissue, DEMO_EMAIL,
+                SqlAlchemyBootstrapRepository(session), accounts, email, full_name, reissue,
             )
         return token
     finally:

@@ -54,7 +54,7 @@ class IdentityRepository(Protocol):
     async def token_user(self, user_id: UUID) -> IdentityAccount | None: ...
     async def user(self, user_id: UUID) -> IdentityAccount | None: ...
     async def user_by_email(self, email: str) -> IdentityAccount | None: ...
-    async def non_demo_user_exists(self, demo_email: str) -> bool: ...
+    async def any_user_exists(self) -> bool: ...
     async def lock_auth(self) -> None: ...
     async def refresh_user(self, user_id: UUID) -> IdentityAccount: ...
     async def administrator_counts(self) -> tuple[int, int]: ...
@@ -94,8 +94,8 @@ def require_unexpired_password(user: IdentityAccount, now: datetime) -> None:
 
 
 class IdentityManagement:
-    def __init__(self, repository: IdentityRepository, hasher: PasswordHasher, now: Callable[[], datetime], demo: str):
-        self._repository, self._hasher, self._now, self._demo = repository, hasher, now, demo
+    def __init__(self, repository: IdentityRepository, hasher: PasswordHasher, now: Callable[[], datetime]):
+        self._repository, self._hasher, self._now = repository, hasher, now
 
     async def token_user(self, user_id: UUID, version: int) -> IdentityAccount:
         user = await self._repository.token_user(user_id)
@@ -130,12 +130,10 @@ class IdentityManagement:
 
     async def identify(self, email: str, allow_setup: bool) -> str:
         email = normalize_email(email)
-        if email == self._demo:
-            return "password"
         user = await self._repository.user_by_email(email)
         if user is not None and user.is_active and user.password_hash is None:
             return "activation"
-        if user is None and not await self._repository.non_demo_user_exists(self._demo):
+        if user is None and not await self._repository.any_user_exists():
             if not allow_setup:
                 raise IdentityError("unavailable", "Initial administrator setup is disabled")
             return "initial_administrator"
@@ -145,11 +143,9 @@ class IdentityManagement:
         if not allow_setup:
             raise IdentityError("forbidden", "Initial administrator setup is disabled")
         email = normalize_email(email)
-        if email == self._demo:
-            raise ValueError("The demo account cannot be the initial administrator")
         validate_password(password)
         await self._repository.lock_auth()
-        if await self._repository.non_demo_user_exists(self._demo):
+        if await self._repository.any_user_exists():
             raise IdentityError("conflict", "An account already exists")
         await self._repository.create_administrator(email, await self._hasher.hash(password), self._now())
 

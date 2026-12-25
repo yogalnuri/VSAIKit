@@ -20,7 +20,7 @@ from app.core.config import settings
 from app.db.init_db import enable_pgvector
 from app.db.seed import run_seed
 from app.db.session import AsyncSessionLocal, engine, get_db
-from app.identity.api import router as identity_router
+from app.identity.api import identity_session, router as identity_router
 from app.identity.sso_api import router as identity_sso_router
 from app.identity.configuration import router as identity_configuration_router
 from app.identity.cutover import require_matching_cutover
@@ -65,12 +65,12 @@ async def require_legacy_database(connection: AsyncConnection) -> None:
 
 
 async def identity_health(
-    request: Request, session: Annotated[AsyncSession, Depends(get_db)]
+    session: Annotated[AsyncSession, Depends(get_db)],
+    identity: Annotated[AsyncSession, Depends(identity_session)],
 ) -> dict[str, str]:
     result = await health(session)
     try:
-        async with request.app.state.identity_sessions() as identity:
-            await identity.execute(text("SELECT 1"))
+        await identity.execute(text("SELECT 1"))
     except (SQLAlchemyError, OSError, TimeoutError) as exc:
         logger.exception("Identity database health check failed")
         raise HTTPException(

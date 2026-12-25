@@ -151,12 +151,11 @@ def cutover_repository(source: AsyncSession, identity: AsyncSession):
     from datetime import datetime, timezone
 
     from app.application.user_migration import copy_legacy_users
-    from app.db.seed import DEMO_EMAIL
     from app.infrastructure.cutover_repository import SqlAlchemyCutoverRepository
 
     async def copy_users(administrator_email: str) -> int:
         return await copy_legacy_users(
-            user_migration_repository(source, identity), administrator_email, DEMO_EMAIL,
+            user_migration_repository(source, identity), administrator_email,
             lambda: datetime.now(timezone.utc),
         )
 
@@ -194,12 +193,11 @@ def configuration_deletion(session: AsyncSession, identity: AsyncSession):
 def identity_management(session: AsyncSession):
     from datetime import datetime, timezone
     from app.application.identity_management import IdentityManagement
-    from app.db.seed import DEMO_EMAIL
     from app.infrastructure.account_repository import PasswordHashAdapter
     from app.infrastructure.identity_management_repository import SqlAlchemyIdentityManagementRepository
 
     repository = SqlAlchemyIdentityManagementRepository(session)
-    return IdentityManagement(repository, PasswordHashAdapter(), lambda: datetime.now(timezone.utc), DEMO_EMAIL), repository
+    return IdentityManagement(repository, PasswordHashAdapter(), lambda: datetime.now(timezone.utc)), repository
 
 
 def invitation_service(session: AsyncSession, delivery):

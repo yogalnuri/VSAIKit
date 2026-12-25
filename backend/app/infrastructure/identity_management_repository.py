@@ -52,9 +52,8 @@ class SqlAlchemyIdentityManagementRepository:
         user = await self._session.scalar(select(IdentityUser).where(IdentityUser.email == email))
         return None if user is None else self._account(user)
 
-    async def non_demo_user_exists(self, demo_email: str) -> bool:
-        return await self._session.scalar(select(IdentityUser.id).where(
-            func.lower(IdentityUser.email) != demo_email).limit(1)) is not None
+    async def any_user_exists(self) -> bool:
+        return await self._session.scalar(select(IdentityUser.id).limit(1)) is not None
 
     async def refresh_user(self, user_id: UUID) -> IdentityAccount:
         user = self._users[user_id]

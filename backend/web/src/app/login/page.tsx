@@ -9,14 +9,10 @@ import argosLogo from '@/assets/argos-logo.png';
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ sso?: string }> }) {
   await connection();
-  const identityMode = process.env.IDENTITY_ENABLED?.trim().toLowerCase() ?? 'false';
-  const showDemo = ['false', '0', 'no', 'off'].includes(identityMode);
   let providers: SsoProvider[] = [];
   let unavailable = false;
-  if (!showDemo) {
-    try { providers = await ssoProviders(); }
-    catch { unavailable = true; }
-  }
+  try { providers = await ssoProviders(); }
+  catch { unavailable = true; }
   const { sso } = await searchParams;
   return (
     <main className="dashboard-background flex min-h-screen items-center justify-center px-4 py-10 text-slate-900 dark:text-slate-100">
@@ -30,7 +26,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <div className="mb-6">
           <ThemeSelector />
         </div>
-        <LoginForm showDemo={showDemo} />
+        <LoginForm />
         {sso === 'activated' && <p role="status" className="mt-4 text-sm text-slate-700 dark:text-slate-200">
           Cuenta activada. Inicia sesión con tu proveedor de inicio de sesión único.
         </p>}
@@ -50,9 +46,6 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <SsoProviders providers={providers} mode="login" />
           </div>
         </section>}
-        {showDemo && <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
-          Entorno de desarrollo · No utilices credenciales demo en producción.
-        </p>}
       </div>
     </main>
   );

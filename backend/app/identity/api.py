@@ -27,7 +27,6 @@ from app.domain.execution_policy import WorkflowAccessError
 from app.domain.identity_token import SESSION_MINUTES_MAX, SESSION_MINUTES_MIN
 from app.application.sso import SsoProviderError
 from app.composition import identity_management, invitation_service, sso_gateway, sso_repository
-from app.db.seed import DEMO_EMAIL
 from app.identity.accounts import (
     PASSWORD_MAX_AGE_DAYS, AccountError, activate, change_password, create_account,
     issue_activation, normalize_email, verify_credentials,
@@ -410,10 +409,6 @@ async def identify(payload: IdentifyInput, request: Request, response: Response,
     except IdentityError as exc:
         raise _identity_error(exc) from exc
     return {"next": next_step}
-
-
-async def non_demo_user_exists(session: AsyncSession) -> bool:
-    return await identity_management(session)[1].non_demo_user_exists(DEMO_EMAIL)
 
 
 @router.post("/auth/initial-administrator", status_code=status.HTTP_204_NO_CONTENT)

@@ -8,8 +8,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.db.base import Base
-from app.db.seed import DEMO_EMAIL, DEMO_PASSWORD, run_seed
-from app.models import MCPServerConfig, PromptTemplate, User
+from app.db.seed import run_seed
+from app.models import MCPServerConfig, PromptTemplate
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DATABASE_URL"), reason="DATABASE_URL is required for database tests"
@@ -40,10 +40,6 @@ async def session():
 @pytest.mark.asyncio
 async def test_seed_values_and_agent_links(session: AsyncSession):
     await run_seed(session)
-    user = (await session.execute(select(User).where(User.email == DEMO_EMAIL))).scalar_one()
-    assert user.full_name == "Usuario Demo Argos"
-    assert user.hashed_password is not None
-    assert bcrypt.checkpw(DEMO_PASSWORD.encode(), user.hashed_password.encode())
 
     prompts = (await session.execute(select(PromptTemplate))).scalars().all()
     assert {p.slug for p in prompts} == {
@@ -62,9 +58,6 @@ async def test_seed_is_idempotent_and_preserves_edits_and_deletions(
     session: AsyncSession,
 ):
     await run_seed(session)
-    user = (await session.execute(select(User))).scalar_one()
-    original_hash = user.hashed_password
-    user.full_name = "Edited name"
     prompt = (await session.execute(
         select(PromptTemplate).where(PromptTemplate.slug == "router-triage")
     )).scalar_one()
@@ -74,8 +67,6 @@ async def test_seed_is_idempotent_and_preserves_edits_and_deletions(
     await run_seed(session)
     await run_seed(session)
 
-    assert user.full_name == "Edited name"
-    assert user.hashed_password == original_hash
     assert prompt.system_prompt == "Edited prompt"
-    for model, count in ((User, 1), (PromptTemplate, 3), (MCPServerConfig, 1)):
+    for model, count in ((PromptTemplate, 3), (MCPServerConfig, 1)):
         assert await session.scalar(select(func.count()).select_from(model)) == count

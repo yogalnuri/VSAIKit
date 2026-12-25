@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.core.security import get_password_hash
 from app.api.deps import get_db
 from app.api.v1.auth import router as legacy_auth_router
-from app.db.seed import DEMO_EMAIL
 from app.domain.authorization import UserRole
 from app.identity.accounts import PasswordExpired, authenticate
 from app.identity.migration import UserMigrationConflict, copy_legacy_users
@@ -59,28 +58,23 @@ async def databases():
 
 
 @pytest.mark.asyncio
-async def test_copy_preserves_ids_and_passwords_but_disables_demo(databases):
+async def test_copy_preserves_ids_and_passwords(databases):
     source_sessions, identity_sessions = databases
     password = "legacy-password-long"
     async with source_sessions.begin() as source:
         admin = User(email="Admin@Example.Test", full_name="Admin", hashed_password=get_password_hash(password))
-        demo = User(email=DEMO_EMAIL, hashed_password=get_password_hash("known-demo-password"))
-        source.add_all([admin, demo])
+        developer = User(email="dev@example.test", hashed_password=get_password_hash("developer-password"))
+        source.add_all([admin, developer])
         await source.flush()
-        admin_id, demo_id = admin.id, demo.id
+        admin_id = admin.id
     async with source_sessions() as source, identity_sessions() as identity:
         assert await copy_legacy_users(source, identity, "admin@example.test") == 2
         await identity.commit()
-        await source.commit()
         assert await copy_legacy_users(source, identity, "admin@example.test") == 0
         migrated = await identity.get(IdentityUser, admin_id)
-        disabled_demo = await identity.get(IdentityUser, demo_id)
         assert migrated.role == UserRole.ADMINISTRATOR
-        assert disabled_demo.is_active is False
-        assert disabled_demo.password_hash is None
         with pytest.raises(PasswordExpired):
             await authenticate(identity, "admin@example.test", password)
-        assert (await source.get(User, demo_id)).hashed_password is not None
 
 
 @pytest.mark.asyncio
@@ -170,19 +164,6 @@ async def test_copy_rejects_missing_administrator_when_real_users_exist(database
 
 
 @pytest.mark.asyncio
-async def test_copy_of_demo_only_allows_future_first_administrator(databases):
-    source_sessions, identity_sessions = databases
-    async with source_sessions.begin() as source:
-        source.add(User(email=DEMO_EMAIL, hashed_password="hash"))
-    async with source_sessions() as source, identity_sessions() as identity:
-        assert await copy_legacy_users(source, identity, "first@example.test") == 1
-        demo = await identity.scalar(select(IdentityUser).where(IdentityUser.email == DEMO_EMAIL))
-        assert demo is not None
-        assert demo.password_hash is None
-        assert demo.is_active is False
-
-
-@pytest.mark.asyncio
 async def test_cutover_preserves_history_and_removes_legacy_credentials(databases):
     source_sessions, identity_sessions = databases
     async with source_sessions.begin() as source:
@@ -234,40 +215,6 @@ async def test_cutover_preserves_history_and_removes_legacy_credentials(database
             "email": "admin@example.test", "password": "legacy-password",
         })
         assert response.status_code == 401
-
-
-@pytest.mark.asyncio
-async def test_cutover_of_demo_only_allows_first_user_to_become_administrator(databases):
-    source_sessions, identity_sessions = databases
-    async with source_sessions.begin() as source:
-        source.add(User(email=DEMO_EMAIL, hashed_password="legacy-demo-hash"))
-    async with source_sessions() as source, identity_sessions() as identity:
-        assert await cutover(source, identity, "first@example.test") == 1
-        await require_matching_cutover(source, identity)
-    app = FastAPI()
-    app.state.identity_sessions = identity_sessions
-    app.state.allow_initial_administrator = True
-    app.include_router(identity_router, prefix="/api/v1")
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        identify = await client.post("/api/v1/auth/identify", json={"email": "first@example.test"})
-        assert identify.json() == {"next": "initial_administrator"}
-        created = await client.post("/api/v1/auth/initial-administrator", json={
-            "email": "first@example.test", "password": "Abc1!x",
-        })
-        assert created.status_code == 204
-        login = await client.post("/api/v1/auth/login", json={
-            "email": "first@example.test", "password": "Abc1!x",
-        })
-        assert login.status_code == 200
-        me = await client.get("/api/v1/auth/me", headers={
-            "Authorization": f"Bearer {login.json()['access_token']}",
-        })
-        assert me.json()["role"] == "administrator"
-    async with identity_sessions() as identity:
-        demo = await identity.scalar(select(IdentityUser).where(IdentityUser.email == DEMO_EMAIL))
-        assert demo is not None
-        assert demo.is_active is False
-        assert demo.password_hash is None
 
 
 @pytest.mark.asyncio

@@ -15,13 +15,18 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.api.deps import get_db
 from app.core.config import settings
 from app.db.base import Base
-from app.db.seed import DEMO_EMAIL, DEMO_PASSWORD, run_seed
+from app.db.seed import run_seed
+from app.core.security import get_password_hash
 from app.domain.errors import LLMGatewayError
 from app.identity.api import identity_session
+from app.identity.models import IdentityBase, IdentityUser
 from app.main import app
 from app.application.llm import LLMRoute
 from app.models import MCPServerConfig
 from app.services.llm_gateway import LLMGateway
+
+TEST_EMAIL = "phase1@example.test"
+TEST_PASSWORD = "phase1-password"
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DATABASE_URL"), reason="DATABASE_URL is required for database tests"
@@ -32,19 +37,38 @@ pytestmark = pytest.mark.skipif(
 async def phase_client(monkeypatch):
     from app.api.v1 import executions
 
-    schema = f"phase1_test_{uuid.uuid4().hex}"
+    run_id = uuid.uuid4().hex
+    schema = f"phase1_test_{run_id}"
+    identity_schema = f"phase1_identity_{run_id}"
     admin = create_async_engine(os.environ["DATABASE_URL"])
     async with admin.begin() as connection:
         await connection.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+        await connection.exec_driver_sql(f'CREATE SCHEMA "{identity_schema}"')
     engine = create_async_engine(
         os.environ["DATABASE_URL"],
         connect_args={"server_settings": {"search_path": f'"{schema}",public'}},
     )
+    identity_engine = create_async_engine(
+        os.environ["DATABASE_URL"],
+        connect_args={"server_settings": {"search_path": f'"{identity_schema}",public'}},
+    )
     sessions = async_sessionmaker(engine, expire_on_commit=False)
+    identity_sessions = async_sessionmaker(identity_engine, expire_on_commit=False)
     monkeypatch.setattr(executions, "worker_sessions", sessions)
     try:
         async with engine.begin() as connection:
             await connection.run_sync(lambda conn: Base.metadata.create_all(conn, checkfirst=False))
+        async with identity_engine.begin() as connection:
+            await connection.run_sync(lambda conn: IdentityBase.metadata.create_all(conn, checkfirst=False))
+        async with identity_sessions() as identity_session_db:
+            identity_session_db.add(
+                IdentityUser(
+                    id=uuid.uuid4(), email=TEST_EMAIL, full_name="Phase 1 User", role="administrator",
+                    is_active=True, password_hash=get_password_hash(TEST_PASSWORD),
+                    password_changed_at=datetime.now(timezone.utc), token_version=0, failed_attempts=0,
+                )
+            )
+            await identity_session_db.commit()
         async with sessions() as session:
             await run_seed(session)
             await session.commit()
@@ -54,7 +78,7 @@ async def phase_client(monkeypatch):
                     yield request_session
 
             async def override_identity_session():
-                async with sessions() as request_session:
+                async with identity_sessions() as request_session:
                     yield request_session
 
             app.dependency_overrides[get_db] = override_db
@@ -70,14 +94,16 @@ async def phase_client(monkeypatch):
                 app.dependency_overrides.pop(identity_session, None)
     finally:
         await engine.dispose()
+        await identity_engine.dispose()
         async with admin.begin() as connection:
             await connection.exec_driver_sql(f'DROP SCHEMA "{schema}" CASCADE')
+            await connection.exec_driver_sql(f'DROP SCHEMA "{identity_schema}" CASCADE')
         await admin.dispose()
 
 
 async def login(client: AsyncClient) -> dict[str, str]:
     result = await client.post(
-        "/api/v1/auth/login", json={"email": DEMO_EMAIL, "password": DEMO_PASSWORD}
+        "/api/v1/auth/login", json={"email": TEST_EMAIL, "password": TEST_PASSWORD}
     )
     assert result.status_code == 200
     return {"Authorization": f"Bearer {result.json()['access_token']}"}
@@ -107,12 +133,12 @@ async def test_health_reports_database_failure(phase_client, monkeypatch):
 async def test_auth_login_success_and_failure(phase_client):
     client, _ = phase_client
     headers = await login(client)
-    assert (await client.get("/api/v1/auth/me", headers=headers)).json()["email"] == DEMO_EMAIL
+    assert (await client.get("/api/v1/auth/me", headers=headers)).json()["email"] == TEST_EMAIL
     assert (await client.post(
-        "/api/v1/auth/login", json={"email": DEMO_EMAIL, "password": "incorrect"}
+        "/api/v1/auth/login", json={"email": TEST_EMAIL, "password": "incorrect"}
     )).status_code == 401
     assert (await client.post(
-        "/api/v1/auth/login", json={"email": DEMO_EMAIL, "password": DEMO_PASSWORD, "scope": "unknown"}
+        "/api/v1/auth/login", json={"email": TEST_EMAIL, "password": TEST_PASSWORD, "scope": "unknown"}
     )).status_code == 422
     user_id = (await client.get("/api/v1/auth/me", headers=headers)).json()["id"]
     legacy_token = jwt.encode(
