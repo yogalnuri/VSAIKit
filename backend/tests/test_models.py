@@ -105,4 +105,4 @@ async def test_migrated_skill_table_persists_package(session: AsyncSession):
     session.expunge(skill)
     stored = await session.get(SkillPackage, skill_id)
     assert stored is not None
-    assert skill_file(stored).rstrip().endswith("Instructions")
+    assert skill_file(stored).rstrip().endswith(stored.template_content.rstrip())

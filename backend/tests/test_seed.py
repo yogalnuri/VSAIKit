@@ -43,7 +43,9 @@ async def test_seed_values_and_agent_links(session: AsyncSession):
 
     prompts = (await session.execute(select(PromptTemplate))).scalars().all()
     assert {p.slug for p in prompts} == {
-        "router-triage", "architect-estimator", "developer-coder"
+        "router-triage", "router-triage-system",
+        "architect-estimator", "architect-estimator-system",
+        "developer-coder", "developer-coder-system",
     }
     assert all(p.version == 1 and p.is_active for p in prompts)
 
@@ -68,5 +70,5 @@ async def test_seed_is_idempotent_and_preserves_edits_and_deletions(
     await run_seed(session)
 
     assert prompt.system_prompt == "Edited prompt"
-    for model, count in ((PromptTemplate, 3), (MCPServerConfig, 1)):
+    for model, count in ((PromptTemplate, 6), (MCPServerConfig, 1)):
         assert await session.scalar(select(func.count()).select_from(model)) == count

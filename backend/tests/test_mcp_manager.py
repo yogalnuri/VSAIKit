@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import select
 
 from app.domain.errors import MCPConfigurationError, MCPManagerError, MCPTimeoutError
+from app.infrastructure.publications import PublicationStore
 from app.models import MCPServerConfig
 from app.services.mcp_manager import MCPManager
 from tests.test_phase1 import login, phase_client
@@ -147,7 +148,9 @@ async def test_discovery_endpoint_persists_and_handles_errors(phase_client, monk
     assert response.status_code == 200
     assert response.json() == tools
     await session.refresh(server)
-    assert server.enabled_tools_json == ["read_file"]
+    draft = await PublicationStore(session).working("mcp-servers", server)
+    assert draft.enabled_tools_json == ["read_file"]
+    assert draft.discovered_tools_json == tools
 
     mock.side_effect = MCPTimeoutError("timeout")
     assert (await client.post(path, headers=headers)).status_code == 504
@@ -156,10 +159,13 @@ async def test_discovery_endpoint_persists_and_handles_errors(phase_client, monk
     mock.side_effect = MCPConfigurationError("inactive")
     assert (await client.post(path, headers=headers)).status_code == 409
     await session.refresh(server)
-    assert server.enabled_tools_json == ["read_file"]
+    draft = await PublicationStore(session).working("mcp-servers", server)
+    assert draft.enabled_tools_json == ["read_file"]
 
 
-    server.env_vars_json = {"SECRET": "private-value"}
+    await PublicationStore(session).save(
+        "mcp-servers", server, {"env_vars_json": {"SECRET": "private-value"}}, draft=True,
+    )
     await session.commit()
     mock.side_effect = None
     mock.return_value = [{"name": "echo", "description": "private-value", "inputSchema": {}}]
@@ -167,7 +173,8 @@ async def test_discovery_endpoint_persists_and_handles_errors(phase_client, monk
     assert response.status_code == 502
     assert "private-value" not in response.text
     await session.refresh(server)
-    assert server.enabled_tools_json == ["read_file"]
+    draft = await PublicationStore(session).working("mcp-servers", server)
+    assert draft.enabled_tools_json == ["read_file"]
 
     async def changed(_):
         server.command_or_url = "changed"
@@ -178,7 +185,8 @@ async def test_discovery_endpoint_persists_and_handles_errors(phase_client, monk
     response = await client.post(path, headers=headers)
     assert response.status_code == 409
     await session.refresh(server)
-    assert server.enabled_tools_json == ["read_file"]
+    draft = await PublicationStore(session).working("mcp-servers", server)
+    assert draft.enabled_tools_json == ["read_file"]
 
 
 @pytest.mark.skipif(

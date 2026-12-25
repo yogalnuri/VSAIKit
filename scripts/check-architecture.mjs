@@ -2,9 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import ts from 'typescript';
+import { createRequire } from 'node:module';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// TypeScript is installed in vscode-extension, not at the repository root.
+const ts = createRequire(path.join(root, 'vscode-extension', 'package.json'))('typescript');
 const projects = ['backend/web', 'mobile-app', 'vscode-extension'];
 const networkCalls = new Set(['fetch', 'EventSource', 'WebSocket', 'XMLHttpRequest']);
 const networkModules = /^(?:axios(?:\/|$)|ky(?:\/|$)|got(?:\/|$)|node:(?:http|https|net)|genkit(?:\/|$)|@modelcontextprotocol\/)/;
@@ -90,7 +92,7 @@ function checkSource(project, file, text, config) {
 }
 
 if (process.argv.includes('--self-test')) {
-  const project = 'web';
+  const project = 'backend/web';
   const config = configFor(project);
   const application = path.join(root, project, 'src', 'application', 'fixture.ts');
   assert.equal(checkSource(project, application, "import type { Project } from '@/domain/projects';", config).length, 0);

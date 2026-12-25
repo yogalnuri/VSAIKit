@@ -22,6 +22,7 @@ from app.identity.api import identity_session
 from app.identity.models import IdentityBase, IdentityUser
 from app.main import app
 from app.application.llm import LLMRoute
+from app.infrastructure.publications import PublicationStore
 from app.models import MCPServerConfig
 from app.services.llm_gateway import LLMGateway
 
@@ -83,6 +84,7 @@ async def phase_client(monkeypatch):
 
             app.dependency_overrides[get_db] = override_db
             app.dependency_overrides[identity_session] = override_identity_session
+            app.state.identity_sessions = identity_sessions
             try:
                 async with AsyncClient(
                     transport=ASGITransport(app=app), base_url="http://test"
@@ -92,6 +94,7 @@ async def phase_client(monkeypatch):
                 await executions.shutdown_workers()
                 app.dependency_overrides.pop(get_db, None)
                 app.dependency_overrides.pop(identity_session, None)
+                app.state.identity_sessions = None
     finally:
         await engine.dispose()
         await identity_engine.dispose()
@@ -169,21 +172,21 @@ async def test_crud_prompts_and_agents(phase_client):
     headers = await login(client)
     prompt_response = await client.post(
         "/api/v1/prompts", headers=headers,
-        json={"slug": "test-prompt", "system_prompt": "System", "user_prompt_template": "{ticket}"},
+        json={"slug": "test-prompt", "prompt_type": "user", "user_prompt_template": "{ticket}"},
     )
-    assert prompt_response.status_code == 201
+    assert prompt_response.status_code == 201, prompt_response.text
     prompt = prompt_response.json()
     assert (await client.get(f"/api/v1/prompts/{prompt['id']}", headers=headers)).json()["id"] == prompt["id"]
     updated_prompt = await client.put(
-        f"/api/v1/prompts/{prompt['id']}", headers=headers, json={"system_prompt": "New system"}
+        f"/api/v1/prompts/{prompt['id']}", headers=headers, json={"user_prompt_template": "{ticket} v2"}
     )
     assert updated_prompt.status_code == 200
-    assert updated_prompt.json()["system_prompt"].endswith("New system")
+    assert updated_prompt.json()["user_prompt_template"].endswith("v2")
     invalid_prompt = await client.post(
         "/api/v1/agents", headers=headers,
         json={"name": "Invalid", "role": "router", "prompt_id": str(uuid.uuid4())},
     )
-    assert invalid_prompt.status_code == 422
+    assert invalid_prompt.status_code == 404
     agent_response = await client.post(
         "/api/v1/agents", headers=headers,
         json={"name": "Test Agent", "role": "router", "prompt_id": prompt["id"]},
@@ -197,9 +200,10 @@ async def test_crud_prompts_and_agents(phase_client):
     )
     assert updated.status_code == 200
     assert updated.json()["description"] == "changed"
-    assert (await client.patch(
+    patched_missing = await client.patch(
         f"/api/v1/agents/{agent['id']}", headers=headers, json={"prompt_id": str(uuid.uuid4())}
-    )).status_code == 422
+    )
+    assert patched_missing.status_code == 404, patched_missing.text
     assert any(item["id"] == agent["id"] for item in (await client.get(
         "/api/v1/agents", headers=headers
     )).json())
@@ -211,15 +215,15 @@ async def test_crud_prompts_and_agents(phase_client):
 async def test_prompt_clone_versions_and_conflicts(phase_client):
     client, _ = phase_client
     headers = await login(client)
-    payload = {"slug": "clone-test", "system_prompt": "System", "user_prompt_template": "Input"}
+    payload = {"slug": "clone-test", "prompt_type": "user", "user_prompt_template": "Input"}
     original = await client.post("/api/v1/prompts", headers=headers, json=payload)
-    assert original.status_code == 201
+    assert original.status_code == 201, original.text
     prompt_id = original.json()["id"]
     first = await client.post(f"/api/v1/prompts/{prompt_id}/clone", headers=headers)
     second = await client.post(f"/api/v1/prompts/{prompt_id}/clone", headers=headers)
     assert (first.status_code, first.json()["version"]) == (201, 2)
     assert (second.status_code, second.json()["version"]) == (201, 3)
-    assert first.json()["system_prompt"].endswith(payload["system_prompt"])
+    assert first.json()["user_prompt_template"].endswith(payload["user_prompt_template"])
 
 
 @pytest.mark.asyncio
@@ -250,7 +254,9 @@ async def test_mcp_secret_masking_and_round_trip(phase_client):
     assert update.status_code == 200
     assert update.json()["command_or_url"] == "new-command"
     stored = await session.get(MCPServerConfig, uuid.UUID(item_id))
-    assert stored.env_vars_json == {"SECRET": "private-value", "OTHER": "new-value"}
+    assert stored.env_vars_json == {"SECRET": "private-value", "OTHER": "other-value"}
+    status = await PublicationStore(session).status("mcp-servers", stored.id)
+    assert status["snapshot"]["env_vars_json"] == {"SECRET": "********", "OTHER": "********"}
     assert (await client.patch(
         f"/api/v1/mcp-servers/{item_id}", headers=headers,
         json={"env_vars_json": {"NEW": "********"}},

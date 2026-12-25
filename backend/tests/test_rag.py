@@ -3,6 +3,8 @@ import os
 import pytest
 from sqlalchemy import func, select
 
+from app.domain.knowledge import KnowledgeScope
+from app.infrastructure.knowledge_publications import KnowledgePublicationStore
 from app.models import KnowledgeChunk
 from app.services.rag_service import EmbeddingError, RAGService
 from tests.test_phase1 import login, phase_client
@@ -15,6 +17,13 @@ def fake_embeddings(texts, *, query=False):
         ([1.0, 0.0] if "postgres" in text.lower() else [0.0, 1.0]) + [0.0] * 382
         for text in texts
     ]
+
+
+async def publish_knowledge(session):
+    # Ingested chunks are staged as a draft and only become searchable once published.
+    state = await KnowledgePublicationStore(session).state(KnowledgeScope())
+    await KnowledgePublicationStore(session).publish(KnowledgeScope(), state.draft_revision)
+    await session.commit()
 
 
 async def test_ingest_search_and_delete(phase_client, monkeypatch):
@@ -38,6 +47,7 @@ async def test_ingest_search_and_delete(phase_client, monkeypatch):
         json={"source_name": "other.txt", "content": "The user interface renders the page."},
     )
     assert text.status_code == 201
+    await publish_knowledge(session)
     response = await client.get(
         "/api/v1/knowledge/search", headers=headers, params={"q": "postgres", "top_k": 2}
     )
@@ -49,6 +59,7 @@ async def test_ingest_search_and_delete(phase_client, monkeypatch):
     assert results[0]["metadata_json"] == {"chunk_index": 0}
     assert (await client.delete("/api/v1/knowledge/architecture.md", headers=headers)).status_code == 204
     assert (await client.delete("/api/v1/knowledge/architecture.md", headers=headers)).status_code == 404
+    await publish_knowledge(session)
     assert await session.scalar(select(func.count()).select_from(KnowledgeChunk)) == 1
 
 
@@ -57,6 +68,7 @@ async def test_chunk_overlap_and_validation(phase_client, monkeypatch):
     monkeypatch.setattr("app.services.rag_service._embed_texts", fake_embeddings)
     service = RAGService(session)
     assert await service.ingest_document("chunks.txt", "abcdefghij", chunk_size=4, overlap=1) == 3
+    await publish_knowledge(session)
     chunks = (await session.scalars(
         select(KnowledgeChunk).where(KnowledgeChunk.source_name == "chunks.txt")
         .order_by(KnowledgeChunk.metadata_json["chunk_index"].as_integer())
@@ -64,6 +76,7 @@ async def test_chunk_overlap_and_validation(phase_client, monkeypatch):
     assert [chunk.content for chunk in chunks] == ["abcd", "defg", "ghij"]
     content = "x" * 800 + "y" * 100
     assert await service.ingest_document("defaults.txt", content) == 2
+    await publish_knowledge(session)
     defaults = (await session.scalars(
         select(KnowledgeChunk).where(KnowledgeChunk.source_name == "defaults.txt")
         .order_by(KnowledgeChunk.metadata_json["chunk_index"].as_integer())
