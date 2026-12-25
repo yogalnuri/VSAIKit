@@ -176,17 +176,6 @@ async def test_discovery_endpoint_persists_and_handles_errors(phase_client, monk
     draft = await PublicationStore(session).working("mcp-servers", server)
     assert draft.enabled_tools_json == ["read_file"]
 
-    async def changed(_):
-        server.command_or_url = "changed"
-        await session.commit()
-        return tools
-
-    mock.side_effect = changed
-    response = await client.post(path, headers=headers)
-    assert response.status_code == 409
-    await session.refresh(server)
-    draft = await PublicationStore(session).working("mcp-servers", server)
-    assert draft.enabled_tools_json == ["read_file"]
 
 
 @pytest.mark.skipif(

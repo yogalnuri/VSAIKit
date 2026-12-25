@@ -15,8 +15,8 @@ Necesitas:
 - Un proveedor LLM configurado y accesible para las ejecuciones del backend.
   Para el modo local de la extensión necesitas Ollama y un modelo descargado.
 
-La configuración incluida es **solo para desarrollo**. La cuenta demo y las
-credenciales de base de datos son públicas, y los puertos del backend y de
+La configuración incluida es **solo para desarrollo**. Las credenciales de
+base de datos son públicas, y los puertos del backend y de
 PostgreSQL están publicados en el equipo. No expongas esta instalación a
 internet ni uses información confidencial en ella.
 
@@ -42,9 +42,9 @@ docker compose logs --tail 100 backend
 - Estado de la API: <http://127.0.0.1:8000/api/v1/health>
 - Documentación de la API: <http://127.0.0.1:8000/docs>
 
-Al arrancar se aplican las migraciones y, si aún no existe el usuario demo, se
-crean las configuraciones iniciales. Si el usuario demo ya existe, el seed no
-restaura automáticamente configuraciones que se hayan modificado o eliminado.
+Al arrancar se aplican las migraciones y se crean las configuraciones iniciales
+si aún no existen. El seed no restaura automáticamente configuraciones que se
+hayan modificado o eliminado.
 
 ### 1.2. Configurar un modelo para el backend
 
@@ -77,13 +77,8 @@ En la raíz del proyecto, inicia el panel y sus dependencias en Docker:
 docker compose up --build -d
 ```
 
-Abre <http://localhost:3000/login>. El botón demo rellena los datos de acceso;
-después pulsa **Entrar**:
-
-| Campo | Valor de desarrollo |
-| --- | --- |
-| Email | `demo@argos-ai.dev` |
-| Contraseña | `DemoArgos2026!` |
+Abre <http://localhost:3000/login> e inicia sesión con una cuenta real creada
+por un administrador. No hay cuentas de demostración preconfiguradas.
 
 El contenedor web escucha en localhost; el puerto se configura mediante
 `WEB_PORT` en `.env`. La web guarda el JWT en una cookie `HttpOnly`; al
@@ -367,8 +362,7 @@ la ejecución desde la vista.
 1. Asegúrate de que el backend está iniciado.
 2. En la vista **AI Delivery**, pulsa **Configuración** y comprueba
    `argosAgents.backendUrl`, por defecto `http://127.0.0.1:8000`.
-3. Pulsa **Iniciar sesión** e introduce el email y la contraseña demo indicados
-   en la sección 2.1, o tus credenciales configuradas.
+3. Pulsa **Iniciar sesión** e introduce tu email y contraseña configurados.
 
 El JWT se guarda en el almacenamiento seguro de VS Code (`SecretStorage`),
 separado por origen del backend. **Cerrar sesión** borra la copia local, pero

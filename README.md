@@ -37,9 +37,8 @@ extension:
 docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dx vector"'
 ```
 
-Startup applies the Alembic migrations and initializes demo records when the
-demo user does not yet exist. To
-inspect the tables or apply migrations manually:
+Startup applies the Alembic migrations and initializes the development seed
+records. To inspect the tables or apply migrations manually:
 
 ```powershell
 docker compose exec backend alembic upgrade head
@@ -53,14 +52,12 @@ application tables and Alembic's version table. Prompt slug/version pairs must
 be unique; the timestamp/version migration will fail without changing data if
 an existing database already contains duplicates.
 
-The development seed creates `demo@argos-ai.dev` with the public demo password
-`DemoArgos2026!`, three LLM configurations, four prompts, one example MCP server,
-and four agents. Once the demo user exists, the seed does not recreate deleted
-configuration or overwrite edits. All four agents use
-the Groq configuration and their corresponding prompt; no MCP servers are
-assigned to them by default. LLM keys must be configured before use. The backend
-image provides Node.js and an empty `/workspace` for the example MCP server.
-Do not expose this development setup or use the demo account in production.
+The development seed creates three LLM configurations, two prompts per
+specification (user and system), one example MCP server, and four agents. The
+seed does not recreate deleted configuration or overwrite edits. LLM keys must
+be configured before use. The backend image provides Node.js and an empty
+`/workspace` for the example MCP server. Do not expose this development setup
+in production.
 
 ### Migración de identidad
 
@@ -68,7 +65,7 @@ La autenticación separada se activa mediante `IDENTITY_ENABLED=true` **después
 del corte offline; por defecto sigue activo el login anterior. La base de
 identidad contiene contraseñas, roles, grupos y asignaciones, mientras la base
 de aplicación conserva recursos e historial. Los UUID de usuarios e historiales
-se mantienen, la cuenta demo se copia desactivada y los hashes antiguos se
+se mantienen y los hashes antiguos se
 retiran de la base de aplicación. Los tokens anteriores dejan de ser válidos.
 
 El corte requiere detener **todas** las instancias y workers, y copias de
@@ -94,15 +91,14 @@ después de completarlo.
    Sustituye `ADMIN_EMAIL` por un administrador existente si hay usuarios
    reales en la base anterior; su contraseña migrada exigirá renovación al
    entrar. El corte rechaza un administrador inexistente o inactivo cuando hay
-   usuarios reales. Si solo existe demo, el correo no crea ninguna cuenta y el
-   primer usuario real podrá convertirse en administrador.
+   usuarios reales.
 3. Cambia `IDENTITY_ENABLED=true` y añade `COMPOSE_PROFILES=identity` en `.env`,
    y recrea el backend y la web con
    `docker compose up -d --force-recreate backend web`. El arranque comprueba
    que ambas bases pertenecen al mismo corte. La creación inicial sin código
    permanece deshabilitada por defecto.
 
-Si solo había demo y se necesita crear el primer administrador sin código,
+Si se necesita crear el primer administrador sin código,
 aisla primero el backend de **todos los clientes no confiables**: el primer
 solicitante puede reclamar la administración. Configura temporalmente
 `BACKEND_BIND_ADDRESS=127.0.0.1` y accede desde la web local; los clientes
@@ -609,7 +605,7 @@ OAuth2 form with `username` (the email) and `password`. Use the returned bearer
 token with `GET /api/v1/auth/me`. `/` and `/api/v1/health` are public; the
 configuration endpoints require a token. Configure a private
 `JWT_SECRET_KEY` and the desired token lifetime in `.env`. The example secret
-and demo account are insecure, and this development setup has no login rate
+is insecure, and this development setup has no login rate
 limiting; do not expose it or use it in production.
 
 The web login requests a `configuration` scope in its JSON login. Tokens with
