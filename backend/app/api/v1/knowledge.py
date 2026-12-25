@@ -8,29 +8,19 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.datastructures import UploadFile
 
-from app.api.deps import get_current_user, get_db
+from app.api.deps import get_db
 from app.application.knowledge import KnowledgeSource
 from app.domain.authorization import AccessContext, UserRole
 from app.domain.knowledge import KnowledgeForbidden, KnowledgeNotFound, KnowledgeScope
 from app.composition import knowledge_policy
 from app.identity.api import current_user
 from app.identity.grants import authorize_resource
-from app.identity.workflow_access import identity_bearer, reject_identity_mode
+from app.identity.workflow_access import identity_bearer
 from app.services.rag_service import EmbeddingError, RAGService
 from app.infrastructure.knowledge_publications import KnowledgePublicationStore, scope_id
 from app.domain.publication import NoPublicationDraft, PublicationConflict
 
 
-async def reject_legacy_project_scope(project_id: UUID | None = None, agent_id: UUID | None = None) -> None:
-    if project_id is not None or agent_id is not None:
-        raise HTTPException(status_code=403, detail="Project knowledge requires identity authorization")
-
-
-router = APIRouter(
-    prefix="/knowledge", tags=["knowledge"],
-    dependencies=[Depends(reject_identity_mode), Depends(get_current_user), Depends(reject_legacy_project_scope)],
-)
-# Sustituye al router legacy en el modo de identidad.
 identity_router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 DB = Annotated[AsyncSession, Depends(get_db)]
 MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
@@ -133,30 +123,6 @@ class AssignDocument(BaseModel):
     agent_id: UUID | None = None
 
 
-@router.post(
-    "/ingest",
-    response_model=IngestResult,
-    status_code=status.HTTP_201_CREATED,
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {
-                "application/json": {"schema": TextDocument.model_json_schema()},
-                "multipart/form-data": {
-                    "schema": {
-                        "type": "object",
-                        "required": ["file"],
-                        "properties": {"file": {"type": "string", "format": "binary"}},
-                    }
-                },
-            },
-        }
-    },
-)
-async def ingest(request: Request, service: KnowledgeService) -> IngestResult:
-    return await _ingest(request, service)
-
-
 async def _ingest(
     request: Request, service: RAGService, access: IdentityKnowledgeAccess | None = None,
 ) -> IngestResult:
@@ -202,15 +168,6 @@ async def _ingest(
     return IngestResult(source_name=document.source_name, chunks_created=count)
 
 
-@router.get("/search", response_model=list[SearchResult])
-async def search(
-    service: KnowledgeService,
-    q: Annotated[str, Query(min_length=1, max_length=10000)],
-    top_k: Annotated[int, Query(ge=1, le=100)] = 5,
-) -> list[dict]:
-    return await _search(service, q, top_k)
-
-
 async def _search(service: RAGService, q: str, top_k: int, access: IdentityKnowledgeAccess | None = None) -> list[dict]:
     try:
         if access is None:
@@ -220,11 +177,6 @@ async def _search(service: RAGService, q: str, top_k: int, access: IdentityKnowl
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except EmbeddingError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-
-@router.delete("/{source_name:path}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_source(source_name: str, service: KnowledgeService) -> None:
-    await _delete_source(source_name, service)
 
 
 async def _delete_source(source_name: str, service: RAGService, access: IdentityKnowledgeAccess | None = None) -> None:
@@ -302,23 +254,6 @@ async def identity_assign(
 
 class KnowledgePublishRequest(BaseModel):
     expected_draft_revision: int = Field(ge=1)
-
-
-@router.get("/publication")
-async def legacy_knowledge_publication(session: DB):
-    publications = KnowledgePublicationStore(session)
-    await publications.state(KnowledgeScope())
-    await session.commit()
-    return await publications.store.status("knowledge", scope_id(KnowledgeScope()))
-
-
-@router.post("/publication/publish")
-async def legacy_publish_knowledge(payload: KnowledgePublishRequest, session: DB):
-    try:
-        return await KnowledgePublicationStore(session).publish(KnowledgeScope(), payload.expected_draft_revision)
-    except (NoPublicationDraft, PublicationConflict) as exc:
-        await session.rollback()
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @identity_router.get("/publication")

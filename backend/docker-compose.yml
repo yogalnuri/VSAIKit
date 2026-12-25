@@ -63,7 +63,6 @@ services:
     build: ./web
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000
-      IDENTITY_ENABLED: ${IDENTITY_ENABLED:-false}
     depends_on:
       backend:
         condition: service_healthy

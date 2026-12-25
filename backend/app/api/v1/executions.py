@@ -11,7 +11,7 @@ from sse_starlette.sse import EventSourceResponse
 
 from app.agents.graph import AgentWorkflow, WorkflowError
 from app.agents.state import AgentWorkflowState
-from app.api.deps import get_current_user, get_db, require_execution_access
+from app.api.deps import get_db
 from app.application.executions import (
     Execution, ExecutionAccess, ExecutionConflict, ExecutionInput, ExecutionInvalid, ExecutionNotFound,
     prepare_worker_access, stream_events, validate_cursor,
@@ -21,21 +21,13 @@ from app.composition import execution_repository, execution_service
 from app.db.session import AsyncSessionLocal
 from app.identity.workflow_access import (
     IdentityWorkflowAccess, StrictAccess, WorkflowAccessError,
-    reject_identity_mode,
 )
-from app.models import User
 from app.schemas.execution import ApprovalRequest, ExecutionCreate, ExecutionModel, ExecutionRead
 from app.services.skill_packages import assigned_skill_instructions
 
 logger = logging.getLogger(__name__)
-router = APIRouter(
-    prefix="/executions", tags=["executions"],
-    dependencies=[Depends(reject_identity_mode), Depends(require_execution_access)],
-)
-# Debe sustituir al router legacy, nunca montarse junto a él en el mismo prefijo.
 identity_router = APIRouter(prefix="/executions", tags=["executions"])
 DB = Annotated[AsyncSession, Depends(get_db)]
-CurrentUser = Annotated[User, Depends(get_current_user)]
 EventSink = Callable[[dict[str, Any], AgentWorkflowState], Awaitable[None]]
 worker_sessions = AsyncSessionLocal
 workers: set[asyncio.Task[None]] = set()
@@ -148,19 +140,6 @@ def _response(
     )
 
 
-@router.post(
-    "/stream",
-    response_class=EventSourceResponse,
-    responses={
-        200: {"content": {"text/event-stream": {}}},
-        422: {"description": "Invalid model or MCP server configuration"},
-        409: {"description": "Project agents run on the client, not on the backend"},
-    },
-)
-async def stream_execution(payload: ExecutionCreate, user: CurrentUser, session: DB):
-    return await _stream_execution(payload, user.id, session)
-
-
 async def _stream_execution(
     payload: ExecutionCreate, user_id: UUID, session: AsyncSession,
     access: ExecutionAccess | None = None,
@@ -187,21 +166,6 @@ async def _stream_execution(
     return _response(session, execution_id, user_id, 0, started=True, access=access)
 
 
-@router.post(
-    "/{execution_id}/approve",
-    response_class=EventSourceResponse,
-    responses={
-        200: {"content": {"text/event-stream": {}}},
-        404: {"description": "Execution not found"},
-        409: {"description": "Execution cannot be resumed"},
-    },
-)
-async def approve_execution(
-    execution_id: UUID, payload: ApprovalRequest, user: CurrentUser, session: DB
-):
-    return await _approve_execution(execution_id, payload, user.id, session)
-
-
 async def _approve_execution(
     execution_id: UUID, payload: ApprovalRequest, user_id: UUID, session: AsyncSession,
     access: ExecutionAccess | None = None,
@@ -224,44 +188,6 @@ async def _approve_execution(
     if prepared.should_run:
         _start_worker(execution_id, run, prepared.access)
     return _response(session, execution_id, user_id, prepared.cursor, access=prepared.access)
-
-
-@router.get(
-    "/{execution_id}/events",
-    response_class=EventSourceResponse,
-    responses={
-        200: {"content": {"text/event-stream": {}}},
-        404: {"description": "Execution not found"},
-        422: {"description": "Event cursor is out of range"},
-    },
-)
-async def observe_execution(
-    execution_id: UUID, user: CurrentUser, session: DB,
-    after: Annotated[int, Query(ge=0)] = 0,
-):
-    execution = await _owned_execution(session, execution_id, user.id)
-    try:
-        validate_cursor(execution, after)
-    except ExecutionInvalid as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return _response(session, execution_id, user.id, after)
-
-
-@router.get("", response_model=list[ExecutionRead])
-async def list_executions(
-    user: CurrentUser, session: DB,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    offset: Annotated[int, Query(ge=0)] = 0,
-):
-    return await execution_service(session).list(user.id, limit, offset)
-
-
-@router.get(
-    "/{execution_id}", response_model=ExecutionRead,
-    responses={404: {"description": "Execution not found"}},
-)
-async def read_execution(execution_id: UUID, user: CurrentUser, session: DB):
-    return await _owned_execution(session, execution_id, user.id)
 
 
 @identity_router.post("/stream", response_class=EventSourceResponse)

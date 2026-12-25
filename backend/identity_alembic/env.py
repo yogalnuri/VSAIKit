@@ -10,14 +10,8 @@ config = context.config
 target_metadata = IdentityBase.metadata
 
 
-def include_object(obj, name, type_, reflected, compare_to) -> bool:
-    return not (type_ == "table" and name == "identity_cutover_state")
-
-
 def migrate(connection: Connection) -> None:
-    context.configure(
-        connection=connection, target_metadata=target_metadata, include_object=include_object
-    )
+    context.configure(connection=connection, target_metadata=target_metadata)
     with context.begin_transaction():
         context.run_migrations()
 

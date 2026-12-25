@@ -80,14 +80,6 @@ def grant_service(session: AsyncSession):
     return GrantService(SqlAlchemyGrantRepository(session))
 
 
-def legacy_auth_service(session: AsyncSession):
-    from app.application.legacy_auth import LegacyAuthService
-    from app.infrastructure.legacy_auth import LegacySecurityAdapter, SqlAlchemyLegacyAuthRepository
-
-    security = LegacySecurityAdapter()
-    return LegacyAuthService(SqlAlchemyLegacyAuthRepository(session), security, security)
-
-
 def database_probe(session: AsyncSession):
     from app.infrastructure.health import SqlAlchemyDatabaseProbe
 
@@ -139,27 +131,6 @@ def execution_repository(session: AsyncSession):
     from app.infrastructure.execution_repository import SqlAlchemyExecutionRepository
 
     return SqlAlchemyExecutionRepository(session)
-
-
-def user_migration_repository(source: AsyncSession, identity: AsyncSession):
-    from app.infrastructure.user_migration_repository import SqlAlchemyUserMigrationRepository
-
-    return SqlAlchemyUserMigrationRepository(source, identity)
-
-
-def cutover_repository(source: AsyncSession, identity: AsyncSession):
-    from datetime import datetime, timezone
-
-    from app.application.user_migration import copy_legacy_users
-    from app.infrastructure.cutover_repository import SqlAlchemyCutoverRepository
-
-    async def copy_users(administrator_email: str) -> int:
-        return await copy_legacy_users(
-            user_migration_repository(source, identity), administrator_email,
-            lambda: datetime.now(timezone.utc),
-        )
-
-    return SqlAlchemyCutoverRepository(source, identity, copy_users)
 
 
 def skill_management_service(session: AsyncSession, authorize):

@@ -193,7 +193,6 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
       NEXT_PUBLIC_API_URL: `http://127.0.0.1:${backendPort}`,
       BACKEND_INTERNAL_URL: undefined,
       NEXT_TELEMETRY_DISABLED: '1',
-      IDENTITY_ENABLED: 'false',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -463,7 +462,7 @@ test('identity mode hides demo login at runtime', { timeout: 60000 }, async (t) 
   await new Promise((resolve) => reservation.close(resolve));
   const origin = `http://127.0.0.1:${port}`;
   const app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1', '-p', String(port)], {
-    env: { ...process.env, IDENTITY_ENABLED: 'true', NEXT_TELEMETRY_DISABLED: '1' },
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';

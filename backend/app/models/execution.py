@@ -6,16 +6,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.core.config import settings
 
 
 class ExecutionRun(Base):
     __tablename__ = "execution_runs"
 
-    # The offline cutover removes the legacy cross-database user reference.
-    user_id: Mapped[uuid.UUID] = (
-        mapped_column() if settings.IDENTITY_ENABLED else mapped_column(ForeignKey("users.id"))
-    )
+    # Identity users live in the separate identity database, so no cross-database foreign key exists.
+    user_id: Mapped[uuid.UUID] = mapped_column()
     project_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
     )

@@ -1,11 +1,11 @@
 import logging
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_db
+from app.api.deps import get_db
 from app.api.v1.common import commit
 from app.application.mcp_servers import (
     MASK as MASK, MCPServer, MCPServerChanged, MCPServerConflict, MCPServerInvalid, MCPServerNotFound,
@@ -15,7 +15,7 @@ from app.composition import mcp_server_service
 from app.domain.errors import MCPConfigurationError, MCPManagerError, MCPTimeoutError
 from app.models import MCPServerConfig
 from app.schemas.configuration import (
-    MCPRegistryPage, MCPRegistryStatus, MCPServerCreate, MCPServerRead, MCPServerUpdate, MCPToolRead,
+    MCPRegistryPage, MCPServerCreate, MCPServerRead, MCPServerUpdate,
 )
 from app.domain.mcp_catalog import MCPRegistryError
 from app.infrastructure.mcp_catalog import HttpMCPRegistryReader
@@ -23,9 +23,6 @@ from app.services.mcp_catalog import registry_status, synchronize_registry
 from app.services.mcp_manager import MCPManager
 from app.domain.publication import PublicationConflict, sanitize_snapshot
 
-router = APIRouter(
-    prefix="/mcp-servers", tags=["mcp-servers"], dependencies=[Depends(get_current_user)]
-)
 DB = Annotated[AsyncSession, Depends(get_db)]
 logger = logging.getLogger(__name__)
 
@@ -43,13 +40,11 @@ def masked(server: MCPServer | MCPServerConfig) -> MCPServerRead:
     return MCPServerRead.model_validate(sanitize_snapshot("mcp-servers", data))
 
 
-@router.get("", response_model=list[MCPServerRead])
 async def list_servers(session: DB):
     servers = await mcp_server_service(session).list()
     return [masked(server) for server in servers]
 
 
-@router.get("/catalog/page", response_model=MCPRegistryPage)
 async def catalog_page(
     session: DB, kind: Literal["local", "remote", "unconfigured"] = "local",
     page: Annotated[int, Query(ge=1, le=2147483647)] = 1,
@@ -60,12 +55,10 @@ async def catalog_page(
     return MCPRegistryPage(items=result.items, total=result.total, page=page, page_size=page_size, kind=kind, query=q)
 
 
-@router.get("/catalog/status", response_model=MCPRegistryStatus)
 async def catalog_status(session: DB):
     return await mcp_server_service(session).registry_status()
 
 
-@router.post("/catalog/refresh")
 async def refresh_catalog(session: DB):
     try:
         count = await synchronize_registry(session, HttpMCPRegistryReader())
@@ -87,7 +80,6 @@ async def validate_registry(session: AsyncSession, registry_id: UUID | None) -> 
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.post("", response_model=MCPServerRead, status_code=status.HTTP_201_CREATED)
 async def create_server(payload: MCPServerCreate, session: DB):
     try:
         return masked(await mcp_server_service(session).create(payload.model_dump()))
@@ -97,7 +89,6 @@ async def create_server(payload: MCPServerCreate, session: DB):
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@router.get("/{item_id}", response_model=MCPServerRead)
 async def read_server(item_id: UUID, session: DB):
     try:
         return masked(await mcp_server_service(session).get(item_id))
@@ -105,7 +96,6 @@ async def read_server(item_id: UUID, session: DB):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@router.post("/{item_id}/discover", response_model=list[MCPToolRead])
 async def discover_tools(item_id: UUID, session: DB):
     try:
         return await mcp_server_service(session).discover(item_id, MCPManager())
@@ -122,8 +112,6 @@ async def discover_tools(item_id: UUID, session: DB):
     except MCPManagerError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-@router.patch("/{item_id}", response_model=MCPServerRead)
-@router.put("/{item_id}", response_model=MCPServerRead)
 async def update_server(item_id: UUID, payload: MCPServerUpdate, session: DB):
     try:
         return masked(await mcp_server_service(session).update(item_id, payload.model_dump(exclude_unset=True)))
@@ -135,7 +123,6 @@ async def update_server(item_id: UUID, payload: MCPServerUpdate, session: DB):
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_server(item_id: UUID, session: DB):
     try:
         await mcp_server_service(session).delete(item_id)

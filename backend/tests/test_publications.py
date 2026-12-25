@@ -739,38 +739,6 @@ async def test_publication_rejects_users_without_modify_permission(identity_sess
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["agents", "prompts", "mcp-servers"])
-async def test_legacy_publication_contract(kind, config_sessions):
-    from app.api.deps import get_current_user
-    from app.api.v1 import agents, prompts, mcp_servers, publications
-    app = FastAPI()
-    async def database():
-        async with config_sessions() as session:
-            yield session
-    async def actor():
-        return object()
-    app.dependency_overrides[get_db] = database
-    app.dependency_overrides[get_current_user] = actor
-    for router in (agents.router, prompts.router, mcp_servers.router, publications.router):
-        app.include_router(router, prefix="/api/v1")
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        created = await client.post(f"/api/v1/{kind}", json=await resource_payload(kind, config_sessions))
-        assert created.status_code == 201, created.text
-        path = f"/api/v1/{kind}/{created.json()['id']}"
-        publication = f"/api/v1/publications/{kind}/{created.json()['id']}"
-        assert (await client.patch(path, json={"name": "Draft", "is_draft": True})).status_code == 200
-        assert (await client.get(path)).json()["name"] == "Original"
-        status = (await client.get(publication)).json()
-        assert status["published_version"] == 1 and status["draft_version"] == 2
-        assert (await client.patch(path, json={
-            "name": "Stale", "is_draft": True, "expected_draft_revision": 2,
-        })).status_code == 409
-        published = await client.post(publication + "/publish", json={"expected_draft_revision": 1})
-        assert published.status_code == 200, published.text
-        assert (await client.get(path)).json()["name"] == "Draft"
-
-
-@pytest.mark.asyncio
 async def test_rag_assignment_stages_both_collections(config_sessions):
     from app.models.project import Project
     async with config_sessions() as session:

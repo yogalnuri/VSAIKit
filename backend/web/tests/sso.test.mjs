@@ -91,7 +91,7 @@ test('SSO browser routes preserve the transaction and reject cross-origin starts
   await new Promise((resolve) => reservation.close(resolve));
   const origin = `http://127.0.0.1:${port}`;
   const app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1', '-p', String(port)], {
-    env: { ...process.env, BACKEND_INTERNAL_URL: `http://127.0.0.1:${backendPort}`, IDENTITY_ENABLED: 'true' },
+    env: { ...process.env, BACKEND_INTERNAL_URL: `http://127.0.0.1:${backendPort}` },
     stdio: 'ignore',
   });
   t.after(() => app.kill());
