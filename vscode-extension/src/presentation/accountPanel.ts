@@ -132,7 +132,7 @@ export class AccountPanel {
     this.authChangeToken = undefined;
   }
 
-  private async renderAuth(notice = '', error = ''): Promise<boolean> {
+  private async renderAuth(notice = '', error = '', ssoPending = false): Promise<boolean> {
     const origin = this.origin;
     if (await this.dependencies.accounts.hasSession(origin)) {
       this.resetAuth();
@@ -155,6 +155,7 @@ export class AccountPanel {
       providers: this.providers,
       notice,
       error: error || providerError,
+      ssoPending,
     });
     return false;
   }
@@ -243,7 +244,11 @@ export class AccountPanel {
     const origin = this.origin;
     const provider = this.providers.find((item) => item.id === id);
     if (!provider) throw new Error('Proveedor SSO no disponible.');
-    await this.renderAuth(`Esperando el inicio de sesión con ${provider.name} en el navegador…`);
+    await this.renderAuth(
+      `Esperando el inicio de sesión con ${provider.name} en el navegador…`,
+      '',
+      true
+    );
     try {
       const token = await this.dependencies.sso.signIn(origin, provider.id);
       await this.dependencies.accounts.saveAccessToken(origin, token);

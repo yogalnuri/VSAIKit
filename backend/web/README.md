@@ -4,7 +4,7 @@ Aplicación Next.js para AI Delivery Control Plane. Desde la raíz del repositor
 `docker compose up --build -d` inicia el panel, el backend y PostgreSQL.
 El panel está disponible en `http://127.0.0.1:3000/login`; configura `WEB_PORT`
 en el `.env` de la raíz si el puerto está ocupado. Dentro de Compose, el servidor
-Next.js usa `BACKEND_INTERNAL_URL=http://backend:8000` para comunicarse con el
+Next.js usa `BACKEND_INTERNAL_URL=http://backend:8001` para comunicarse con el
 backend por la red de Docker. El contenedor web escucha solo en localhost en el
 host. Esta configuración es para desarrollo y no cifra el tráfico entre contenedores.
 

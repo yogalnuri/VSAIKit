@@ -5,7 +5,7 @@ import path from 'node:path';
 import argosLogo from '../../media/argos-logo.png';
 import type { LoopbackCallback, SsoEnvironment } from '../application/sso';
 
-const TIMEOUT_MS = 180_000;
+const TIMEOUT_MS = 120_000;
 const BACKGROUND_FILES = { light: 'background-light.png', dark: 'background-dark.png' } as const;
 
 type BackgroundImages = Record<keyof typeof BACKGROUND_FILES, string>;

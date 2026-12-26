@@ -17,5 +17,5 @@ COPY alembic ./alembic
 COPY identity-alembic.ini .
 COPY identity_alembic ./identity_alembic
 
-EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+EXPOSE 8001
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001", "--reload"]

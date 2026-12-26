@@ -4,7 +4,7 @@ import sys
 
 from mcp.server.fastmcp import FastMCP
 
-port = int(sys.argv[2]) if len(sys.argv) > 2 else 8000
+port = int(sys.argv[2]) if len(sys.argv) > 2 else 8001
 server = FastMCP("test-server", host="127.0.0.1", port=port)
 
 

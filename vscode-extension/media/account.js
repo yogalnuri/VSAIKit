@@ -41,12 +41,13 @@
   };
   byId('auth-reset').onclick = () => send('authReset');
 
-  const renderSso = (providers) => {
+  const renderSso = (providers, disabled) => {
     byId('sso-providers').replaceChildren(
       ...providers.map((provider) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'sso-button';
+        button.disabled = disabled;
         if (provider.id === 'google') {
           const icon = document.createElement('span');
           icon.className = 'sso-icon';
@@ -87,13 +88,13 @@
       (data.step === 'identify' ? 'Introduce tu correo para continuar.' : `Usuario: ${data.email}`);
     byId('auth-description').textContent = description;
     byId('auth-submit').textContent = copy.submit;
-    byId('auth-submit').disabled = false;
+    byId('auth-submit').disabled = Boolean(data.ssoPending);
     byId('auth-reset').hidden = data.step === 'identify';
     byId('auth-notice').textContent = data.notice || '';
     byId('auth-notice').hidden = !data.notice;
     byId('auth-error').textContent = data.error || '';
     byId('auth-error').hidden = !data.error;
-    renderSso(data.providers ?? []);
+    renderSso(data.providers ?? [], Boolean(data.ssoPending));
     byId('sso-box').hidden = !(data.providers ?? []).length;
   };
 

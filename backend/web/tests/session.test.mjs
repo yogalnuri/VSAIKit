@@ -500,8 +500,8 @@ test('backend URL rejects unauthorized HTTP origins without falling back', { tim
     if (backend.listening) backend.close();
   });
   for (const settings of [
-    { BACKEND_INTERNAL_URL: 'http://untrusted.invalid:8000', NEXT_PUBLIC_API_URL: `http://127.0.0.1:${backendPort}` },
-    { BACKEND_INTERNAL_URL: undefined, NEXT_PUBLIC_API_URL: 'http://backend:8000' },
+    { BACKEND_INTERNAL_URL: 'http://untrusted.invalid:8001', NEXT_PUBLIC_API_URL: `http://127.0.0.1:${backendPort}` },
+    { BACKEND_INTERNAL_URL: undefined, NEXT_PUBLIC_API_URL: 'http://backend:8001' },
   ]) {
     const reservation = http.createServer();
     const port = await listen(reservation);

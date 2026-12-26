@@ -47,7 +47,7 @@ services:
         condition: service_healthy
         required: false
     ports:
-      - "${BACKEND_BIND_ADDRESS:-0.0.0.0}:8001:8000"
+      - "${BACKEND_BIND_ADDRESS:-0.0.0.0}:8001:8001"
     volumes:
       - .:/app
     healthcheck:
@@ -55,7 +55,7 @@ services:
         - CMD
         - python
         - -c
-        - "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:8000' + os.getenv('API_V1_STR', '/api/v1') + '/health', timeout=2).read()"
+        - "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:8001' + os.getenv('API_V1_STR', '/api/v1') + '/health', timeout=2).read()"
       interval: 5s
       timeout: 3s
       retries: 24
@@ -64,7 +64,7 @@ services:
   web:
     build: ./web
     environment:
-      BACKEND_INTERNAL_URL: http://backend:8000
+      BACKEND_INTERNAL_URL: http://backend:8001
     depends_on:
       backend:
         condition: service_healthy
