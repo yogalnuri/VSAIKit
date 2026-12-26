@@ -98,7 +98,7 @@ after(async () => {
 });
 
 test('backend origin and tokens cannot silently cross origins', () => {
-  assert.equal(backendOrigin('http://127.0.0.1:8000'), 'http://127.0.0.1:8000');
+  assert.equal(backendOrigin('http://127.0.0.1:8001'), 'http://127.0.0.1:8001');
   assert.equal(backendOrigin('https://example.test'), 'https://example.test');
   for (const unsafe of [
     'http://example.test',
@@ -167,7 +167,7 @@ test('SSO login sends an S256 PKCE challenge and exchanges the loopback code wit
       }),
     }
   );
-  assert.equal(await sso.signIn('http://127.0.0.1:8000', 'google'), 'access-token');
+  assert.equal(await sso.signIn('http://127.0.0.1:8001', 'google'), 'access-token');
   const start = calls[0].start as { codeChallenge: string; returnUri: string };
   const exchange = calls[2] as { code: string; verifier: string };
   assert.equal(

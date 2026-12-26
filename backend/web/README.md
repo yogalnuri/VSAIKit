@@ -37,7 +37,7 @@ explícitamente sin anunciar que se ha conservado.
 
 `NEXT_PUBLIC_API_URL` indica el origen del backend, no incluye `/api/v1`, y se
 lee en el servidor Next.js. El valor predeterminado es
-`http://127.0.0.1:8000`. Se permite HTTP solo para loopback; para otros hosts
+`http://127.0.0.1:8001`. Se permite HTTP solo para loopback; para otros hosts
 debe usarse HTTPS. `BACKEND_INTERNAL_URL` tiene prioridad si está configurada;
 solo permite HTTP no local hacia el servicio Compose llamado `backend`. Reinicia
 Next.js tras cambiar estas variables. El navegador no envía el

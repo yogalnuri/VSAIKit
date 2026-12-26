@@ -1,4 +1,4 @@
-# AI Delivery Control Plane para VS Code
+# Argos para VS Code
 
 Extensión independiente que muestra el login en la barra lateral y, tras iniciar
 sesión, un panel central para descargar, instalar y usar proyectos y agentes.
@@ -17,7 +17,7 @@ code --install-extension .\argos.vsix
 
 Para depurar, abre `vscode-extension` como carpeta en VS Code y pulsa F5.
 La ventana de desarrollo abrirá el repositorio padre. La extensión aparece en
-la barra de actividad como **AI Delivery**.
+la barra de actividad como **Argos**.
 
 ## Uso
 
@@ -44,9 +44,9 @@ la barra de actividad como **AI Delivery**.
 6. Se muestra solo el chat. Selecciona en él el agente con el que quieres hablar.
    El chat utiliza su configuración descargada y su modelo local Ollama.
 
-Para cambiar de proyecto, ejecuta **AI Delivery: Eliminar proyecto local** en
+Para cambiar de proyecto, ejecuta **Argos: Eliminar proyecto local** en
 la paleta de comandos y confirma la eliminación. Las respuestas Markdown no se
-eliminan. Para cambiar el destino de respuestas utiliza **AI Delivery: Cambiar
+eliminan. Para cambiar el destino de respuestas utiliza **Argos: Cambiar
 carpeta de respuestas** en la paleta de comandos. Las definiciones de flujos se descargan, pero su ejecución y
 reanudación todavía no están disponibles.
 

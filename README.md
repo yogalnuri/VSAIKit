@@ -29,8 +29,8 @@ secret before production use. Configure an LLM provider when needed. Compose pas
 backend; startup uses `DATABASE_URL` to migrate and seed the database.
 
 The web is available at `http://127.0.0.1:3000/login`; set `WEB_PORT` in `.env`
-to change its host port. The API responds at `http://127.0.0.1:8000/` and its documentation is at
-`http://127.0.0.1:8000/docs`. PostgreSQL is exposed on port 5432. To verify the
+to change its host port. The API responds at `http://127.0.0.1:8001/` and its documentation is at
+`http://127.0.0.1:8001/docs`. PostgreSQL is exposed on port 5432. To verify the
 extension:
 
 ```powershell
@@ -855,7 +855,7 @@ effect already performed cannot be undone by cancellation.
 For example, after obtaining a bearer token in `$token` (PowerShell):
 
 ```powershell
-curl.exe -N -X POST http://127.0.0.1:8000/api/v1/executions/stream `
+curl.exe -N -X POST http://127.0.0.1:8001/api/v1/executions/stream `
   -H "Authorization: Bearer $token" -H "Content-Type: application/json" `
   --data '{"ticket_text":"Explain the architecture","workflow_type":"auto","workspace_context":{}}'
 ```

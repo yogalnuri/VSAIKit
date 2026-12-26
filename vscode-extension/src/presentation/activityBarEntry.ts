@@ -24,9 +24,9 @@ export function registerActivityBarEntry(
       await vscode.commands.executeCommand(openCommandId);
     } catch (error) {
       logger.error(
-        `AI Delivery: no se pudo abrir el panel desde la barra de actividad: ${String(error)}`
+        `Argos: no se pudo abrir el panel desde la barra de actividad: ${String(error)}`
       );
-      void vscode.window.showErrorMessage('No se pudo abrir AI Delivery Control Plane.');
+      void vscode.window.showErrorMessage('No se pudo abrir Argos.');
     } finally {
       await vscode.commands.executeCommand('workbench.action.closeSidebar');
     }

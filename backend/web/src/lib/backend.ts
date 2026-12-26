@@ -3,7 +3,7 @@ import 'server-only';
 function apiBase(): string {
   const key = ['NEXT', 'PUBLIC', 'API', 'URL'].join('_');
   const internal = process.env.BACKEND_INTERNAL_URL;
-  const raw = internal ?? process.env[key] ?? 'http://127.0.0.1:8000';
+  const raw = internal ?? process.env[key] ?? 'http://127.0.0.1:8001';
   let url: URL;
   try {
     url = new URL(raw);

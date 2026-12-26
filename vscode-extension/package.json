@@ -1,6 +1,6 @@
 {
   "name": "ai-delivery-control-plane",
-  "displayName": "AI Delivery Control Plane",
+  "displayName": "Argos",
   "description": "Cliente para descargar e instalar proyectos de agentes en el proyecto local.",
   "version": "0.1.0",
   "publisher": "argos-local",
@@ -25,46 +25,46 @@
     "commands": [
       {
         "command": "argosAgents.openProjects",
-        "title": "AI Delivery: Abrir proyectos"
+        "title": "Argos: Abrir proyectos"
       },
       {
         "command": "argosAgents.setProviderApiKey",
-        "title": "AI Delivery: Configurar API key del proveedor de IA"
+        "title": "Argos: Configurar API key del proveedor de IA"
       },
       {
         "command": "argosAgents.removeLocalProject",
-        "title": "AI Delivery: Eliminar proyecto local"
+        "title": "Argos: Eliminar proyecto local"
       },
       {
         "command": "argosAgents.changeResponseDirectory",
-        "title": "AI Delivery: Cambiar carpeta de respuestas"
+        "title": "Argos: Cambiar carpeta de respuestas"
       },
       {
         "command": "argosAgents.openSettings",
-        "title": "AI Delivery: Abrir configuración"
+        "title": "Argos: Abrir configuración"
       },
       {
         "command": "argosAgents.login",
-        "title": "AI Delivery: Iniciar sesión"
+        "title": "Argos: Iniciar sesión"
       },
       {
         "command": "argosAgents.activateAccount",
-        "title": "AI Delivery: Activar cuenta"
+        "title": "Argos: Activar cuenta"
       },
       {
         "command": "argosAgents.changePassword",
-        "title": "AI Delivery: Cambiar contraseña"
+        "title": "Argos: Cambiar contraseña"
       },
       {
         "command": "argosAgents.logout",
-        "title": "AI Delivery: Cerrar sesión"
+        "title": "Argos: Cerrar sesión"
       }
     ],
     "viewsContainers": {
       "activitybar": [
         {
           "id": "argosAgents",
-          "title": "AI Delivery",
+          "title": "Argos",
           "icon": "media/argos-activity.png"
         }
       ]
@@ -73,7 +73,7 @@
       "argosAgents": [
         {
           "id": "argosAgents.entry",
-          "name": "AI Delivery",
+          "name": "Argos",
           "type": "tree"
         }
       ]
@@ -81,16 +81,16 @@
     "viewsWelcome": [
       {
         "view": "argosAgents.entry",
-        "contents": "Abre AI Delivery Control Plane en el editor.\n[Abrir](command:argosAgents.openProjects)"
+        "contents": "Abre Argos en el editor.\n[Abrir](command:argosAgents.openProjects)"
       }
     ],
     "configuration": {
-      "title": "AI Delivery Control Plane",
+      "title": "Argos",
       "properties": {
         "argosAgents.backendUrl": {
           "type": "string",
           "scope": "machine",
-          "default": "http://127.0.0.1:8000",
+          "default": "http://127.0.0.1:8001",
           "description": "Origen del backend FastAPI. HTTPS es obligatorio fuera de localhost."
         },
         "argosAgents.localOllamaModel": {

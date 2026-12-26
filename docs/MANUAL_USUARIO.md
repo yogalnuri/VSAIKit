@@ -38,9 +38,9 @@ consultar el estado y los logs:
 docker compose logs --tail 100 backend
 ```
 
-- Backend: <http://127.0.0.1:8000>
-- Estado de la API: <http://127.0.0.1:8000/api/v1/health>
-- Documentación de la API: <http://127.0.0.1:8000/docs>
+- Backend: <http://127.0.0.1:8001>
+- Estado de la API: <http://127.0.0.1:8001/api/v1/health>
+- Documentación de la API: <http://127.0.0.1:8001/docs>
 
 Al arrancar se aplican las migraciones y se crean las configuraciones iniciales
 si aún no existen. El seed no restaura automáticamente configuraciones que se
@@ -361,7 +361,7 @@ la ejecución desde la vista.
 
 1. Asegúrate de que el backend está iniciado.
 2. En la vista **AI Delivery**, pulsa **Configuración** y comprueba
-   `argosAgents.backendUrl`, por defecto `http://127.0.0.1:8000`.
+   `argosAgents.backendUrl`, por defecto `http://127.0.0.1:8001`.
 3. Pulsa **Iniciar sesión** e introduce tu email y contraseña configurados.
 
 El JWT se guarda en el almacenamiento seguro de VS Code (`SecretStorage`),

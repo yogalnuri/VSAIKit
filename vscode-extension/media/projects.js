@@ -81,7 +81,7 @@
   function render(state) {
     showError(state.projectsError);
     const installed = state.status === 'installed';
-    byId('heading').textContent = installed ? 'AI Delivery · Chat' : 'AI Delivery · Proyectos';
+    byId('heading').textContent = installed ? 'Argos · Chat' : 'Argos · Proyectos';
     byId('status').hidden = installed;
     byId('status').textContent =
       state.status === 'none'

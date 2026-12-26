@@ -42,7 +42,7 @@ export class ProjectsPanel {
     }
     const panel = vscode.window.createWebviewPanel(
       'argosAgents.projects',
-      'AI Delivery · Proyectos',
+      'Argos · Proyectos',
       vscode.ViewColumn.Active,
       {
         enableScripts: true,
@@ -96,8 +96,8 @@ export class ProjectsPanel {
       <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src ${webview.cspSource} 'nonce-${nonce}';">
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <link rel="stylesheet" href="${css}"><link rel="stylesheet" href="${projectsCss}">
-      <title>AI Delivery · Proyectos</title></head><body>
-      <h2 id="heading">AI Delivery · Proyectos</h2>
+      <title>Argos · Proyectos</title></head><body>
+      <h2 id="heading">Argos · Proyectos</h2>
       <button id="logout" type="button" class="secondary">Cerrar sesión</button>
       <p id="status" role="status">Cargando…</p>
       <p id="error" role="alert" class="error" hidden></p>
@@ -202,7 +202,7 @@ export class ProjectsPanel {
     try {
       status = await this.service.status();
     } catch (error) {
-      this.logger.error(`AI Delivery: projects status failed: ${errorText(error)}`);
+      this.logger.error(`Argos: projects status failed: ${errorText(error)}`);
       await this.panel.webview.postMessage({
         type: 'state',
         state: { status: 'none', projects: [], projectsError: errorText(error), chats },
@@ -265,7 +265,7 @@ export class ProjectsPanel {
   }
 
   private async report(error: unknown): Promise<void> {
-    this.logger.error(`AI Delivery: projects operation failed: ${errorText(error)}`);
+    this.logger.error(`Argos: projects operation failed: ${errorText(error)}`);
     await this.panel?.webview.postMessage({ type: 'error', text: errorText(error) });
   }
 }

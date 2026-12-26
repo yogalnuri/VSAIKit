@@ -5,7 +5,7 @@ export class BackendConfigError extends Error {}
 function apiBase(): string {
   // Read at request time, including in an already-built server deployment.
   const key = ["NEXT", "PUBLIC", "API", "URL"].join("_");
-  const raw = process.env[key] ?? "http://localhost:8000/api/v1";
+  const raw = process.env[key] ?? "http://localhost:8001/api/v1";
   let url: URL;
   try {
     url = new URL(raw);

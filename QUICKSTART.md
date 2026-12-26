@@ -7,7 +7,7 @@ cp backend/.env.example backend/.env
 docker compose -f backend/docker-compose.yml up -d
 ```
 
-La API queda en `http://localhost:8000`. Para el modo de correo local añade `-f backend/docker-compose.local.yml`.
+La API queda en `http://localhost:8001`. Para el modo de correo local añade `-f backend/docker-compose.local.yml`.
 
 ## 2. Extensión de VS Code
 

@@ -47,7 +47,7 @@ services:
         condition: service_healthy
         required: false
     ports:
-      - "${BACKEND_BIND_ADDRESS:-0.0.0.0}:8000:8000"
+      - "${BACKEND_BIND_ADDRESS:-0.0.0.0}:8001:8000"
     volumes:
       - .:/app
     healthcheck:

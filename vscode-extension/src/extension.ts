@@ -44,7 +44,7 @@ export function activate(context: vscode.ExtensionContext): void {
     backendOrigin(
       vscode.workspace
         .getConfiguration('argosAgents')
-        .get<string>('backendUrl', 'http://127.0.0.1:8000')
+        .get<string>('backendUrl', 'http://127.0.0.1:8001')
     );
   const accounts = new AccountSession(
     { identify, login, activate: activateAccount, initialAdministrator, changePassword },
@@ -61,7 +61,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const sso = new SsoLogin(
     { providers: ssoProviders, start: ssoStart, exchange: ssoExchange },
     {
-      listen: createLoopbackCallbackListener(),
+      listen: createLoopbackCallbackListener(path.join(context.extensionPath, 'media')),
       openExternal: async (url) => {
         if (!(await vscode.env.openExternal(vscode.Uri.parse(url))))
           throw new Error('No se pudo abrir el navegador para el inicio de sesión SSO.');
@@ -135,7 +135,7 @@ export function activate(context: vscode.ExtensionContext): void {
     try {
       await action();
     } catch (error) {
-      logger.error('AI Delivery: command failed');
+      logger.error('Argos: command failed');
       void vscode.window.showErrorMessage(
         error instanceof Error ? error.message : 'Error desconocido.'
       );
@@ -227,5 +227,5 @@ export function activate(context: vscode.ExtensionContext): void {
       run(() => account.signOut())
     )
   );
-  logger.info('AI Delivery Control Plane activated');
+  logger.info('Argos activated');
 }
