@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { record, type LoginResult, type SsoProvider } from '../domain/types';
 import {
   parseProjectBundle,
@@ -17,6 +19,50 @@ export class SessionExpiredError extends Error {
 }
 
 const REQUEST_TIMEOUT_MS = 15_000;
+
+interface BackendResponse {
+  status: number;
+  ok: boolean;
+  json(): Promise<unknown>;
+}
+
+interface BackendRequest {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+/**
+ * Uses node:http instead of the global fetch: in the extension host the fetch call
+ * was observed to never settle, so the request timeout never surfaced an error.
+ */
+function sendRequest(url: string, init: BackendRequest = {}): Promise<BackendResponse> {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
+    const req = send(
+      target,
+      { method: init.method ?? 'GET', headers: init.headers },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('error', reject);
+        res.on('end', () => {
+          const status = res.statusCode ?? 0;
+          const text = Buffer.concat(chunks).toString('utf8');
+          resolve({
+            status,
+            ok: status >= 200 && status < 300,
+            json: async () => JSON.parse(text),
+          });
+        });
+      }
+    );
+    req.setTimeout(REQUEST_TIMEOUT_MS, () => req.destroy(new Error('tiempo de espera agotado')));
+    req.on('error', reject);
+    req.end(init.body);
+  });
+}
 
 export function backendOrigin(value: string): string {
   let url: URL;
@@ -49,14 +95,12 @@ export class BackendProvider {
     private readonly token: string
   ) {}
 
-  private async request(path: string, init: RequestInit = {}): Promise<Response> {
-    let response: Response;
+  private async request(path: string, init: BackendRequest = {}): Promise<BackendResponse> {
+    let response: BackendResponse;
     try {
-      response = await fetch(`${this.origin}/api/v1${path}`, {
+      response = await sendRequest(`${this.origin}/api/v1${path}`, {
         ...init,
         headers: { Authorization: `Bearer ${this.token}`, ...init.headers },
-        redirect: 'error',
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (error) {
       throw new BackendUnavailableError(
@@ -96,13 +140,12 @@ export async function identify(
   origin: string,
   email: string
 ): Promise<'password' | 'activation' | 'initial_administrator'> {
-  let response: Response;
+  let response: BackendResponse;
   try {
-    response = await fetch(`${origin}/api/v1/auth/identify`, {
+    response = await sendRequest(`${origin}/api/v1/auth/identify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email }),
-      redirect: 'error',
     });
   } catch {
     throw new BackendUnavailableError('No se puede conectar con el backend.');
@@ -120,13 +163,12 @@ export async function identify(
 }
 
 export async function login(origin: string, email: string, password: string): Promise<LoginResult> {
-  let response: Response;
+  let response: BackendResponse;
   try {
-    response = await fetch(`${origin}/api/v1/auth/login`, {
+    response = await sendRequest(`${origin}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
-      redirect: 'error',
     });
   } catch {
     throw new BackendUnavailableError('No se puede conectar con el backend.');
@@ -150,16 +192,15 @@ async function submitIdentityChange(
   body: object,
   token?: string
 ): Promise<void> {
-  let response: Response;
+  let response: BackendResponse;
   try {
-    response = await fetch(`${origin}/api/v1/auth/${path}`, {
+    response = await sendRequest(`${origin}/api/v1/auth/${path}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify(body),
-      redirect: 'error',
     });
   } catch {
     throw new BackendUnavailableError('No se puede conectar con el backend.');
@@ -200,13 +241,12 @@ export function changePassword(
 }
 
 async function publicRequest(origin: string, path: string, body?: object): Promise<unknown> {
-  let response: Response;
+  let response: BackendResponse;
   try {
-    response = await fetch(`${origin}/api/v1${path}`, {
+    response = await sendRequest(`${origin}/api/v1${path}`, {
       method: body ? 'POST' : 'GET',
       headers: body ? { 'Content-Type': 'application/json' } : {},
       body: body ? JSON.stringify(body) : undefined,
-      redirect: 'error',
     });
   } catch {
     throw new BackendUnavailableError('No se puede conectar con el backend.');
