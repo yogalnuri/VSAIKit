@@ -1,7 +1,9 @@
 :root {
   --radius: 8px;
 }
-body { padding: 16px; color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); line-height: 1.5; }
+body { padding: 16px; color: var(--vscode-foreground); background: #e4effa url("background-light.png") center / cover fixed no-repeat; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); line-height: 1.5; }
+body.vscode-dark { background: #001735 url("background-dark.png") center / cover fixed no-repeat; }
+body.vscode-high-contrast { background: var(--vscode-editor-background); }
 body.account-page { display: flex; justify-content: center; align-items: center; min-height: calc(100vh - 32px); margin: 0; }
 .account-card { width: 100%; max-width: 360px; }
 .account-card h2 { margin: 0 0 4px; text-align: center; }

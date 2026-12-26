@@ -1,3 +1,35 @@
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.topbar h2 {
+  margin: 0;
+}
+.dashboard {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.dashboard > .box {
+  margin: 0;
+  box-sizing: border-box;
+}
+.chat-full {
+  margin-top: 12px;
+  min-height: 420px;
+  box-sizing: border-box;
+}
+.box.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+@media (max-width: 700px) {
+  .dashboard {
+    grid-template-columns: 1fr;
+  }
+}
 .agent-card {
   margin: 10px 0;
   padding: 10px;

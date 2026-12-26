@@ -8,11 +8,14 @@ import {
   ProjectStatus,
   ProjectSummary,
   downloadFiles,
+  approvalFiles,
   effectivePrompt,
   installFiles,
   pendingRequirements,
+  ragDocumentText,
   requirementKey,
   responseDirectory,
+  type RagIngestResult,
 } from '../domain/projects';
 import type { ProjectWorkflow } from '../domain/workflows';
 import { localKnowledge } from '../domain/knowledge';
@@ -21,11 +24,19 @@ export interface ProjectsBackend {
   listAccessible(): Promise<ProjectSummary[]>;
   projectBundle(projectId: string): Promise<ProjectBundle>;
   projectWorkflows(projectId: string): Promise<ProjectWorkflow[]>;
+  ingestRagDocument(projectId: string, fileName: string, content: string): Promise<RagIngestResult>;
+}
+
+export interface ProjectVersionCheck {
+  installed: string;
+  published: string;
+  updateAvailable: boolean;
 }
 
 export interface StoredProject {
   bundle: ProjectBundle;
   manifest?: InstallManifest;
+  approved?: string[];
 }
 
 export interface ProjectStore {
@@ -42,7 +53,23 @@ export interface AgentChat {
     model?: BundleModel,
     provider?: BundleProvider
   ): Promise<string>;
+  verify?(provider: BundleProvider): Promise<void>;
+  listModels?(provider: BundleProvider): Promise<string[]>;
 }
+
+export interface ChatModelOption {
+  providerKind: string;
+  providerName: string;
+  modelId: string;
+}
+
+export interface ChatModelSelection {
+  providerKind: string;
+  modelId: string;
+}
+
+const CHAT_TEMPERATURE = 0.2;
+const CHAT_MAX_TOKENS = 4096;
 
 export class ProjectsService {
   constructor(
@@ -65,7 +92,7 @@ export class ProjectsService {
     if (!stored) return { kind: 'none' };
     return stored.manifest
       ? { kind: 'installed', bundle: stored.bundle, manifest: stored.manifest }
-      : { kind: 'downloaded', bundle: stored.bundle };
+      : { kind: 'downloaded', bundle: stored.bundle, approved: stored.approved ?? [] };
   }
 
   async download(projectId: string): Promise<ProjectStatus> {
@@ -78,20 +105,73 @@ export class ProjectsService {
     if (bundle.bundle_version !== 2)
       throw new Error('Actualiza el backend para descargar el proyecto completo.');
     await this.store.write(downloadFiles(bundle));
-    return { kind: 'downloaded', bundle };
+    return { kind: 'downloaded', bundle, approved: [] };
+  }
+
+  /** Compares the installed installation version with the one currently published in the backend. */
+  async checkVersion(): Promise<ProjectVersionCheck> {
+    const current = await this.requireInstalled();
+    const published = await this.publishedBundle(current.bundle.project.id);
+    const installed = current.manifest.installation_version ?? '';
+    const latest = published.installation?.version ?? '';
+    return { installed, published: latest, updateAvailable: installed !== latest };
+  }
+
+  /** Replaces the installed bundle with the published one, keeping selections, prompt edits and still-valid approvals. */
+  async update(): Promise<ProjectStatus> {
+    const current = await this.requireInstalled();
+    const latest = await this.publishedBundle(current.bundle.project.id);
+    if ((current.manifest.installation_version ?? '') === (latest.installation?.version ?? ''))
+      throw new Error('El proyecto ya está en la versión publicada.');
+    const agentIds = new Set(latest.agents.map((agent) => agent.id));
+    const requirementKeys = new Set((latest.installation?.requirements ?? []).map(requirementKey));
+    const manifest: InstallManifest = {
+      ...current.manifest,
+      selected_agent_ids: current.manifest.selected_agent_ids.filter((id) => agentIds.has(id)),
+      installation_version: latest.installation?.version,
+      approved_requirements: (current.manifest.approved_requirements ?? []).filter((key) =>
+        requirementKeys.has(key)
+      ),
+    };
+    await this.writeInstall(latest, manifest);
+    return { kind: 'installed', bundle: latest, manifest };
+  }
+
+  private async publishedBundle(projectId: string): Promise<ProjectBundle> {
+    const bundle = await this.backend.projectBundle(projectId);
+    if (bundle.project.id !== projectId)
+      throw new Error('El proyecto publicado no coincide con el instalado.');
+    if (bundle.bundle_version !== 2)
+      throw new Error('Actualiza el backend para comprobar la versión del proyecto.');
+    return bundle;
+  }
+
+  async uploadRagDocument(fileName: string, bytes: Uint8Array): Promise<RagIngestResult> {
+    const current = await this.status();
+    if (current.kind === 'none') throw new Error('Descarga un proyecto antes de alimentar su RAG.');
+    if (!current.bundle.rag) throw new Error('Este proyecto no tiene RAG configurado.');
+    const content = ragDocumentText(fileName, bytes);
+    return this.backend.ingestRagDocument(current.bundle.project.id, fileName, content);
   }
 
   async install(directory: string): Promise<ProjectStatus> {
-    const current = await this.requireDownloaded();
+    const current = await this.status();
+    if (current.kind === 'none') throw new Error('Primero descarga un proyecto.');
+    if (current.kind === 'installed') throw new Error('El proyecto ya está instalado.');
     const normalized = responseDirectory(directory);
     if (!normalized) throw new Error('Indica la carpeta de respuestas Markdown antes de instalar.');
+    const approved = current.approved;
+    const pending = (current.bundle.installation?.requirements ?? []).filter(
+      (item) => !approved.includes(requirementKey(item))
+    );
+    if (pending.length > 0) throw new Error('Aprueba todos los requisitos de agentes antes de instalar.');
     const manifest: InstallManifest = {
       project_id: current.bundle.project.id,
       selected_agent_ids: current.bundle.agents.map((agent) => agent.id),
       prompt_overrides: {},
       response_output_dir: normalized,
       installation_version: current.bundle.installation?.version,
-      approved_requirements: [],
+      approved_requirements: approved,
     };
     await this.writeInstall(current.bundle, manifest);
     return { kind: 'installed', bundle: current.bundle, manifest };
@@ -99,13 +179,26 @@ export class ProjectsService {
 
   /** Records the user's approval of one installation requirement; agents stay blocked until all are approved. */
   async approveRequirement(key: string): Promise<ProjectStatus> {
-    const current = await this.requireInstalled();
+    const current = await this.status();
+    if (current.kind === 'none') throw new Error('Descarga un proyecto antes de aprobar requisitos.');
     const requirement = current.bundle.installation?.requirements.find(
       (item) => requirementKey(item) === key
     );
     if (!requirement) throw new Error('El requisito no pertenece al proyecto.');
+    if (requirement.kind === 'provider' && this.chat.verify) {
+      const provider = current.bundle.providers?.find(
+        (item) => item.display_name === requirement.name
+      );
+      if (provider) await this.chat.verify(provider);
+    }
+    if (current.kind === 'downloaded') {
+      if (current.approved.includes(key)) return current;
+      const approved = [...current.approved, key];
+      await this.store.write(approvalFiles(approved));
+      return { ...current, approved };
+    }
     const approved = current.manifest.approved_requirements ?? [];
-    if (approved.includes(key)) return { kind: 'installed', bundle: current.bundle, manifest: current.manifest };
+    if (approved.includes(key)) return current;
     const manifest = { ...current.manifest, approved_requirements: [...approved, key] };
     await this.writeInstall(current.bundle, manifest);
     return { kind: 'installed', bundle: current.bundle, manifest };
@@ -171,7 +264,30 @@ export class ProjectsService {
     return workflows;
   }
 
-  async chatWithAgent(agentId: string, messages: ChatMessage[]): Promise<string> {
+  async chatModels(): Promise<ChatModelOption[]> {
+    const current = await this.requireInstalled();
+    if (current.bundle.bundle_version !== 2) return [];
+    if (!this.chat.listModels) throw new Error('El cliente de chat no puede listar modelos.');
+    const listModels = this.chat.listModels.bind(this.chat);
+    const options: ChatModelOption[] = [];
+    const failures: string[] = [];
+    for (const provider of current.bundle.providers ?? []) {
+      try {
+        for (const modelId of await listModels(provider))
+          options.push({ providerKind: provider.kind, providerName: provider.display_name, modelId });
+      } catch (error) {
+        failures.push(error instanceof Error ? error.message : String(error));
+      }
+    }
+    if (options.length === 0 && failures.length > 0) throw new Error(failures.join('\n'));
+    return options;
+  }
+
+  async chatWithAgent(
+    agentId: string,
+    messages: ChatMessage[],
+    selection?: ChatModelSelection
+  ): Promise<string> {
     const current = await this.requireInstalled();
     if (pendingRequirements(current.bundle, current.manifest).length > 0)
       throw new Error('Completa la instalación del proyecto antes de usar sus agentes.');
@@ -184,11 +300,8 @@ export class ProjectsService {
       throw new Error('El chat debe terminar con un mensaje del usuario.');
     }
     const split = current.bundle.project.system_prompt_id !== undefined;
-    if (split && !current.bundle.project.system_prompt_id)
-      throw new Error('El proyecto no tiene un prompt SYSTEM seleccionado.');
-    let system = split
-      ? effectivePrompt(current.bundle, current.manifest, current.bundle.project.system_prompt_id!)
-      : agent.prompt_id ? effectivePrompt(current.bundle, current.manifest, agent.prompt_id) : '';
+    const promptId = current.bundle.project.system_prompt_id ?? agent.prompt_id ?? undefined;
+    let system = promptId ? effectivePrompt(current.bundle, current.manifest, promptId) : '';
     if (agent.template_content) system += `\n\n${agent.template_content}`;
     if (current.bundle.bundle_version === 2) {
       for (const id of agent.skill_ids) {
@@ -220,12 +333,19 @@ export class ProjectsService {
     let model: BundleModel | undefined;
     let provider: BundleProvider | undefined;
     if (current.bundle.bundle_version === 2) {
-      model = current.bundle.models?.find((item) => item.id === agent.llm_model_id);
-      if (!model)
-        throw new Error('El modelo asignado al agente no está en el proyecto descargado.');
-      provider = current.bundle.providers?.find((item) => item.kind === model?.provider);
+      if (!selection) throw new Error('Selecciona un modelo del proveedor de IA para chatear.');
+      provider = current.bundle.providers?.find((item) => item.kind === selection.providerKind);
       if (!provider)
-        throw new Error(`El proveedor ${model.provider} no está asignado al proyecto.`);
+        throw new Error(`El proveedor ${selection.providerKind} no está asignado al proyecto.`);
+      model = {
+        id: `${provider.kind}/${selection.modelId}`,
+        name: selection.modelId,
+        provider: provider.kind,
+        model_identifier: selection.modelId,
+        temperature: CHAT_TEMPERATURE,
+        max_tokens: CHAT_MAX_TOKENS,
+        is_available: true,
+      } as BundleModel;
     }
     let chatMessages = messages;
     if (split && agent.prompt_id) {

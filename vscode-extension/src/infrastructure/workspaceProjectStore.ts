@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readFile, realpath, rename, rm } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
+  parseApprovals,
   parseInstallManifest,
   parseProjectBundle,
   responseDirectory,
@@ -22,9 +23,11 @@ export class WorkspaceProjectStore implements ProjectStore {
     const bundle = await readJson(path.join(dir, 'bundle.json'));
     if (bundle === undefined) return undefined;
     const manifest = await readJson(path.join(dir, 'manifest.json'));
+    const approvals = await readJson(path.join(dir, 'approvals.json'));
     return {
       bundle: parseProjectBundle(bundle),
       manifest: manifest === undefined ? undefined : parseInstallManifest(manifest),
+      approved: parseApprovals(approvals),
     };
   }
 

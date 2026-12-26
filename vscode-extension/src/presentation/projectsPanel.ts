@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { ProjectsService } from '../application/projects';
+import type { ChatModelSelection, ProjectsService } from '../application/projects';
 import {
   MAX_PROMPT_LENGTH,
   pendingRequirements,
@@ -15,6 +15,15 @@ function requireString(message: Record<string, unknown>, key: string): string {
   const value = message[key];
   if (typeof value !== 'string') throw new Error('Mensaje del panel inválido.');
   return value;
+}
+
+function requireModelSelection(message: Record<string, unknown>): ChatModelSelection {
+  const value = message.model;
+  if (typeof value !== 'string') throw new Error('Selecciona un modelo para chatear.');
+  const parsed: unknown = JSON.parse(value);
+  if (!Array.isArray(parsed) || typeof parsed[0] !== 'string' || typeof parsed[1] !== 'string')
+    throw new Error('Selección de modelo inválida.');
+  return { providerKind: parsed[0], modelId: parsed[1] };
 }
 
 function errorText(error: unknown): string {
@@ -93,41 +102,64 @@ export class ProjectsPanel {
     const projectsCss = webview.asWebviewUri(vscode.Uri.joinPath(this.mediaRoot, 'projects.css'));
     const script = webview.asWebviewUri(vscode.Uri.joinPath(this.mediaRoot, 'projects.js'));
     return `<!doctype html><html lang="es"><head><meta charset="UTF-8">
-      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src ${webview.cspSource} 'nonce-${nonce}';">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; img-src ${webview.cspSource}; script-src ${webview.cspSource} 'nonce-${nonce}';">
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <link rel="stylesheet" href="${css}"><link rel="stylesheet" href="${projectsCss}">
       <title>Argos · Proyectos</title></head><body>
-      <h2 id="heading">Argos · Proyectos</h2>
-      <button id="logout" type="button" class="secondary">Cerrar sesión</button>
+      <header class="topbar">
+        <h2 id="heading">Argos · Proyectos</h2>
+        <button id="logout" type="button" class="secondary">Cerrar sesión</button>
+      </header>
       <p id="status" role="status">Cargando…</p>
       <p id="error" role="alert" class="error" hidden></p>
-      <section id="choose" class="box" hidden>
-        <h3>Proyectos disponibles</h3>
-        <label for="project-select">Proyecto</label>
-        <select id="project-select"></select>
-        <button id="download" type="button">Descargar proyecto</button>
-      </section>
-      <section id="current" class="box" hidden>
-        <h3 id="project-name"></h3>
-        <p id="project-description" class="notice"></p>
-        <p id="project-state" class="notice"></p>
-        <h4>Agentes del proyecto</h4>
-        <ul id="agent-list" class="notice"></ul>
-        <div id="response-settings">
-          <label for="response-directory">Carpeta para respuestas Markdown (relativa al proyecto)</label>
-          <input id="response-directory" type="text" maxlength="260" placeholder="documentacion/respuestas" required>
-          <p class="hint">Los agentes con plantilla guardan una nueva versión en esta carpeta.</p>
-        </div>
-        <button id="install" type="button">Instalar proyecto</button>
-      </section>
-      <section id="chat-box" class="box" hidden>
-        <h3>Chat con agente</h3>
-        <section id="install-steps" class="box" hidden>
-          <h4>Pasos de instalación</h4>
-          <p id="install-pending" class="notice"></p>
-          <ul id="requirement-list"></ul>
+      <div class="dashboard">
+        <section id="project-card" class="box">
+          <section id="choose" hidden>
+            <h3>Proyectos disponibles</h3>
+            <label for="project-select">Proyecto</label>
+            <select id="project-select"></select>
+            <button id="download" type="button">Descargar proyecto</button>
+          </section>
+          <section id="current" hidden>
+            <h3 id="project-name"></h3>
+            <p id="project-description" class="notice"></p>
+            <p id="project-state" class="notice"></p>
+            <h4>Agentes del proyecto</h4>
+            <ul id="agent-list" class="notice"></ul>
+            <div id="response-settings">
+              <label for="response-directory">Carpeta para respuestas Markdown (relativa al proyecto)</label>
+              <input id="response-directory" type="text" maxlength="260" placeholder="documentacion/respuestas" required>
+              <p class="hint">Los agentes con plantilla guardan una nueva versión en esta carpeta.</p>
+            </div>
+            <button id="install" type="button">Instalar proyecto</button>
+          </section>
+          <section id="installed" hidden>
+            <h3 id="installed-name"></h3>
+            <p id="installed-description" class="notice"></p>
+            <p class="notice">Estado: instalado</p>
+            <button id="check-version" type="button" class="secondary">Comprobar versión publicada</button>
+            <p id="version-info" class="notice" hidden></p>
+            <button id="update-project" type="button" hidden>Actualizar proyecto</button>
+          </section>
         </section>
+        <section id="rag-card" class="box disabled" aria-disabled="true">
+          <h3>Alimentación del RAG</h3>
+          <p id="rag-name" class="notice"></p>
+          <p id="rag-sources" class="notice"></p>
+          <button id="rag-upload" type="button" disabled>Subir documento (.md, .txt)</button>
+          <p id="rag-notice" class="notice" hidden></p>
+        </section>
+      </div>
+      <section id="install-box" class="box chat-full" hidden>
+        <h3>Pasos de instalación</h3>
+        <p id="install-pending" class="notice"></p>
+        <ul id="requirement-list"></ul>
+      </section>
+      <section id="chat-box" class="box chat-full" hidden>
+        <h3>Chat con agente</h3>
         <p id="chat-empty" class="notice" hidden>No hay agentes con instrucciones disponibles para chatear.</p>
+      <label for="chat-model">Modelo</label>
+        <select id="chat-model"></select>
         <label for="chat-agent">Agente</label>
         <select id="chat-agent"></select>
         <div id="chat-log" class="chat-log" role="log" aria-live="polite"></div>
@@ -155,17 +187,57 @@ export class ProjectsPanel {
       case 'approveRequirement':
         await this.approveRequirement(requireString(message, 'key'));
         break;
-      case 'chat':
-        await this.chat(requireString(message, 'agentId'), requireString(message, 'content'));
+      case 'checkVersion':
+        await this.panel?.webview.postMessage({
+          type: 'versionCheck',
+          check: await this.service.checkVersion(),
+        });
         break;
+      case 'updateProject':
+        await this.service.update();
+        break;
+      case 'chat':
+        await this.chat(
+          requireString(message, 'agentId'),
+          requireString(message, 'content'),
+          requireModelSelection(message)
+        );
+        break;
+      case 'chatModels': {
+        const options = await this.service.chatModels();
+        await this.panel?.webview.postMessage({ type: 'chatModels', options });
+        return;
+      }
       case 'logout':
         this.panel?.dispose();
         await this.onSignOut();
         return;
+      case 'uploadRag':
+        await this.uploadRagDocument();
+        break;
       default:
         throw new Error('Acción desconocida.');
     }
     await this.refresh();
+  }
+
+  private async uploadRagDocument(): Promise<void> {
+    const picked = await vscode.window.showOpenDialog({
+      canSelectMany: false,
+      openLabel: 'Subir al RAG',
+      filters: { Documentos: ['md', 'txt'] },
+    });
+    const uri = picked?.[0];
+    if (!uri) return;
+    const fileName = path.basename(uri.fsPath);
+    const result = await this.service.uploadRagDocument(
+      fileName,
+      await vscode.workspace.fs.readFile(uri)
+    );
+    await this.panel?.webview.postMessage({
+      type: 'ragNotice',
+      text: `${fileName}: ${result.chunksCreated} fragmento(s) procesados.`,
+    });
   }
 
   async removeLocalProject(): Promise<void> {
@@ -183,7 +255,11 @@ export class ProjectsPanel {
     await this.refresh();
   }
 
-  private async chat(agentId: string, content: string): Promise<void> {
+  private async chat(
+    agentId: string,
+    content: string,
+    selection: ChatModelSelection
+  ): Promise<void> {
     const text = content.trim();
     if (!text || text.length > MAX_PROMPT_LENGTH)
       throw new Error(`El mensaje debe tener entre 1 y ${MAX_PROMPT_LENGTH} caracteres.`);
@@ -191,7 +267,7 @@ export class ProjectsPanel {
       ...(this.chats.get(agentId) ?? []),
       { role: 'user', content: text },
     ];
-    const reply = await this.service.chatWithAgent(agentId, history);
+    const reply = await this.service.chatWithAgent(agentId, history, selection);
     this.chats.set(agentId, [...history, { role: 'assistant', content: reply }]);
   }
 
@@ -232,12 +308,20 @@ export class ProjectsPanel {
     const chats = Object.fromEntries(this.chats);
     if (status.kind === 'none') return { status: 'none', projects, projectsError, chats };
     const { bundle } = status;
-    const base = { status: status.kind, project: bundle.project, projects: [], chats };
+    const base = {
+      status: status.kind,
+      project: bundle.project,
+      projects: [],
+      chats,
+      rag: bundle.rag ? { name: bundle.rag.name, sources: new Set((bundle.knowledge ?? []).map((chunk) => chunk.source_name)).size } : null,
+    };
     const installation = bundle.installation;
     const pending = new Set(
       status.kind === 'installed'
         ? pendingRequirements(bundle, status.manifest).map(requirementKey)
-        : (installation?.requirements ?? []).map(requirementKey)
+        : (installation?.requirements ?? [])
+            .map(requirementKey)
+            .filter((key) => !status.approved.includes(key))
     );
     return {
       ...base,

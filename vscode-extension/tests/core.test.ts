@@ -14,6 +14,7 @@ import {
   identify,
   initialAdministrator,
   login,
+  multipartFile,
   tokenKey,
 } from '../src/providers/backendProvider';
 import { ProjectsService, StoredProject } from '../src/application/projects';
@@ -27,6 +28,7 @@ import {
   parseInstallManifest,
   parseProjectBundle,
   pendingRequirements,
+  ragDocumentText,
   requirementKey,
   safeRelativePath,
 } from '../src/domain/projects';
@@ -351,8 +353,8 @@ test('complete project snapshots retain runtime configuration and scoped knowled
   assert.deepEqual(downloaded?.knowledge, raw.knowledge);
   assert.deepEqual(await service.listWorkflows(), raw.workflows);
   await service.selectAgents(['a1']);
-  await service.chatWithAgent('a1', [{ role: 'user', content: 'arquitectura' }]);
-  assert.equal(selectedModel, 'm1');
+  await service.chatWithAgent('a1', [{ role: 'user', content: 'arquitectura' }], SELECTION);
+  assert.equal(selectedModel, 'ollama/llama3');
   assert.match(system, /Instrucciones del agente/);
   assert.match(system, /# x/);
   assert.match(system, /Arquitectura de pagos/);
@@ -399,7 +401,7 @@ test('split prompts use the project SYSTEM and agent USER with local overrides',
   await service.install('docs');
   await service.savePrompt('system1', 'Local system');
   await service.savePrompt('pr1', 'Local user: {ticket}');
-  await service.chatWithAgent('a1', [{ role: 'user', content: 'Mi tarea' }]);
+  await service.chatWithAgent('a1', [{ role: 'user', content: 'Mi tarea' }], SELECTION);
   assert.match(system, /Local system/);
   assert.doesNotMatch(system, /Local user/);
   assert.match(messages[messages.length - 1].content, /Local user: Mi tarea/);
@@ -483,6 +485,24 @@ test('accepts current backend bundles without the removed model catalog', () => 
   assert.equal(parsed.agents[0].llm_model_id, null);
 });
 
+test('RAG uploads accept only UTF-8 markdown or text within the backend limit', () => {
+  assert.equal(ragDocumentText('notas.MD', new TextEncoder().encode('hola')), 'hola');
+  assert.throws(() => ragDocumentText('datos.pdf', new Uint8Array([1])), /\.md o \.txt/);
+  assert.throws(() => ragDocumentText('grande.txt', new Uint8Array(2 * 1024 * 1024 + 1)), /2 MiB/);
+  assert.throws(() => ragDocumentText('bin.txt', new Uint8Array([0xff, 0xfe])), /UTF-8/);
+});
+
+test('RAG multipart body carries the file under the requested field', () => {
+  const { body, contentType } = multipartFile('file', 'a"b.md', 'contenido');
+  const boundary = contentType.split('boundary=')[1];
+  const text = body.toString('utf8');
+  assert.match(contentType, /^multipart\/form-data; boundary=argos/);
+  assert.ok(text.startsWith(`--${boundary}\r\n`));
+  assert.match(text, /name="file"; filename="a_b\.md"/);
+  assert.ok(text.includes('\r\n\r\ncontenido\r\n'));
+  assert.ok(text.endsWith(`--${boundary}--\r\n`));
+});
+
 test('chat searches downloaded knowledge locally and preserves agent scope', async () => {
   const project = {
     ...bundle,
@@ -520,7 +540,7 @@ test('chat searches downloaded knowledge locally and preserves agent scope', asy
   await service.download('p1');
   await service.install('docs');
   await service.selectAgents(['a1']);
-  await service.chatWithAgent('a1', [{ role: 'user', content: 'Revisa pagos' }]);
+  await service.chatWithAgent('a1', [{ role: 'user', content: 'Revisa pagos' }], SELECTION);
   assert.match(system, /Sistema de pagos/);
   assert.match(system, /Pagos y arquitectura/);
   assert.doesNotMatch(system, /Pagos secretos/);
@@ -549,10 +569,9 @@ test('Genkit uses the assigned Ollama model and generation settings', async () =
   assert.equal(request.options.num_predict, 321);
 });
 
-test('chat refuses unsupported providers instead of silently using the default model', async () => {
-  const project = { ...bundle, models: [{ ...bundle.models![0], provider: 'openrouter' }] };
+test('chat requires a model chosen from the assigned providers', async () => {
   let called = false;
-  const service = new ProjectsService(projectBackend(project), memoryStore(), {
+  const service = new ProjectsService(projectBackend(bundle), memoryStore(), {
     chat: async () => {
       called = true;
       return 'ok';
@@ -563,16 +582,29 @@ test('chat refuses unsupported providers instead of silently using the default m
   await service.selectAgents(['a1']);
   await assert.rejects(
     service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]),
+    /Selecciona un modelo/
+  );
+  await assert.rejects(
+    service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }], {
+      providerKind: 'openrouter',
+      modelId: 'x',
+    }),
     /openrouter/
   );
   assert.equal(called, false);
 });
+
+const SELECTION = { providerKind: 'ollama', modelId: 'llama3' };
 
 function projectBackend(project: ProjectBundle = bundle) {
   return {
     listAccessible: async () => [],
     projectBundle: async () => project,
     projectWorkflows: async (_projectId: string): Promise<ProjectWorkflow[]> => [],
+    ingestRagDocument: async (_projectId: string, fileName: string) => ({
+      sourceName: fileName,
+      chunksCreated: 1,
+    }),
   };
 }
 
@@ -608,8 +640,12 @@ test('project panel asks for the response directory then shows only chat', async
     disabled = false;
     className = '';
     dataset: Record<string, string> = {};
+    classList = {
+      toggle: (_name: string, force?: boolean) => force ?? false,
+    };
     onclick: () => void = () => {};
     onchange: () => void = () => {};
+    setAttribute() {}
     append(...children: Element[]) {
       this.children.push(...children);
     }
@@ -673,10 +709,18 @@ test('project panel asks for the response directory then shows only chat', async
   });
   assert.equal(byId('choose').hidden, true);
   assert.equal(byId('current').hidden, true);
+  assert.equal(byId('installed').hidden, false);
+  assert.equal(byId('installed-name').textContent, bundle.project.name);
   assert.equal(byId('chat-box').hidden, false);
   assert.equal(byId('chat-agent').children[0].textContent, 'Analista');
+  assert.equal(byId('chat-input').disabled, true, 'chat waits for the provider models');
+  byId('chat-model').value = JSON.stringify(['ollama', 'llama3']);
+  onMessage({
+    data: { type: 'chatModels', options: [{ providerKind: 'ollama', providerName: 'Ollama', modelId: 'llama3' }] },
+  });
   assert.equal(byId('chat-input').disabled, false);
   assert.equal(sent[0].command, 'load');
+  assert.equal(sent[2].command, 'chatModels');
 });
 
 test('safeRelativePath rejects traversal, absolute and backslash paths', () => {
@@ -763,16 +807,20 @@ function memoryStore() {
   let stored: StoredProject | undefined;
   let bundleCache: ProjectBundle | undefined;
   let manifestCache: InstallManifest | undefined;
+  let approvedCache: string[] = [];
   return {
     load: async () => {
       if (!bundleCache) return undefined;
-      return { bundle: bundleCache, manifest: manifestCache };
+      return { bundle: bundleCache, manifest: manifestCache, approved: approvedCache };
     },
     write: async (files: Record<string, string>) => {
       if (files['bundle.json']) bundleCache = JSON.parse(files['bundle.json']);
       if (files['manifest.json']) manifestCache = JSON.parse(files['manifest.json']);
-      stored = bundleCache ? { bundle: bundleCache, manifest: manifestCache } : undefined;
+      if (files['approvals.json'])
+        approvedCache = JSON.parse(files['approvals.json']).approved_requirements;
+      stored = bundleCache ? { bundle: bundleCache, manifest: manifestCache, approved: approvedCache } : undefined;
     },
+
     writeResponse: async (_directory: string, _agentId: string, _content: string) => 'respuesta.md',
     clear: async () => {
       bundleCache = undefined;
@@ -784,6 +832,68 @@ function memoryStore() {
     },
   };
 }
+
+test('ProjectsService approvals made while downloaded gate install and carry into the manifest', async () => {
+  const withRequirement: ProjectBundle = {
+    ...bundle,
+    installation: {
+      version: 'v1',
+      prompt: 'Instala',
+      requirements: [{ kind: 'skill', id: 's1', name: 'Skill', action: 'Copiar', command: '' }],
+    },
+  };
+  const store = memoryStore();
+  const service = new ProjectsService(projectBackend(withRequirement), store, { chat: async () => 'ok' });
+  await service.download('p1');
+  await assert.rejects(service.install('docs'), /Aprueba todos/);
+  const approved = await service.approveRequirement('skill:s1');
+  assert.deepEqual(approved.kind === 'downloaded' && approved.approved, ['skill:s1']);
+  await service.install('docs');
+  const installed = await service.status();
+  assert.equal(installed.kind, 'installed');
+  assert.deepEqual(installed.kind === 'installed' && installed.manifest.approved_requirements, ['skill:s1']);
+});
+
+test('ProjectsService blocks approving a provider requirement when its connection check fails', async () => {
+  const withProvider: ProjectBundle = {
+    ...bundle,
+    providers: [{ kind: 'ollama', display_name: 'Ollama', base_url: null }],
+    installation: {
+      version: 'v1',
+      prompt: 'Instala',
+      requirements: [{ kind: 'provider', id: 'pv1', name: 'Ollama', action: 'Arrancar Ollama', command: '' }],
+    },
+  };
+  const store = memoryStore();
+  const chat = {
+    chat: async () => 'ok',
+    verify: async () => {
+      throw new Error('No se puede conectar con Ollama.');
+    },
+  };
+  const service = new ProjectsService(projectBackend(withProvider), store, chat);
+  await service.download('p1');
+  await assert.rejects(service.approveRequirement('provider:pv1'), /No se puede conectar/);
+  const status = await service.status();
+  assert.deepEqual(status.kind === 'downloaded' && status.approved, []);
+});
+
+test('ProjectsService reports an update only when the published installation version changed', async () => {
+  const published: ProjectBundle = {
+    ...bundle,
+    installation: { version: 'v2', prompt: 'Nuevo', requirements: [] },
+  };
+  const store = memoryStore();
+  const service = new ProjectsService(projectBackend(bundle), store, { chat: async () => 'ok' });
+  await service.download('p1');
+  await service.install('docs');
+  const current = await service.checkVersion();
+  assert.equal(current.updateAvailable, false);
+  const newer = new ProjectsService(projectBackend(published), store, { chat: async () => 'ok' });
+  const check = await newer.checkVersion();
+  assert.equal(check.updateAvailable, true);
+  assert.equal(check.published, 'v2');
+});
 
 test('ProjectsService installs all agents and enables chat without selection', async () => {
   const store = memoryStore();
@@ -810,14 +920,14 @@ test('ProjectsService installs all agents and enables chat without selection', a
   await service.install('docs\\salidas');
   assert.deepEqual(store.current?.manifest?.selected_agent_ids, ['a1', 'a2']);
   assert.equal(store.current?.manifest?.response_output_dir, 'docs/salidas');
-  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), 'ok');
+  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }], SELECTION), 'ok');
   await service.selectAgents([]);
-  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), 'ok');
-  assert.equal(await service.chatWithAgent('a2', [{ role: 'user', content: 'hola' }]), 'ok');
+  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }], SELECTION), 'ok');
+  assert.equal(await service.chatWithAgent('a2', [{ role: 'user', content: 'hola' }], SELECTION), 'ok');
   await assert.rejects(service.selectAgents(['missing']), /no pertenece/);
   await service.selectAgents(['a1']);
   await service.savePrompt('pr1', 'mi prompt');
-  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), 'ok');
+  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }], SELECTION), 'ok');
   assert.deepEqual(replies, [
     'base\n\n## Skill: skill-one\n# x',
     'base\n\n## Skill: skill-one\n# x',
@@ -851,14 +961,14 @@ test('templated subagents require a directory and pass the template to the local
   await assert.rejects(service.saveResponseDirectory('../fuera'), /Ruta no permitida/);
   await assert.rejects(service.saveResponseDirectory('.argos/salidas'), /no puede estar dentro/);
   await service.saveResponseDirectory('docs\\salidas');
-  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), '# Hecho');
+  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }], SELECTION), '# Hecho');
   assert.match(systems[0], /# Resultado/);
   assert.deepEqual(written, ['docs/salidas:a1:# Hecho']);
   store.writeResponse = async () => {
     throw new Error('Disco lleno');
   };
   await assert.rejects(
-    service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]),
+    service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }], SELECTION),
     /Disco lleno/
   );
 });
@@ -885,7 +995,7 @@ test('a templated subagent can chat without an associated prompt', async () => {
   await service.download('p1');
   await service.install('docs');
   await service.selectAgents(['a1']);
-  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }]), '# Hecho');
+  assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }], SELECTION), '# Hecho');
 });
 
 test('project download does not write through an .argos directory link', async () => {

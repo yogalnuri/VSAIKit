@@ -78,7 +78,10 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   const chatRouter = new ModelRouter(
     [
-      new OllamaAdapter((system, messages, model) => local().chat(system, messages, model)),
+      new OllamaAdapter(
+        (system, messages, model) => local().chat(system, messages, model),
+        () => vscode.workspace.getConfiguration('argosAgents').get<string>('ollamaUrl', 'http://127.0.0.1:11434')
+      ),
       new CopilotAdapter(),
       new GenkitCloudAdapter(),
       new OpenAiCompatibleAdapter(),
@@ -105,6 +108,10 @@ export function activate(context: vscode.ExtensionContext): void {
       withSession((token) => new BackendProvider(origin(), token).projectBundle(projectId)),
     projectWorkflows: (projectId) =>
       withSession((token) => new BackendProvider(origin(), token).projectWorkflows(projectId)),
+    ingestRagDocument: (projectId, fileName, content) =>
+      withSession((token) =>
+        new BackendProvider(origin(), token).ingestRagDocument(projectId, fileName, content)
+      ),
   };
   const service = new ProjectsService(
     backend,
@@ -114,6 +121,8 @@ export function activate(context: vscode.ExtensionContext): void {
         model && provider
           ? chatRouter.chat(system, messages, model, provider)
           : local().chat(system, messages),
+      verify: (provider) => chatRouter.verify(provider, undefined),
+      listModels: (provider) => chatRouter.listModels(provider),
     },
     () => readEnvFile(path.join(context.extensionPath, '.env'))
   );

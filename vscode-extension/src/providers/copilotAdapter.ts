@@ -26,6 +26,11 @@ export class CopilotAdapter implements ModelAdapter {
       cancellation.dispose();
     }
   }
+
+  async listModels(): Promise<string[]> {
+    const models = await vscode.lm.selectChatModels({ vendor: 'copilot' });
+    return [...new Set(models.map((model) => model.id))].sort((a, b) => a.localeCompare(b));
+  }
 }
 
 function copilotModelId(model: BundleModel): string {

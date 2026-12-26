@@ -356,7 +356,7 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
         provider = await provider_by_kind(session, kind)
         if provider is None:
             raise HTTPException(status_code=409, detail="Un proveedor del proyecto ya no está disponible.")
-        providers.append(ProjectBundleProvider(kind=provider.kind, display_name=provider.display_name, base_url=provider.base_url))
+        providers.append(ProjectBundleProvider(kind=provider.kind, display_name=provider.display_name, base_url=provider.base_url, auth_type=provider.auth_type, is_local=provider.is_local))
     prompts = []
     for prompt_id in prompt_ids:
         prompt = await session.get(PromptTemplate, prompt_id)

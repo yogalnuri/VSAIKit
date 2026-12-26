@@ -129,7 +129,7 @@ async def test_project_bundle_includes_complete_authorized_snapshot_without_mcp_
     )
     session = AsyncMock()
     session.get.side_effect = lambda kind, item_id: values.get((kind, item_id))
-    session.scalar.return_value = SimpleNamespace(kind="ollama", display_name="Ollama", base_url=None)
+    session.scalar.return_value = SimpleNamespace(kind="ollama", display_name="Ollama", base_url=None, auth_type="none", is_local=True)
     workflow_rows, chunk_rows = MagicMock(), MagicMock()
     workflow_rows.all.return_value = [workflow]
     chunk_rows.all.return_value = [chunk]

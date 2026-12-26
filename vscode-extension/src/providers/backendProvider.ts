@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { record, type LoginResult, type SsoProvider } from '../domain/types';
@@ -7,6 +7,7 @@ import {
   parseProjectList,
   type ProjectBundle,
   type ProjectSummary,
+  type RagIngestResult,
 } from '../domain/projects';
 import { parseProjectWorkflows, type ProjectWorkflow } from '../domain/workflows';
 export type { LoginResult } from '../domain/types';
@@ -26,10 +27,29 @@ interface BackendResponse {
   json(): Promise<unknown>;
 }
 
-interface BackendRequest {
+export interface BackendRequest {
   method?: string;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Buffer;
+}
+
+/** Builds a multipart/form-data body holding one text file under the given field name. */
+export function multipartFile(
+  fieldName: string,
+  fileName: string,
+  content: string
+): { body: Buffer; contentType: string } {
+  const boundary = `argos${randomBytes(12).toString('hex')}`;
+  const safeName = fileName.replace(/["\r\n]/g, '_');
+  const head = `--${boundary}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${safeName}"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n`;
+  return {
+    body: Buffer.concat([
+      Buffer.from(head, 'utf8'),
+      Buffer.from(content, 'utf8'),
+      Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'),
+    ]),
+    contentType: `multipart/form-data; boundary=${boundary}`,
+  };
 }
 
 /**
@@ -124,6 +144,22 @@ export class BackendProvider {
     return parseProjectWorkflows(
       await this.json(`/projects/${encodeURIComponent(projectId)}/workflows`)
     );
+  }
+
+  async ingestRagDocument(
+    projectId: string,
+    fileName: string,
+    content: string
+  ): Promise<RagIngestResult> {
+    const { body, contentType } = multipartFile('file', fileName, content);
+    const response = await this.request(
+      `/knowledge/ingest?project_id=${encodeURIComponent(projectId)}`,
+      { method: 'POST', headers: { 'Content-Type': contentType }, body }
+    );
+    const data = record(await response.json());
+    if (typeof data?.source_name !== 'string' || typeof data.chunks_created !== 'number')
+      throw new Error('El backend devolvió una respuesta no válida.');
+    return { sourceName: data.source_name, chunksCreated: data.chunks_created };
   }
 
   private async json(path: string): Promise<unknown> {

@@ -134,6 +134,8 @@ class ProjectBundleProvider(BaseModel):
     kind: str
     display_name: str
     base_url: str | None
+    auth_type: str = "api_key"
+    is_local: bool = False
 
 
 class ProjectBundlePrompt(BaseModel):

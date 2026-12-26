@@ -159,6 +159,8 @@ export interface BundleProvider {
   kind: string;
   display_name: string;
   base_url: string | null;
+  auth_type?: string;
+  is_local?: boolean;
 }
 
 export interface InstallManifest {
@@ -177,7 +179,7 @@ export interface ChatMessage {
 
 export type ProjectStatus =
   | { kind: 'none' }
-  | { kind: 'downloaded'; bundle: ProjectBundle }
+  | { kind: 'downloaded'; bundle: ProjectBundle; approved: string[] }
   | { kind: 'installed'; bundle: ProjectBundle; manifest: InstallManifest };
 
 export const MAX_PROMPT_LENGTH = 20000;
@@ -460,6 +462,29 @@ function parseKnowledge(value: unknown): BundleKnowledgeChunk {
   };
 }
 
+export interface RagIngestResult {
+  sourceName: string;
+  chunksCreated: number;
+}
+
+export const RAG_DOCUMENT_MAX_BYTES = 2 * 1024 * 1024;
+const RAG_DOCUMENT_EXTENSIONS = ['.md', '.txt'];
+
+/** Applies the backend ingest limits (.md/.txt, UTF-8, 2 MiB) before uploading a document. */
+export function ragDocumentText(fileName: string, bytes: Uint8Array): string {
+  const dot = fileName.lastIndexOf('.');
+  const extension = dot >= 0 ? fileName.slice(dot).toLowerCase() : '';
+  if (!RAG_DOCUMENT_EXTENSIONS.includes(extension))
+    throw new Error('Solo se pueden subir documentos .md o .txt al RAG.');
+  if (bytes.byteLength > RAG_DOCUMENT_MAX_BYTES)
+    throw new Error('El documento supera el tamaño máximo de 2 MiB.');
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error('El documento debe estar codificado en UTF-8.');
+  }
+}
+
 function parseRag(value: unknown): BundleRag | null {
   if (value === undefined || value === null) return null;
   const item = record(value);
@@ -638,6 +663,16 @@ function parseInstallation(value: unknown): BundleInstallation | undefined {
 /** Files written when a project is downloaded; the bundle is kept as-is so it can be re-read later. */
 export function downloadFiles(bundle: ProjectBundle): Record<string, string> {
   return { 'bundle.json': JSON.stringify(bundle, null, 2) };
+}
+
+/** Approvals given while the project is only downloaded; they move into the manifest on install. */
+export function approvalFiles(approved: string[]): Record<string, string> {
+  return { 'approvals.json': JSON.stringify({ approved_requirements: approved }, null, 2) };
+}
+
+export function parseApprovals(value: unknown): string[] {
+  if (value === undefined) return [];
+  return textList(record(value), 'approved_requirements');
 }
 
 /** Files written on install: manifest, MCP servers, and skill files under skills/<name>/. */

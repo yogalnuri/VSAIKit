@@ -40,10 +40,24 @@ def build_installation(project_name: str, requirements: list[ProjectInstallRequi
     return ProjectInstallation(version=digest, prompt=prompt, requirements=requirements)
 
 
+def provider_action(provider) -> str:
+    """Pasos de conexión que el usuario debe completar para el proveedor asignado al proyecto."""
+    name = provider.display_name
+    if provider.kind == "ollama":
+        return f"Arrancar Ollama en local y tener disponible el modelo del proyecto ({name}, {provider.base_url or 'http://localhost:11434'})."
+    if provider.is_local:
+        return f"Arrancar {name} en local en {provider.base_url or 'la URL configurada'} y cargar el modelo del proyecto."
+    if provider.auth_type == "vscode_account":
+        return f"Iniciar sesión en {name} desde la cuenta de VS Code."
+    if provider.auth_type == "aws_bedrock_key":
+        return f"Configurar las credenciales de AWS para {name} en el equipo."
+    return f"Configurar la API key de {name} con el comando «Argos: Configurar API key del proveedor de IA»."
+
+
 def installation_requirements(providers, mcp_servers, skills) -> list[ProjectInstallRequirement]:
     """Requisitos de instalación a partir de proveedores, MCPs y skills (objetos con id, name, kind o command)."""
     return [
-        ProjectInstallRequirement(kind="provider", id=uuid5(NAMESPACE_URL, provider.kind), name=provider.display_name, action=f"Verificar acceso al proveedor {provider.display_name}.")
+        ProjectInstallRequirement(kind="provider", id=uuid5(NAMESPACE_URL, provider.kind), name=provider.display_name, action=provider_action(provider))
         for provider in providers
     ] + [
         ProjectInstallRequirement(kind="mcp_server", id=server.id, name=server.name, action=f"Configurar y arrancar el MCP {server.name} en local.", command=server.install_command)

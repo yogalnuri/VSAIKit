@@ -72,7 +72,7 @@ export class AccountPanel {
     const css = webview.asWebviewUri(vscode.Uri.joinPath(this.mediaRoot, 'base.css'));
     const script = webview.asWebviewUri(vscode.Uri.joinPath(this.mediaRoot, 'account.js'));
     webview.html = `<!doctype html><html lang="es"><head><meta charset="UTF-8">
-      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src ${webview.cspSource} 'nonce-${nonce}';">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; img-src ${webview.cspSource}; script-src ${webview.cspSource} 'nonce-${nonce}';">
       <meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${css}">
       <title>Argos</title></head><body class="account-page"><main class="account-card">
       <h2>Argos</h2><p id="status" role="status">Preparado.</p>

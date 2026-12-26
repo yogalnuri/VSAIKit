@@ -6,6 +6,7 @@
   let chatPending = false;
   let pendingContent = '';
   let directoryProject;
+  let versionInfo;
 
   const showError = (text) => {
     byId('error').textContent = text || '';
@@ -18,14 +19,27 @@
     return node;
   };
 
+  function renderVersion() {
+    byId('version-info').hidden = !versionInfo;
+    if (versionInfo) {
+      const installed = versionInfo.installed || 'desconocida';
+      const published = versionInfo.published || 'desconocida';
+      byId('version-info').textContent = versionInfo.updateAvailable
+        ? `Hay una versión publicada nueva. Instalada: ${installed} · Publicada: ${published}.`
+        : `El proyecto está en la versión publicada (${published}).`;
+    }
+    byId('update-project').hidden = !(versionInfo && versionInfo.updateAvailable);
+  }
+
   /** Renders the install steps; returns true while any mandatory step is still unapproved. */
   function renderRequirements(state) {
     const requirements = state.installation ? state.installation.requirements : [];
     const pending = requirements.filter((requirement) => !requirement.approved);
-    byId('install-steps').hidden = !requirements.length;
+    byId('install-box').hidden = !requirements.length || (state.status === 'installed' && !pending.length);
     byId('install-pending').textContent = pending.length
-      ? `Quedan ${pending.length} paso(s) por aprobar. El chat se habilitará cuando estén todos aprobados.`
+      ? `Quedan ${pending.length} paso(s) por aprobar. Aprúebalos antes de instalar.`
       : 'Todos los pasos de instalación están aprobados.';
+    byId('install').disabled = pending.length > 0;
     byId('requirement-list').replaceChildren(
       ...requirements.map((requirement) => {
         const item = element('li', '', `${requirement.name}: ${requirement.action}`);
@@ -44,6 +58,10 @@
     return pending.length > 0;
   }
 
+  const chatModelsByProject = {};
+  const chatModelsRequested = new Set();
+  let lastModelRequest = '';
+
   function renderChat(state) {
     const usable = state.agents.filter(
       (agent) => agent.promptId || agent.hasResponseTemplate || agent.hasAgentInstructions
@@ -58,12 +76,36 @@
       })
     );
     if (usable.some((agent) => agent.id === previous)) select.value = previous;
-    const hasAgent = usable.length > 0;
+    const installed = state.status === 'installed';
+    const projectId = state.project ? state.project.id : '';
+    if (installed && projectId && !chatModelsRequested.has(projectId)) {
+      chatModelsRequested.add(projectId);
+      lastModelRequest = projectId;
+      send('chatModels');
+    }
+    const modelCache = chatModelsByProject[projectId];
+    const models = modelCache ? modelCache.options : [];
+    const modelSelect = byId('chat-model');
+    const previousModel = modelSelect.value;
+    modelSelect.replaceChildren(
+      ...models.map((item) => {
+        const option = element('option', '', `${item.providerName}: ${item.modelId}`);
+        option.value = JSON.stringify([item.providerKind, item.modelId]);
+        return option;
+      })
+    );
+    if (previousModel) modelSelect.value = previousModel;
+    const hasAgent = installed && usable.length > 0;
     const blocked = renderRequirements(state);
+    const hasModel = models.length > 0 && Boolean(modelSelect.value);
     byId('chat-empty').hidden = hasAgent;
+    byId('chat-empty').textContent = installed
+      ? 'No hay agentes con instrucciones disponibles para chatear.'
+      : 'Instala el proyecto para chatear con sus agentes.';
+    modelSelect.disabled = !hasAgent || chatPending || blocked || models.length === 0;
     select.disabled = !hasAgent || chatPending || blocked;
-    byId('chat-input').disabled = !hasAgent || chatPending || blocked;
-    byId('chat-send').disabled = !hasAgent || chatPending || blocked;
+    byId('chat-input').disabled = !hasAgent || chatPending || blocked || !hasModel;
+    byId('chat-send').disabled = !hasAgent || chatPending || blocked || !hasModel;
     const log = byId('chat-log');
     log.replaceChildren(
       ...(state.chats[select.value] || []).map((message) => {
@@ -78,18 +120,38 @@
     log.scrollTop = log.scrollHeight;
   }
 
+  let ragBusy = false;
+
+  function renderRag(state) {
+    const rag = state.rag;
+    const enabled = Boolean(rag) && state.status === 'installed';
+    byId('rag-card').classList.toggle('disabled', !enabled);
+    byId('rag-card').setAttribute('aria-disabled', String(!enabled));
+    byId('rag-name').textContent = rag ? `RAG: ${rag.name}` : 'Este proyecto no tiene RAG configurado.';
+    byId('rag-sources').textContent = rag ? `Fuentes cargadas: ${rag.sources}` : '';
+    byId('rag-upload').disabled = !enabled || ragBusy;
+  }
+
   function render(state) {
     showError(state.projectsError);
     const installed = state.status === 'installed';
     byId('heading').textContent = installed ? 'Argos · Chat' : 'Argos · Proyectos';
     byId('status').hidden = installed;
+    byId('chat-box').hidden = !installed;
     byId('status').textContent =
       state.status === 'none'
         ? 'Elige un proyecto para descargarlo.'
         : 'Indica la carpeta de respuestas antes de instalar el proyecto.';
     byId('choose').hidden = state.status !== 'none';
     byId('current').hidden = state.status !== 'downloaded';
-    byId('chat-box').hidden = !installed;
+    byId('installed').hidden = !installed;
+    if (!installed) versionInfo = undefined;
+    renderVersion();
+    renderRag(state);
+    if (installed) {
+      byId('installed-name').textContent = state.project.name;
+      byId('installed-description').textContent = state.project.description || '';
+    }
     if (state.status === 'none') {
       directoryProject = undefined;
       const select = byId('project-select');
@@ -118,9 +180,8 @@
         byId('response-directory').value =
           state.project.response_output_dir || 'documentacion/respuestas';
       }
-    } else {
-      renderChat(state);
     }
+    renderChat(state);
   }
 
   byId('download').onclick = () => {
@@ -128,6 +189,11 @@
     if (projectId) send('download', { projectId });
   };
   byId('logout').onclick = () => send('logout');
+  byId('check-version').onclick = () => send('checkVersion');
+  byId('update-project').onclick = () => {
+    versionInfo = undefined;
+    send('updateProject');
+  };
   byId('install').onclick = () => {
     const directory = byId('response-directory').value;
     if (!directory.trim()) {
@@ -141,13 +207,22 @@
   };
   byId('chat-send').onclick = () => {
     const agentId = byId('chat-agent').value;
+    const model = byId('chat-model').value;
     const content = byId('chat-input').value.trim();
-    if (!agentId || !content || chatPending) return;
+    if (!agentId || !model || !content || chatPending) return;
     chatPending = true;
     pendingContent = content;
     byId('chat-input').value = '';
     renderChat(lastState);
-    send('chat', { agentId, content });
+    send('chat', { agentId, content, model });
+  };
+
+  byId('rag-upload').onclick = () => {
+    if (ragBusy) return;
+    ragBusy = true;
+    byId('rag-notice').hidden = true;
+    if (lastState) renderRag(lastState);
+    send('uploadRag');
   };
   window.addEventListener('message', (event) => {
     const message = event.data;
@@ -155,12 +230,27 @@
       lastState = message.state;
       chatPending = false;
       pendingContent = '';
+      ragBusy = false;
       render(message.state);
+    } else if (message.type === 'versionCheck') {
+      versionInfo = message.check;
+      renderVersion();
+    } else if (message.type === 'chatModels') {
+      chatModelsByProject[lastModelRequest] = { options: message.options };
+      if (lastState) renderChat(lastState);
+    } else if (message.type === 'ragNotice') {
+      ragBusy = false;
+      byId('rag-notice').textContent = message.text;
+      byId('rag-notice').hidden = false;
+      if (lastState) renderRag(lastState);
     } else if (message.type === 'error') {
       chatPending = false;
+      ragBusy = false;
+      lastModelRequest = '';
       if (pendingContent && !byId('chat-input').value) byId('chat-input').value = pendingContent;
       pendingContent = '';
       showError(message.text);
+      if (lastState) renderRag(lastState);
       if (lastState && lastState.status === 'installed') renderChat(lastState);
     }
   });
