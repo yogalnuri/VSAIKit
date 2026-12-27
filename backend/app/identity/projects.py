@@ -338,6 +338,7 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
     mcp_ids = {*data.assignments.mcp_ids, *(UUID(key) for item in effective for key in item.mcp_tools)}
 
     agents = []
+    parents = await agent_parent_links(session, item_id)
     for item in effective:
         agent = await session.get(AgentConfig, item.agent_id)
         if agent is None:
@@ -346,10 +347,12 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
             id=agent.id, name=agent.name, role=agent.role,
             description=agent.description, version=agent.version,
             prompt_id=item.prompt_id, skill_ids=item.skill_ids, mcp_tools_json=item.mcp_tools,
+            temperature=item.temperature, max_tokens=item.max_tokens,
             tools=list(agent.tools), requires_approval=agent.requires_approval,
             routing_instructions=agent.routing_instructions,
             agent_sections=dict(agent.agent_sections), template_content=agent.template_content,
             response_template=agent.response_template, response_template_name=agent.response_template_name,
+            parent_agent_ids=parents.get(agent.id, []),
         ))
     providers = []
     for kind in data.assignments.provider_kinds:

@@ -262,6 +262,8 @@ class AgentCreate(Schema):
     allowed_mcp_ids: list[UUID] = Field(default_factory=list)
     mcp_tools_json: dict[str, list[str]] = Field(default_factory=dict)
     requires_approval: bool = False
+    temperature: float = Field(default=0.2, ge=0, le=2)
+    max_tokens: int = Field(default=4096, ge=1, le=32000)
     routing_instructions: str = Field(default="", max_length=20000)
     response_template: str = Field(default="", max_length=100000)
     response_template_name: str = Field(default="", max_length=255)
@@ -284,6 +286,8 @@ class AgentUpdate(UpdateSchema):
     allowed_mcp_ids: list[UUID] | None = None
     mcp_tools_json: dict[str, list[str]] | None = None
     requires_approval: bool | None = None
+    temperature: float | None = Field(default=None, ge=0, le=2)
+    max_tokens: int | None = Field(default=None, ge=1, le=32000)
     routing_instructions: str | None = Field(default=None, max_length=20000)
     response_template: str | None = Field(default=None, max_length=100000)
     response_template_name: str | None = Field(default=None, max_length=255)

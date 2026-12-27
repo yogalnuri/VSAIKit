@@ -39,6 +39,7 @@ export type MCPRegistryServer = {
 export type Agent = {
   id: string; name: string; role: string; description: string | null;
   prompt_id: string | null; allowed_mcp_ids: string[]; requires_approval: boolean;
+  temperature?: number; max_tokens?: number;
   routing_instructions?: string;
   response_template?: string; response_template_name?: string;
   is_draft?: boolean; template_content?: string;

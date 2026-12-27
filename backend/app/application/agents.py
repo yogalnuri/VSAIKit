@@ -34,6 +34,8 @@ class Agent:
     updated_at: datetime
     response_template: str = ""
     response_template_name: str = ""
+    temperature: float = 0.2
+    max_tokens: int = 4096
 
 
 @dataclass(frozen=True)

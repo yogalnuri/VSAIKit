@@ -94,6 +94,7 @@ async def test_project_bundle_includes_complete_authorized_snapshot_without_mcp_
     monkeypatch.setattr(projects, "project_assignment_service", lambda *_: assignments)
     authorize = AsyncMock(return_value=True)
     monkeypatch.setattr(projects, "authorize_resource", authorize)
+    monkeypatch.setattr(projects, "agent_parent_links", AsyncMock(return_value={}))
     values = {
         (AgentConfig, agent_id): SimpleNamespace(
             id=agent_id, name="Agente", role="subagente_tipo_1", description=None, version=2,

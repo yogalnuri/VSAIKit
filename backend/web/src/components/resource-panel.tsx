@@ -30,7 +30,7 @@ type Role = 'administrator' | 'manager' | 'developer';
 import type { Resource } from '@/domain/resources';
 type Form = {
   name: string; description: string; role: string; prompt: string; mcp: string[];
-  approval: boolean; schema: string;
+  approval: boolean; schema: string; temperature: number; maxTokens: number;
   format: SkillFormat; entrypoint: string; files: string; active: boolean; installCommand: string;
   tools: string; sections: AgentSections; routing: string;
   responseTemplate: string; responseTemplateName: string;
@@ -46,6 +46,7 @@ function formFor(kind: Kind, item?: Resource): Form {
     name: item?.name ?? item?.slug ?? '', description: item?.description ?? '',
     role: item?.role ?? 'router', prompt: item?.prompt_id ?? '',
     mcp: item?.allowed_mcp_ids ?? [], approval: item?.requires_approval ?? false,
+    temperature: item?.temperature ?? 0.2, maxTokens: item?.max_tokens ?? 4096,
     mcpTools: item?.mcp_tools_json ?? {},
     schema: item?.output_schema_json ? JSON.stringify(item.output_schema_json, null, 2) : '',
     format: item?.format ?? 'agent_skill',
@@ -132,6 +133,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
           expected_published_version: publishedVersion,
           role: form.role, prompt_id: form.prompt || null,
           allowed_mcp_ids: [], mcp_tools_json: {}, requires_approval: form.approval, routing_instructions: form.routing,
+          temperature: form.temperature, max_tokens: form.maxTokens,
           response_template: form.responseTemplate, response_template_name: form.responseTemplateName,
           tools: [...new Set(form.tools.split(',').map((tool) => tool.trim()).filter(Boolean))],
           agent_sections: form.sections }, prompts.data ?? [],
@@ -371,6 +373,10 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
                 {prompts.data?.filter((p) => p.is_active && !p.is_draft && p.prompt_type === 'user').map((p) => <option key={p.id} value={p.id}>{p.slug} · v{p.version}</option>)}
               </select></Field>
               <label className="flex gap-2"><input type="checkbox" checked={form.approval} onChange={(e) => field('approval', e.target.checked)} />Requiere aprobación humana</label>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Temperatura (0 - 2)"><input className={selectClass} type="number" min={0} max={2} step={0.1} value={form.temperature} onChange={(e) => field('temperature', Number(e.target.value))} /></Field>
+                <Field label="Máximo de tokens (1 - 32000)"><input className={selectClass} type="number" min={1} max={32000} step={1} value={form.maxTokens} onChange={(e) => field('maxTokens', Number(e.target.value))} /></Field>
+              </div>
               <p className="text-xs text-slate-500">Para publicar y ejecutar el agente, el prompt asociado es opcional.</p>
             </details>}
             {kind === 'agents' && <>

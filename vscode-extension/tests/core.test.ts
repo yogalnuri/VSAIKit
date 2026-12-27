@@ -596,6 +596,40 @@ test('chat requires a model chosen from the assigned providers', async () => {
 
 const SELECTION = { providerKind: 'ollama', modelId: 'llama3' };
 
+test('system text carries every text property of the agent', async () => {
+  const withText: ProjectBundle = {
+    ...bundle,
+    project: { ...bundle.project, system_prompt_id: 'pr1' },
+    agents: [
+      {
+        ...bundle.agents[0],
+        description: 'Rol de revisión',
+        routing_instructions: 'Enruta pagos',
+        agent_sections: { objective: 'Analizar' },
+        tools: ['grep'],
+        prompt_id: null,
+        skill_ids: [],
+      },
+    ],
+  };
+  let system = '';
+  const service = new ProjectsService(projectBackend(withText), memoryStore(), {
+    chat: async (value) => {
+      system = value;
+      return 'ok';
+    },
+  });
+  await service.download('p1');
+  await service.install('docs');
+  await service.selectAgents(['a1']);
+  await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }], SELECTION);
+  assert.match(system, /^base/);
+  assert.match(system, /## Descripción\nRol de revisión/);
+  assert.match(system, /## Instrucciones de enrutamiento\nEnruta pagos/);
+  assert.match(system, /## objective\nAnalizar/);
+  assert.match(system, /## Herramientas\ngrep/);
+});
+
 function projectBackend(project: ProjectBundle = bundle) {
   return {
     listAccessible: async () => [],

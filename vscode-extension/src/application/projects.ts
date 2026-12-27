@@ -1,5 +1,6 @@
 import {
   ChatMessage,
+  BundleAgent,
   BundleModel,
   BundleProvider,
   InstallManifest,
@@ -70,6 +71,71 @@ export interface ChatModelSelection {
 
 const CHAT_TEMPERATURE = 0.2;
 const CHAT_MAX_TOKENS = 4096;
+const CHAT_TIMEOUT_MS = 120_000;
+
+/** Rejects if the model does not answer in time, so the chat never stays on "Consultando" forever. */
+function withChatTimeout<T>(promise: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error('El modelo no respondió en 2 minutos. Revisa el proveedor de IA e inténtalo de nuevo.')),
+      CHAT_TIMEOUT_MS
+    );
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** Prompt type of a bundle prompt; `user` prompts are rendered as the user message, the rest go to the system text. */
+function promptType(bundle: ProjectBundle, promptId: string): 'system' | 'user' {
+  return bundle.prompts.find((item) => item.id === promptId)?.prompt_type ?? 'system';
+}
+
+/** Project SYSTEM prompt, then every text property of the agent, then its skills: the full system text sent to its model. */
+function agentInstructions(bundle: ProjectBundle, manifest: InstallManifest, agent: BundleAgent): string {
+  const parts: string[] = [];
+  if (bundle.project.system_prompt_id) parts.push(effectivePrompt(bundle, manifest, bundle.project.system_prompt_id));
+  if (agent.description) parts.push(`## Descripción\n${agent.description}`);
+  if (agent.prompt_id && promptType(bundle, agent.prompt_id) === 'system')
+    parts.push(effectivePrompt(bundle, manifest, agent.prompt_id));
+  if (agent.routing_instructions) parts.push(`## Instrucciones de enrutamiento\n${agent.routing_instructions}`);
+  for (const [section, text] of Object.entries(agent.agent_sections ?? {})) {
+    if (text.trim()) parts.push(`## ${section}\n${text}`);
+  }
+  if (agent.tools?.length) parts.push(`## Herramientas\n${agent.tools.join('\n')}`);
+  if (agent.template_content) parts.push(agent.template_content);
+  if (bundle.bundle_version === 2) {
+    for (const id of agent.skill_ids) {
+      const skill = bundle.skills.find((item) => item.id === id);
+      if (!skill || !(skill.entrypoint in skill.files))
+        throw new Error('Una skill del agente no está disponible en el proyecto descargado.');
+      parts.push(`## Skill: ${skill.name}\n${skill.files[skill.entrypoint]}`);
+    }
+  }
+  return parts.join('\n\n');
+}
+
+/** Roles that a selected agent brings along: a router takes its type 1 and type 2 dependents, a type 1 its type 2 dependents. */
+const DEPENDENT_ROLES: Record<string, string[]> = {
+  router: ['subagente_tipo_1', 'subagente_tipo_2'],
+  subagente_tipo_1: ['subagente_tipo_2'],
+};
+
+function dependentAgents(bundle: ProjectBundle, agent: BundleAgent): BundleAgent[] {
+  const roles = DEPENDENT_ROLES[agent.role] ?? [];
+  const team: BundleAgent[] = [];
+  const seen = new Set([agent.id]);
+  const queue = [agent.id];
+  for (let parentId = queue.shift(); parentId; parentId = queue.shift()) {
+    for (const child of bundle.agents) {
+      if (seen.has(child.id) || !roles.includes(child.role) || !child.parent_agent_ids?.includes(parentId))
+        continue;
+      seen.add(child.id);
+      team.push(child);
+      queue.push(child.id);
+    }
+  }
+  return team;
+}
 
 export class ProjectsService {
   constructor(
@@ -299,18 +365,8 @@ export class ProjectsService {
     if (messages.length === 0 || messages[messages.length - 1].role !== 'user') {
       throw new Error('El chat debe terminar con un mensaje del usuario.');
     }
-    const split = current.bundle.project.system_prompt_id !== undefined;
-    const promptId = current.bundle.project.system_prompt_id ?? agent.prompt_id ?? undefined;
-    let system = promptId ? effectivePrompt(current.bundle, current.manifest, promptId) : '';
-    if (agent.template_content) system += `\n\n${agent.template_content}`;
-    if (current.bundle.bundle_version === 2) {
-      for (const id of agent.skill_ids) {
-        const skill = current.bundle.skills.find((item) => item.id === id);
-        if (!skill || !(skill.entrypoint in skill.files))
-          throw new Error('Una skill del agente no está disponible en el proyecto descargado.');
-        system += `\n\n## Skill: ${skill.name}\n${skill.files[skill.entrypoint]}`;
-      }
-    }
+    const userPromptId = agent.prompt_id && promptType(current.bundle, agent.prompt_id) === 'user' ? agent.prompt_id : undefined;
+    let system = agentInstructions(current.bundle, current.manifest, agent);
     const knowledge = localKnowledge(
       current.bundle.knowledge ?? [],
       agent.id,
@@ -342,20 +398,27 @@ export class ProjectsService {
         name: selection.modelId,
         provider: provider.kind,
         model_identifier: selection.modelId,
-        temperature: CHAT_TEMPERATURE,
-        max_tokens: CHAT_MAX_TOKENS,
+        temperature: agent.temperature ?? CHAT_TEMPERATURE,
+        max_tokens: agent.max_tokens ?? CHAT_MAX_TOKENS,
         is_available: true,
       } as BundleModel;
     }
+    if (provider?.kind === 'github_copilot') {
+      for (const dependent of dependentAgents(current.bundle, agent)) {
+        const instructions = agentInstructions(current.bundle, current.manifest, dependent);
+        if (instructions)
+          system += `\n\n## Agente ${dependent.name} (${dependent.role})\n${instructions}`;
+      }
+    }
     let chatMessages = messages;
-    if (split && agent.prompt_id) {
+    if (userPromptId) {
       const input = messages[messages.length - 1].content;
       const documentation = knowledge.map((chunk) => `[${chunk.source_name}]\n${chunk.content}`).join('\n\n');
       const values: Record<string, string> = {
         ticket: input, ticket_title: input.trim().split('\n')[0], ticket_description: input,
         documentation, architecture_context: documentation, workspace_context: '{}', human_feedback: '',
       };
-      const userTemplate = effectivePrompt(current.bundle, current.manifest, agent.prompt_id);
+      const userTemplate = effectivePrompt(current.bundle, current.manifest, userPromptId);
       const rendered = userTemplate.replace(/\{\{?([A-Za-z_][A-Za-z0-9_]*)\}?\}/g, (_match, field: string) => {
         if (!(field in values)) throw new Error(`Variable de prompt no compatible: ${field}`);
         return values[field];
@@ -365,7 +428,7 @@ export class ProjectsService {
         role: 'user', content: includesInput ? rendered : `${rendered}\n\n${input}`,
       }];
     }
-    const response = await this.chat.chat(system, chatMessages, model, provider);
+    const response = await withChatTimeout(this.chat.chat(system, chatMessages, model, provider));
     if (template) await this.store.writeResponse(directory, agent.id, response);
     return response;
   }

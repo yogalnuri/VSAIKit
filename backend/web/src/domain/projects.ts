@@ -1,6 +1,7 @@
 export type ProjectAgentAssignment = {
   agent_id: string; prompt_id: string | null; skill_ids: string[];
   allowed_mcp_ids: string[]; mcp_tools_json: Record<string, string[]>; parent_agent_ids: string[];
+  temperature?: number; max_tokens?: number;
 };
 
 export type ProjectChanges = {

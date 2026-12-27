@@ -1,7 +1,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -24,6 +24,8 @@ class AgentConfig(ResourceLifecycle, Base):
     allowed_mcp_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
     mcp_tools_json: Mapped[dict[str, list[str]]] = mapped_column(JSONB, default=dict, server_default="{}")
     requires_approval: Mapped[bool] = mapped_column(Boolean, default=False)
+    temperature: Mapped[float] = mapped_column(Float, default=0.2, server_default="0.2")
+    max_tokens: Mapped[int] = mapped_column(Integer, default=4096, server_default="4096")
     tools: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     agent_sections: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict, server_default="{}")
     routing_instructions: Mapped[str] = mapped_column(Text, default="", server_default="")

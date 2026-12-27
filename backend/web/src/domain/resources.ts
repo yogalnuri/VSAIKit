@@ -7,7 +7,7 @@ export type Resource = {
   version?: number; prompt_type?: PromptType; system_prompt?: string; user_prompt_template?: string;
   output_schema_json?: Record<string, unknown> | null; is_active?: boolean;
   prompt_id?: string | null; allowed_mcp_ids?: string[];
-  requires_approval?: boolean; routing_instructions?: string; format?: SkillFormat; entrypoint?: string; files?: Record<string, string>;
+  requires_approval?: boolean; temperature?: number; max_tokens?: number; routing_instructions?: string; format?: SkillFormat; entrypoint?: string; files?: Record<string, string>;
   install_command?: string;
   response_template?: string; response_template_name?: string;
   is_draft: boolean; template_content: string; can_modify?: boolean;

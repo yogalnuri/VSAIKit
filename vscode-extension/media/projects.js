@@ -98,17 +98,26 @@
     const hasAgent = installed && usable.length > 0;
     const blocked = renderRequirements(state);
     const hasModel = models.length > 0 && Boolean(modelSelect.value);
-    byId('chat-empty').hidden = hasAgent;
-    byId('chat-empty').textContent = installed
-      ? 'No hay agentes con instrucciones disponibles para chatear.'
-      : 'Instala el proyecto para chatear con sus agentes.';
+    let emptyText = '';
+    if (!installed) emptyText = 'Instala el proyecto para chatear con sus agentes.';
+    else if (!usable.length) emptyText = 'No hay agentes con instrucciones disponibles para chatear.';
+    else if (!modelCache) emptyText = 'Cargando modelos del proveedor de IA…';
+    else if (!models.length)
+      emptyText = 'El proveedor no devolvió modelos. Revisa su configuración o inicia sesión en GitHub Copilot.';
+    byId('chat-empty').hidden = !emptyText;
+    byId('chat-empty').textContent = emptyText;
     modelSelect.disabled = !hasAgent || chatPending || blocked || models.length === 0;
     select.disabled = !hasAgent || chatPending || blocked;
     byId('chat-input').disabled = !hasAgent || chatPending || blocked || !hasModel;
     byId('chat-send').disabled = !hasAgent || chatPending || blocked || !hasModel;
     const log = byId('chat-log');
+    const history = [...(state.chats[select.value] || [])];
+    if (chatPending) {
+      history.push({ role: 'user', content: pendingContent });
+      history.push({ role: 'assistant', content: 'Consultando al modelo…' });
+    }
     log.replaceChildren(
-      ...(state.chats[select.value] || []).map((message) => {
+      ...history.map((message) => {
         const item = element('div', `chat-message ${message.role}`, '');
         item.append(
           element('strong', '', message.role === 'user' ? 'Tú' : 'Agente'),

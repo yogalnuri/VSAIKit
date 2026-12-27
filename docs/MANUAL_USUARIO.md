@@ -227,7 +227,7 @@ otro nombre o modifica el agente existente; cambiar el tipo no permite
 duplicar su nombre.
 
 En **Agentes**, cada tarjeta permite seleccionar el modelo, un prompt activo,
-los servidores MCP permitidos y si **Requiere aprobación humana**. Guarda la
+los servidores MCP permitidos, la **temperatura** y el **máximo de tokens**, y si **Requiere aprobación humana**. Guarda la
 el borrador después de hacer cambios y publícalo desde la tarjeta cuando esté listo.
 La configuración publicada es compartida y se consulta
 cuando el flujo carga cada agente; no es una selección privada por ejecución.
@@ -263,6 +263,9 @@ requiere un servidor MCP o sus herramientas, añádelos al proyecto antes de
 guardar o publicar esa asignación.
 
 En **Proyectos**, asigna primero los agentes al proyecto y pulsa **Flujos**.
+Cada agente asignado muestra **temperatura** y **máximo de tokens** en su
+configuración de proyecto. Al añadirlo se usan 0.2 y 4096 por defecto, y puedes
+cambiarlos solo para ese proyecto.
 Puedes crear pasos, elegir uno o varios agentes por paso y definir transiciones
 con condiciones en lenguaje natural. Elige también el agente principal y el
 paso inicial. Los cambios se guardan por proyecto; si otra persona modifica el

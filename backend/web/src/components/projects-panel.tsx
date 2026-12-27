@@ -28,6 +28,9 @@ const empty: ProjectChanges = {
   name: '', description: '', response_output_dir: '', system_prompt_id: null, agents: [], prompt_ids: [], skill_ids: [], provider_kinds: [], allowed_mcp_ids: [], mcp_tools_json: {},
 };
 
+const DEFAULT_TEMPERATURE = 0.2;
+const DEFAULT_MAX_TOKENS = 4096;
+
 export function ProjectsPanel() {
   const { configuration, projectConfiguration } = useServices();
   const projects = useResource({ kind: 'list', resource: 'projects' });
@@ -284,6 +287,7 @@ export function ProjectsPanel() {
                   const selected = new Set(ids);
                   return { ...previous, agents: ids.map((id) => previous.agents.find((agent) => agent.agent_id === id) ?? {
                     agent_id: id, prompt_id: null, skill_ids: [], allowed_mcp_ids: [], mcp_tools_json: {}, parent_agent_ids: [],
+                    temperature: DEFAULT_TEMPERATURE, max_tokens: DEFAULT_MAX_TOKENS,
                   }).map((agent) => ({ ...agent, parent_agent_ids: agent.parent_agent_ids.filter((parentId) => selected.has(parentId)) })) };
                 })} />
               {agents.data && publishedAgents.length === 0 && <p role="status" className="text-sm text-slate-600">
@@ -376,6 +380,14 @@ export function ProjectsPanel() {
                 <MCPToolPicker selection="combo" label={`MCP adicionales para ${agentName(assignment.agent_id)}`}
                   servers={projectServers} ids={assignment.allowed_mcp_ids} tools={assignment.mcp_tools_json}
                   onChange={(ids, tools) => changeAgent(assignment.agent_id, { allowed_mcp_ids: ids, mcp_tools_json: tools })} />
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Temperatura (0 - 2)"><input className={selectClass} type="number" min={0} max={2} step={0.1}
+                    value={assignment.temperature ?? DEFAULT_TEMPERATURE}
+                    onChange={(event) => changeAgent(assignment.agent_id, { temperature: Number(event.target.value) })} /></Field>
+                  <Field label="Máximo de tokens (1 - 32000)"><input className={selectClass} type="number" min={1} max={32000} step={1}
+                    value={assignment.max_tokens ?? DEFAULT_MAX_TOKENS}
+                    onChange={(event) => changeAgent(assignment.agent_id, { max_tokens: Number(event.target.value) })} /></Field>
+                </div>
                 <p className="text-xs text-slate-500">Solo puedes añadir tools habilitadas para el proyecto. Las skills no amplían permisos: selecciona los MCP/tools que necesitan.</p>
               </details>;
             })}

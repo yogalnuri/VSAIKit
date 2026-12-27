@@ -51,6 +51,7 @@ class SqlAlchemyProjectRepository:
                     {str(mcp.server_id): mcp.tools_json for mcp in agent_mcps if mcp.agent_id == item.agent_id},
                     [mcp.server_id for mcp in agent_mcps if mcp.agent_id == item.agent_id],
                     [parent.parent_agent_id for parent in agent_parents if parent.agent_id == item.agent_id],
+                    item.temperature, item.max_tokens,
                 ) for item in agents
             ],
             provider_kinds=[item.provider_kind for item in providers],
@@ -145,6 +146,7 @@ class SqlAlchemyProjectRepository:
                 "agent_id": item.agent_id, "prompt_id": item.prompt_id, "skill_ids": item.skill_ids,
                 "allowed_mcp_ids": item.mcp_ids, "mcp_tools_json": item.mcp_tools,
                 "parent_agent_ids": item.parent_ids,
+                "temperature": item.temperature, "max_tokens": item.max_tokens,
             } for item in assignments.agents],
         ).model_dump(mode="json")
         payload["workflows"] = (state.draft_snapshot if state and state.draft_snapshot else current).get("workflows", [])
@@ -211,7 +213,9 @@ class SqlAlchemyProjectRepository:
                 {"server_id": item, "tools_json": assignments.mcp_tools[str(item)]} for item in assignments.mcp_ids
             ]),
             (ProjectAgent, ("agent_id",), [
-                {"agent_id": item.agent_id, "prompt_id": item.prompt_id} for item in assignments.agents
+                {"agent_id": item.agent_id, "prompt_id": item.prompt_id,
+                 "temperature": item.temperature, "max_tokens": item.max_tokens}
+                for item in assignments.agents
             ]),
             (ProjectAgentSkill, ("agent_id", "skill_id"), [
                 {"agent_id": agent.agent_id, "skill_id": item}

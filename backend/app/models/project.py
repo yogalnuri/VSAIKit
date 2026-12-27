@@ -1,7 +1,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import Boolean, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Float, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -79,6 +79,8 @@ class ProjectAgent(Base):
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_configs.id", ondelete="RESTRICT"))
     prompt_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    temperature: Mapped[float] = mapped_column(Float, default=0.2, server_default="0.2")
+    max_tokens: Mapped[int] = mapped_column(Integer, default=4096, server_default="4096")
 
 
 class ProjectAgentParent(Base):

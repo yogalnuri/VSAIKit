@@ -27,6 +27,8 @@ def _snapshot(agent: AgentConfig) -> Agent:
         agent.deleted_at, agent.created_at, agent.updated_at,
         agent.response_template,
         agent.response_template_name,
+        agent.temperature,
+        agent.max_tokens,
     )
 
 

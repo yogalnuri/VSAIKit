@@ -82,12 +82,17 @@ export function activate(context: vscode.ExtensionContext): void {
         (system, messages, model) => local().chat(system, messages, model),
         () => vscode.workspace.getConfiguration('argosAgents').get<string>('ollamaUrl', 'http://127.0.0.1:11434')
       ),
-      new CopilotAdapter(),
+      new CopilotAdapter((message) => logger.info(`Argos: ${message}`)),
       new GenkitCloudAdapter(),
       new OpenAiCompatibleAdapter(),
     ],
     {
-      get: async (kind) => context.secrets.get(apiKeySecretName(kind)),
+      get: async (kind) => {
+        logger.info(`Argos: leyendo la clave del proveedor ${kind}`);
+        const key = await context.secrets.get(apiKeySecretName(kind));
+        logger.info(`Argos: clave del proveedor ${kind} leída`);
+        return key;
+      },
     }
   );
   const withSession = async <T>(call: (token: string) => Promise<T>): Promise<T> => {
@@ -117,10 +122,12 @@ export function activate(context: vscode.ExtensionContext): void {
     backend,
     new WorkspaceProjectStore(() => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath),
     {
-      chat: (system, messages, model, provider) =>
-        model && provider
+      chat: (system, messages, model, provider) => {
+        logger.info(`Argos: chat con ${provider?.kind ?? 'local'} / ${model?.model_identifier ?? 'sin modelo'}`);
+        return model && provider
           ? chatRouter.chat(system, messages, model, provider)
-          : local().chat(system, messages),
+          : local().chat(system, messages);
+      },
       verify: (provider) => chatRouter.verify(provider, undefined),
       listModels: (provider) => chatRouter.listModels(provider),
     },

@@ -11,6 +11,8 @@ class ProjectAgentAssignment(BaseModel):
 
     agent_id: UUID
     prompt_id: UUID | None = None
+    temperature: float = Field(default=0.2, ge=0, le=2)
+    max_tokens: int = Field(default=4096, ge=1, le=32000)
     skill_ids: list[UUID] = Field(default_factory=list, max_length=100)
     allowed_mcp_ids: list[UUID] = Field(default_factory=list, max_length=100)
     mcp_tools_json: dict[str, list[str]] = Field(default_factory=dict)
@@ -128,6 +130,9 @@ class ProjectBundleAgent(BaseModel):
     template_content: str
     response_template: str = ""
     response_template_name: str = ""
+    temperature: float = Field(default=0.2, ge=0, le=2)
+    max_tokens: int = Field(default=4096, ge=1, le=32000)
+    parent_agent_ids: list[UUID] = Field(default_factory=list)
 
 
 class ProjectBundleProvider(BaseModel):

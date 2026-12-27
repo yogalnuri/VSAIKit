@@ -381,8 +381,9 @@ La regla de búsqueda está en la capa de aplicación y opera sobre los recursos
 ya cargados y autorizados, sin nuevas llamadas HTTP ni cambios en permisos,
 versiones o selectores de recursos asociados.
 
-En **Agentes**, los metadatos son nombre, descripción, modelo preferido y
-tools. La modal tiene cinco apartados con textos independientes:
+En **Agentes**, los metadatos son nombre, descripción, modelo preferido, tools,
+**temperatura** (0 a 2, por defecto 0.2) y **máximo de tokens** (1 a 32000, por
+defecto 4096). La modal tiene cinco apartados con textos independientes:
 
 1. **Rol y especialidad:** rol técnico y objetivo principal.
 2. **Contexto:** stack, arquitectura y estándares obligatorios.
@@ -657,6 +658,9 @@ autorizados para el usuario. La lista del proyecto no cambia el modelo preferido
 de los agentes ni ejecuta o refresca proveedores.
 Cada agente del proyecto puede tener un prompt
 específico y skills y MCP/tools adicionales aunque el agente estándar no los tenga.
+Al añadir un agente al proyecto se copian su **temperatura** (por defecto 0.2) y
+su **máximo de tokens** (por defecto 4096); ambos son editables por asignación
+sin modificar el agente estándar.
 Un prompt específico debe pertenecer al proyecto; sin override se hereda el
 prompt estándar. Las skills y MCP adicionales también deben pertenecer al
 proyecto, y las tools adicionales deben ser un subconjunto de las habilitadas

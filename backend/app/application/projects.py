@@ -48,6 +48,8 @@ class AgentAssignment:
     mcp_tools: dict[str, list[str]]
     mcp_ids: list[UUID]
     parent_ids: list[UUID] = field(default_factory=list)
+    temperature: float = 0.2
+    max_tokens: int = 4096
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,8 @@ class EffectiveAgent:
     prompt_id: UUID | None
     skill_ids: list[UUID]
     mcp_tools: dict[str, list[str]]
+    temperature: float = 0.2
+    max_tokens: int = 4096
 
 
 @dataclass(frozen=True)
@@ -200,7 +204,10 @@ class ProjectAssignmentService:
         for server_id in merged_tools:
             await self._authorize(ResourceType.MCP, UUID(server_id))
         await normalize_bindings(self._bindings, list(merged_tools), merged_tools)
-        return EffectiveAgent(project_id, agent.resource.id, prompt_id, skill_ids, merged_tools)
+        return EffectiveAgent(
+            project_id, agent.resource.id, prompt_id, skill_ids, merged_tools,
+            assignment.temperature, assignment.max_tokens,
+        )
 
     async def validate(self, project_id: UUID, assignments: ProjectAssignments) -> None:
         enabled = await self._repository.enabled_provider_kinds()

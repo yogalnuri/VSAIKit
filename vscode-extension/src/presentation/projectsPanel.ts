@@ -204,8 +204,14 @@ export class ProjectsPanel {
         );
         break;
       case 'chatModels': {
-        const options = await this.service.chatModels();
-        await this.panel?.webview.postMessage({ type: 'chatModels', options });
+        try {
+          const options = await this.service.chatModels();
+          await this.panel?.webview.postMessage({ type: 'chatModels', options });
+        } catch (error) {
+          // Cache an empty list so the chat shows the reason instead of loading forever.
+          await this.panel?.webview.postMessage({ type: 'chatModels', options: [] });
+          throw error;
+        }
         return;
       }
       case 'logout':

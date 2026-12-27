@@ -25,6 +25,8 @@ export interface ProjectAgentAssignment {
   skill_ids: string[];
   allowed_mcp_ids: string[];
   mcp_tools_json: Record<string, string[]>;
+  temperature?: number;
+  max_tokens?: number;
 }
 
 export interface BundleAgent {
@@ -44,6 +46,9 @@ export interface BundleAgent {
   tools?: string[];
   requires_approval?: boolean;
   mcp_tools_json?: Record<string, string[]>;
+  parent_agent_ids?: string[];
+  temperature?: number;
+  max_tokens?: number;
 }
 
 export interface BundlePrompt {
@@ -314,6 +319,8 @@ function parseAssignment(value: unknown): ProjectAgentAssignment {
     skill_ids: textList(item, 'skill_ids'),
     allowed_mcp_ids: textList(item, 'allowed_mcp_ids'),
     mcp_tools_json: tools,
+    temperature: optionalNumber(item, 'temperature'),
+    max_tokens: optionalNumber(item, 'max_tokens'),
   };
 }
 
@@ -361,6 +368,9 @@ function parseAgent(value: unknown): BundleAgent {
     tools: optionalStringList(item, 'tools'),
     requires_approval: optionalBoolean(item, 'requires_approval'),
     mcp_tools_json: optionalTools(item, 'mcp_tools_json'),
+    parent_agent_ids: optionalStringList(item, 'parent_agent_ids'),
+    temperature: optionalNumber(item, 'temperature'),
+    max_tokens: optionalNumber(item, 'max_tokens'),
   };
 }
 

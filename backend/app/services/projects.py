@@ -96,6 +96,7 @@ def assignment_data(value: ProjectAgentAssignment) -> AgentAssignment:
     return AgentAssignment(
         value.agent_id, value.prompt_id, list(value.skill_ids), dict(value.mcp_tools_json),
         list(value.allowed_mcp_ids), list(value.parent_agent_ids),
+        value.temperature, value.max_tokens,
     )
 
 
@@ -133,6 +134,7 @@ def project_read_schema(data: ProjectData) -> ProjectRead:
                 agent_id=item.agent_id, prompt_id=item.prompt_id, skill_ids=item.skill_ids,
                 allowed_mcp_ids=item.mcp_ids, mcp_tools_json=item.mcp_tools,
                 parent_agent_ids=item.parent_ids,
+                temperature=item.temperature, max_tokens=item.max_tokens,
             ) for item in assignments.agents
         ],
     )
