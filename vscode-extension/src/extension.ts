@@ -122,10 +122,10 @@ export function activate(context: vscode.ExtensionContext): void {
     backend,
     new WorkspaceProjectStore(() => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath),
     {
-      chat: (system, messages, model, provider) => {
+      chat: (system, messages, model, provider, runtime) => {
         logger.info(`Argos: chat con ${provider?.kind ?? 'local'} / ${model?.model_identifier ?? 'sin modelo'}`);
         return model && provider
-          ? chatRouter.chat(system, messages, model, provider)
+          ? chatRouter.chat(system, messages, model, provider, runtime)
           : local().chat(system, messages);
       },
       verify: (provider) => chatRouter.verify(provider, undefined),
@@ -241,6 +241,15 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(
       'argosAgents.logout',
       run(() => account.signOut())
+    ),
+    vscode.commands.registerCommand(
+      'argosAgents.probeCopilot',
+      run(async () => {
+        const text = await new CopilotAdapter((message) =>
+          logger.info(`Argos: ${message}`)
+        ).probe();
+        vscode.window.showInformationMessage(`Copilot respondió: ${text || '(vacío)'}`);
+      })
     )
   );
   logger.info('Argos activated');

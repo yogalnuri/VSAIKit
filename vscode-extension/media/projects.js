@@ -63,7 +63,7 @@
   let lastModelRequest = '';
 
   function renderChat(state) {
-    const usable = state.agents.filter(
+    const usable = (state.agents || []).filter(
       (agent) => agent.promptId || agent.hasResponseTemplate || agent.hasAgentInstructions
     );
     const select = byId('chat-agent');

@@ -34,6 +34,7 @@ class MCPServer:
 @dataclass(frozen=True)
 class RegistryItem:
     id: UUID
+    registry_name: str
     title: str
     description: str
     version: str

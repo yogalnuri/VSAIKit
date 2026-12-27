@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from app.domain.errors import MCPConfigurationError, MCPManagerError, MCPTimeoutError
 from app.infrastructure.publications import PublicationStore
-from app.models import MCPServerConfig
+from app.models import MCPRegistryServer, MCPServerConfig
 from app.services.mcp_manager import MCPManager
 from tests.test_phase1 import login, phase_client
 
@@ -130,6 +130,48 @@ async def test_real_stdio_timeout_and_connection_failure():
     manager = MCPManager()
     with pytest.raises(MCPManagerError):
         await manager.list_tools(server)
+
+
+async def test_catalog_page_returns_registry_entries(phase_client):
+    client, session = phase_client
+    headers = await login(client)
+    entries = [
+        MCPRegistryServer(
+            registry_name="example/local", title="Local server", description="Local description",
+            version="1.2.3", packages=[{"identifier": "local-package"}], remotes=[],
+            metadata_json={"source": "test"}, is_available=True,
+        ),
+        MCPRegistryServer(
+            registry_name="example/remote", title="Remote server", description="Remote description",
+            version="2.0", packages=[], remotes=[{"type": "sse", "url": "https://example.test/mcp"}],
+            metadata_json={}, is_available=False,
+        ),
+        MCPRegistryServer(
+            registry_name="example/empty", title="Empty server", description="No configuration",
+            version="1.0", packages=[], remotes=[], metadata_json={}, is_available=True,
+        ),
+    ]
+    session.add_all(entries)
+    await session.commit()
+
+    for kind, entry in zip(("local", "remote", "unconfigured"), entries):
+        response = await client.get(
+            "/api/v1/mcp-servers/catalog/page",
+            params={"kind": kind, "page": 1, "page_size": 1, "q": entry.registry_name},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert (data["total"], data["page"], data["page_size"], data["kind"], data["query"]) == (
+            1, 1, 1, kind, entry.registry_name,
+        )
+        assert data["items"] == [{
+            "id": str(entry.id), "registry_name": entry.registry_name, "title": entry.title,
+            "description": entry.description, "version": entry.version, "packages": entry.packages,
+            "remotes": entry.remotes, "metadata_json": entry.metadata_json,
+            "is_available": entry.is_available, "created_at": entry.created_at.isoformat().replace("+00:00", "Z"),
+            "updated_at": entry.updated_at.isoformat().replace("+00:00", "Z"),
+        }]
 
 
 async def test_discovery_endpoint_persists_and_handles_errors(phase_client, monkeypatch):

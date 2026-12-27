@@ -84,6 +84,23 @@ export interface BundleMcpServer {
   description?: string;
 }
 
+/** How to reach an MCP server on this machine. Kept in `.argos/mcp.local.json`, never uploaded. */
+export type LocalMcpConnection =
+  | { type: 'stdio'; command: string; args?: string[]; env?: Record<string, string> }
+  | { type: 'http'; url: string; headers?: Record<string, string> };
+
+/** Local resources an agent can use: installed skill folders and MCP connections keyed by server id. */
+export interface LocalRuntime {
+  skillDirectories: string[];
+  mcpServers: Record<string, LocalMcpConnection>;
+}
+
+/** What one agent may use in a chat: its skill folders, its MCP servers and their enabled tools. */
+export interface AgentRuntime {
+  skillDirectories: string[];
+  mcpServers: Record<string, LocalMcpConnection & { tools: string[] }>;
+}
+
 export interface BundleModel {
   id: string;
   name: string;

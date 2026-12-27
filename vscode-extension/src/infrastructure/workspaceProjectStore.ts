@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, readFile, realpath, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
   parseApprovals,
@@ -7,10 +7,14 @@ import {
   parseProjectBundle,
   responseDirectory,
   safeRelativePath,
+  type LocalMcpConnection,
+  type LocalRuntime,
 } from '../domain/projects';
 import type { ProjectStore, StoredProject } from '../application/projects';
 
 const STORE_DIR = '.argos';
+/** Optional file the user writes by hand with the connection of each MCP server; install never writes it. */
+const LOCAL_MCP_FILE = 'mcp.local.json';
 
 /** Keeps the downloaded bundle and install state under `<workspace>/.argos`. */
 export class WorkspaceProjectStore implements ProjectStore {
@@ -71,6 +75,17 @@ export class WorkspaceProjectStore implements ProjectStore {
     await rm(this.dir(), { recursive: true, force: true });
   }
 
+  async localRuntime(): Promise<LocalRuntime> {
+    if (!this.workspaceRoot()) return { skillDirectories: [], mcpServers: {} };
+    const dir = this.dir();
+    const skills = path.join(dir, 'skills');
+    const hasSkills = await stat(skills).then((info) => info.isDirectory(), () => false);
+    return {
+      skillDirectories: hasSkills ? [skills] : [],
+      mcpServers: parseLocalMcp(await readJson(path.join(dir, LOCAL_MCP_FILE))),
+    };
+  }
+
   async writeResponse(directory: string, agentId: string, content: string): Promise<string> {
     if (!/^[A-Za-z0-9_-]+$/.test(agentId)) throw new Error('Identificador de agente no válido.');
     const root = this.workspaceRoot();
@@ -125,6 +140,25 @@ export class WorkspaceProjectStore implements ProjectStore {
     if (!root) throw new Error('Abre una carpeta de proyecto en VS Code.');
     return path.join(root, STORE_DIR);
   }
+}
+
+/** Reads `{ "servers": { "<id>": { type: "stdio" | "http", ... } } }`; a missing file means no local servers. */
+function parseLocalMcp(value: unknown): Record<string, LocalMcpConnection> {
+  if (value === undefined) return {};
+  const servers = (value as { servers?: unknown }).servers;
+  if (typeof servers !== 'object' || servers === null || Array.isArray(servers))
+    throw new Error(`${LOCAL_MCP_FILE} debe tener un objeto "servers".`);
+  const result: Record<string, LocalMcpConnection> = {};
+  for (const [id, entry] of Object.entries(servers as Record<string, Record<string, unknown>>)) {
+    if (entry.type === 'stdio' && typeof entry.command === 'string') {
+      result[id] = entry as unknown as LocalMcpConnection;
+    } else if (entry.type === 'http' && typeof entry.url === 'string') {
+      result[id] = entry as unknown as LocalMcpConnection;
+    } else {
+      throw new Error(`La conexión del MCP ${id} en ${LOCAL_MCP_FILE} no es válida.`);
+    }
+  }
+  return result;
 }
 
 async function readJson(file: string): Promise<unknown | undefined> {

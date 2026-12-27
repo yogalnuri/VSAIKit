@@ -17,7 +17,8 @@ import {
   multipartFile,
   tokenKey,
 } from '../src/providers/backendProvider';
-import { ProjectsService, StoredProject } from '../src/application/projects';
+import { ProjectsService, StoredProject, agentRuntime } from '../src/application/projects';
+import { copilotSessionOptions } from '../src/providers/copilotSessionOptions';
 import { SsoLogin } from '../src/application/sso';
 import {
   ChatMessage,
@@ -861,6 +862,7 @@ function memoryStore() {
       manifestCache = undefined;
       stored = undefined;
     },
+    localRuntime: async () => ({ skillDirectories: [], mcpServers: {} }),
     get current() {
       return stored;
     },
@@ -1030,6 +1032,22 @@ test('a templated subagent can chat without an associated prompt', async () => {
   await service.install('docs');
   await service.selectAgents(['a1']);
   assert.equal(await service.chatWithAgent('a1', [{ role: 'user', content: 'hola' }], SELECTION), '# Hecho');
+});
+
+test('an agent only gets its own MCP servers, with the tools it may use', () => {
+  const local = {
+    skillDirectories: ['/w/.argos/skills'],
+    mcpServers: {
+      m1: { type: 'stdio' as const, command: 'node', args: ['s.js'] },
+      m2: { type: 'http' as const, url: 'http://127.0.0.1:9000/mcp' },
+    },
+  };
+  const agent = { ...bundle.agents[0], mcp_tools_json: { m1: ['leer'] } };
+  const runtime = agentRuntime(local, agent);
+  assert.deepEqual(runtime.mcpServers, { m1: { ...local.mcpServers.m1, tools: ['leer'] } });
+  assert.deepEqual(runtime.skillDirectories, ['/w/.argos/skills']);
+  assert.deepEqual(copilotSessionOptions(runtime).tools, { availableTools: ['mcp:*'] });
+  assert.deepEqual(copilotSessionOptions({ skillDirectories: [], mcpServers: {} }).tools, { availableTools: [] });
 });
 
 test('project download does not write through an .argos directory link', async () => {

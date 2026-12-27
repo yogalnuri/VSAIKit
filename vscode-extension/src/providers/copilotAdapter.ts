@@ -1,51 +1,86 @@
 import * as vscode from 'vscode';
+import {
+  CopilotClient,
+  RuntimeConnection,
+  type AssistantMessageEvent,
+  type Model,
+} from '@microsoft/copilot-sdk';
 import type { BundleModel, ChatMessage } from '../domain/projects';
 import type { ModelAdapter, ModelRequest } from './modelAdapters';
+import { copilotSessionOptions } from './copilotSessionOptions';
 
-/** GitHub Copilot through the VS Code language model API. It needs no API key from the bundle. */
+const COPILOT_CHAT_TIMEOUT_MS = 120_000;
+
+/**
+ * GitHub Copilot through the official Copilot SDK. The SDK runs the Copilot runtime as a child
+ * process and authenticates with the GitHub session that VS Code already holds.
+ */
 export class CopilotAdapter implements ModelAdapter {
   readonly kinds = ['github_copilot'] as const;
 
   constructor(private readonly trace: (message: string) => void = () => undefined) {}
 
-  async chat({ system, messages, model }: ModelRequest): Promise<string> {
-    this.trace(`Copilot: iniciando llamada al modelo ${copilotModelId(model)}`);
-    const target = await withCopilotStep(
-      selectCopilotModel(copilotModelId(model)),
-      'seleccionar el modelo de Copilot'
-    );
-    this.trace(`Copilot: modelo seleccionado: ${target ? target.id : 'ninguno'}`);
-    if (!target)
-      throw new Error(
-        `El modelo ${model.name} de Copilot no está disponible en esta sesión de VS Code.`
-      );
-    const cancellation = new vscode.CancellationTokenSource();
-    try {
-      const response = await withCopilotStep(
-        Promise.resolve(
-          target.sendRequest(
-            toCopilotMessages(system, messages),
-            { modelOptions: { temperature: model.temperature, max_tokens: model.max_tokens } },
-            cancellation.token
-          )
-        ),
-        'enviar la petición a Copilot'
-      );
-      this.trace('Copilot: petición enviada, leyendo respuesta');
-      let text = '';
-      for await (const fragment of response.text) text += fragment;
-      this.trace(`Copilot: respuesta recibida (${text.length} caracteres)`);
-      return text;
-    } finally {
-      cancellation.cancel();
-      cancellation.dispose();
-    }
+  async chat({ system, messages, model, runtime }: ModelRequest): Promise<string> {
+    const modelId = copilotModelId(model);
+    this.trace(`Copilot: chat con ${modelId}`);
+    return withCopilotClient(this.trace, async (client) => {
+      const session = await client.createSession({
+        model: modelId,
+        systemMessage: { mode: 'replace', content: system },
+        ...copilotSessionOptions(runtime),
+      });
+      try {
+        const reply = await session.sendAndWait(
+          { prompt: toPrompt(messages) },
+          COPILOT_CHAT_TIMEOUT_MS
+        );
+        const text = assistantText(reply);
+        if (!text) throw new Error('Copilot no devolvió texto.');
+        this.trace(`Copilot: respuesta recibida (${text.length} caracteres)`);
+        return text;
+      } finally {
+        await session.disconnect();
+      }
+    });
+  }
+
+  /** Diagnostic: one short prompt with the first model Copilot offers. */
+  async probe(): Promise<string> {
+    return withCopilotClient(this.trace, async (client) => {
+      const [first] = await client.listModels();
+      if (!first) throw new Error('Copilot no devuelve modelos en esta sesión.');
+      this.trace(`Copilot probe: modelo ${first.id}`);
+      const session = await client.createSession({
+        model: first.id,
+        systemMessage: { mode: 'replace', content: 'Responde en español.' },
+        tools: { availableTools: [] },
+      });
+      try {
+        return assistantText(
+          await session.sendAndWait({ prompt: 'Responde solo con la palabra: ok' }, COPILOT_CHAT_TIMEOUT_MS)
+        );
+      } finally {
+        await session.disconnect();
+      }
+    });
+  }
+
+  /** Called when the user approves the Copilot step: asks GitHub sign-in if needed and checks that Copilot offers models. */
+  async verify(): Promise<void> {
+    const models = await this.listModelIds();
+    if (models.length === 0)
+      throw new Error('GitHub Copilot no devuelve modelos. Revisa la suscripción y el inicio de sesión.');
   }
 
   async listModels(): Promise<string[]> {
-    await ensureCopilotSession();
-    const models = await vscode.lm.selectChatModels({ vendor: 'copilot' });
-    return [...new Set(models.map((model) => model.id))].sort((a, b) => a.localeCompare(b));
+    return this.listModelIds();
+  }
+
+  private listModelIds(): Promise<string[]> {
+    return withCopilotClient(this.trace, async (client) => {
+      const models = await client.listModels();
+      return modelIds(models);
+    });
   }
 }
 
@@ -53,43 +88,43 @@ function copilotModelId(model: BundleModel): string {
   return model.model_identifier.replace(/^copilot\//, '');
 }
 
-const COPILOT_STEP_TIMEOUT_MS = 30_000;
+function modelIds(models: readonly Model[]): string[] {
+  return [...new Set(models.map((model) => model.id))].sort((a, b) => a.localeCompare(b));
+}
 
-/** Names the Copilot step that stalled, so the user can tell which part of the call is stuck. */
-function withCopilotStep<T>(promise: Promise<T>, step: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`Copilot no respondió al ${step} en 30 segundos.`)),
-      COPILOT_STEP_TIMEOUT_MS
-    );
+/** Starts a Copilot client with the VS Code GitHub session and always stops it afterwards. */
+async function withCopilotClient<T>(
+  trace: (message: string) => void,
+  use: (client: CopilotClient) => Promise<T>
+): Promise<T> {
+  const session = await vscode.authentication.getSession('github', ['user:email'], {
+    createIfNone: true,
   });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  const client = new CopilotClient({
+    mode: 'coding-agent',
+    runtime: RuntimeConnection.forSpawnedStdio(),
+    github: { token: session.accessToken },
+  });
+  try {
+    await client.start();
+    return await use(client);
+  } finally {
+    const errors = await client.stop();
+    for (const error of errors) trace(`Copilot: error al cerrar: ${error.message}`);
+  }
 }
 
-/** Without a Copilot session no model is listed, so ask GitHub sign-in before listing or sending. */
-async function ensureCopilotSession(): Promise<void> {
-  await vscode.authentication.getSession('github', ['user:email'], { createIfNone: true });
+/** The SDK takes one prompt per turn, so earlier turns are sent as a transcript in the same prompt. */
+function toPrompt(messages: ChatMessage[]): string {
+  const current = messages[messages.length - 1]?.content ?? '';
+  const history = messages.slice(0, -1);
+  if (history.length === 0) return current;
+  const transcript = history
+    .map((message) => `${message.role === 'assistant' ? 'Asistente' : 'Usuario'}: ${message.content}`)
+    .join('\n');
+  return `Conversación previa:\n${transcript}\n\nMensaje actual del usuario:\n${current}`;
 }
 
-async function selectCopilotModel(id: string): Promise<vscode.LanguageModelChat | undefined> {
-  const find = async () => (await vscode.lm.selectChatModels({ vendor: 'copilot', id }))[0];
-  const current = await find();
-  if (current) return current;
-  await ensureCopilotSession();
-  return find();
-}
-
-function toCopilotMessages(
-  system: string,
-  messages: ChatMessage[]
-): vscode.LanguageModelChatMessage[] {
-  return [
-    vscode.LanguageModelChatMessage.User(system),
-    ...messages.map((message) =>
-      message.role === 'assistant'
-        ? vscode.LanguageModelChatMessage.Assistant(message.content)
-        : vscode.LanguageModelChatMessage.User(message.content)
-    ),
-  ];
+function assistantText(reply: AssistantMessageEvent | undefined): string {
+  return reply?.data.content ?? '';
 }

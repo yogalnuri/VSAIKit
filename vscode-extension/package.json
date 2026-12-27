@@ -58,6 +58,10 @@
       {
         "command": "argosAgents.logout",
         "title": "Argos: Cerrar sesión"
+      },
+      {
+        "command": "argosAgents.probeCopilot",
+        "title": "Argos: Probar Copilot (diagnóstico)"
       }
     ],
     "viewsContainers": {
@@ -116,6 +120,7 @@
   },
   "dependencies": {
     "@genkit-ai/compat-oai": "^1.44.0",
+    "@microsoft/copilot-sdk": "^2.0.16",
     "genkit": "^1.44.0",
     "genkitx-ollama": "^1.44.0"
   },

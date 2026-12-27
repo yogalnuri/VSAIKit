@@ -16,6 +16,8 @@ import {
   ragDocumentText,
   requirementKey,
   responseDirectory,
+  type LocalRuntime,
+  type AgentRuntime,
   type RagIngestResult,
 } from '../domain/projects';
 import type { ProjectWorkflow } from '../domain/workflows';
@@ -45,6 +47,7 @@ export interface ProjectStore {
   write(files: Record<string, string>): Promise<void>;
   writeResponse(directory: string, agentId: string, content: string): Promise<string>;
   clear(): Promise<void>;
+  localRuntime(): Promise<LocalRuntime>;
 }
 
 export interface AgentChat {
@@ -52,7 +55,8 @@ export interface AgentChat {
     system: string,
     messages: ChatMessage[],
     model?: BundleModel,
-    provider?: BundleProvider
+    provider?: BundleProvider,
+    runtime?: AgentRuntime
   ): Promise<string>;
   verify?(provider: BundleProvider): Promise<void>;
   listModels?(provider: BundleProvider): Promise<string[]>;
@@ -88,6 +92,16 @@ function withChatTimeout<T>(promise: Promise<T>): Promise<T> {
 /** Prompt type of a bundle prompt; `user` prompts are rendered as the user message, the rest go to the system text. */
 function promptType(bundle: ProjectBundle, promptId: string): 'system' | 'user' {
   return bundle.prompts.find((item) => item.id === promptId)?.prompt_type ?? 'system';
+}
+
+/** Only the MCP servers this agent was given, with the tools it may use from each one. Skills are used only when installed. */
+export function agentRuntime(local: LocalRuntime, agent: BundleAgent): AgentRuntime {
+  const mcpServers: AgentRuntime['mcpServers'] = {};
+  for (const [serverId, tools] of Object.entries(agent.mcp_tools_json ?? {})) {
+    const connection = local.mcpServers[serverId];
+    if (connection) mcpServers[serverId] = { ...connection, tools };
+  }
+  return { skillDirectories: local.skillDirectories, mcpServers };
 }
 
 /** Project SYSTEM prompt, then every text property of the agent, then its skills: the full system text sent to its model. */
@@ -428,7 +442,15 @@ export class ProjectsService {
         role: 'user', content: includesInput ? rendered : `${rendered}\n\n${input}`,
       }];
     }
-    const response = await withChatTimeout(this.chat.chat(system, chatMessages, model, provider));
+    const response = await withChatTimeout(
+      this.chat.chat(
+        system,
+        chatMessages,
+        model,
+        provider,
+        agentRuntime(await this.store.localRuntime(), agent)
+      )
+    );
     if (template) await this.store.writeResponse(directory, agent.id, response);
     return response;
   }

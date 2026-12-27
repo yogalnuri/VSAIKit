@@ -1,6 +1,6 @@
 import { openAICompatible } from '@genkit-ai/compat-oai';
 import { genkit } from 'genkit';
-import type { BundleModel, BundleProvider, ChatMessage } from '../domain/projects';
+import type { AgentRuntime, BundleModel, BundleProvider, ChatMessage } from '../domain/projects';
 
 export interface ModelRequest {
   system: string;
@@ -8,6 +8,7 @@ export interface ModelRequest {
   model: BundleModel;
   provider: BundleProvider;
   apiKey?: string;
+  runtime?: AgentRuntime;
 }
 
 export interface ModelAdapter {
@@ -58,7 +59,8 @@ export class ModelRouter {
     system: string,
     messages: ChatMessage[],
     model: BundleModel,
-    provider: BundleProvider
+    provider: BundleProvider,
+    runtime?: AgentRuntime
   ): Promise<string> {
     const adapter = this.adapters.find((item) => item.kinds.includes(provider.kind));
     if (!adapter)
@@ -66,7 +68,7 @@ export class ModelRouter {
         `El proveedor ${provider.display_name} todavía no tiene un adaptador disponible.`
       );
     const apiKey = await this.keys.get(provider.kind);
-    return adapter.chat({ system, messages, model, provider, apiKey });
+    return adapter.chat({ system, messages, model, provider, apiKey, runtime });
   }
 }
 

@@ -124,8 +124,9 @@ class SqlAlchemyMCPServerRepository:
             .order_by(MCPRegistryServer.title, MCPRegistryServer.id)
             .offset((page - 1) * page_size).limit(page_size))).all()
         items = [RegistryItem(
-            item.id, item.registry_name, item.title, item.description, item.version,
-            item.packages, item.remotes, item.metadata_json, item.is_available, item.created_at, item.updated_at,
+            id=item.id, registry_name=item.registry_name, title=item.title, description=item.description,
+            version=item.version, packages=item.packages, remotes=item.remotes, metadata_json=item.metadata_json,
+            is_available=item.is_available, created_at=item.created_at, updated_at=item.updated_at,
         ) for item in rows]
         return RegistryPage(items, total or 0)
 
