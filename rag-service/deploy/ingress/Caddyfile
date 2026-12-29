@@ -1,0 +1,10 @@
+{
+	email {$ARGOS_ACME_EMAIL}
+}
+
+# Cada RAG aporta su bloque en rags/<slug>.caddy (ver rags/example.caddy.txt).
+{$ARGOS_PUBLIC_HOST} {
+	import rags/*.caddy
+
+	respond "No encontrado" 404
+}

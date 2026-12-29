@@ -1,0 +1,31 @@
+# Capa de entrada con Caddy, compartida por todos los RAG del equipo.
+# Crear una vez la red: docker network create argos-ingress
+# Intercambiable: si se cambia de proxy solo cambian estos ficheros; la URL de cada RAG
+# guardada en el backend (https://<host>/rag/<slug>) no cambia.
+name: argos-ingress
+
+services:
+  caddy:
+    image: caddy:2
+    environment:
+      ARGOS_PUBLIC_HOST: ${ARGOS_PUBLIC_HOST:?define ARGOS_PUBLIC_HOST}
+      ARGOS_ACME_EMAIL: ${ARGOS_ACME_EMAIL:?define ARGOS_ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./rags:/etc/caddy/rags:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      - argos-ingress
+    restart: unless-stopped
+
+networks:
+  argos-ingress:
+    external: true
+
+volumes:
+  caddy-data:
+  caddy-config:

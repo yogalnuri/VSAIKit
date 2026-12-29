@@ -4,6 +4,7 @@ name: argos-rag-${RAG_SLUG:?define RAG_SLUG}
 
 services:
   rag-api:
+    container_name: argos-rag-${RAG_SLUG}-api
     build:
       context: ..
       dockerfile: Dockerfile
@@ -19,8 +20,11 @@ services:
       - "8000"
     ports:
       # Publicación directa para desarrollo con Docker Desktop.
-      # En equipo se quita y se sustituye por la capa de entrada (Caddy u otra).
+      # Con Caddy basta con quitar este bloque: el acceso es por la red argos-ingress.
       - "${RAG_HTTP_PORT:-8100}:8000"
+    networks:
+      - default
+      - argos-ingress
     restart: unless-stopped
 
   rag-db:
@@ -40,3 +44,7 @@ services:
 
 volumes:
   rag-db-data:
+
+networks:
+  argos-ingress:
+    external: true

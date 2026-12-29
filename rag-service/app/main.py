@@ -1,20 +1,53 @@
-"""Composition root: wires settings, the token verifier and the HTTP router."""
+"""Composition root: wires settings, adapters, use cases and the HTTP router."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.application.ingestion import IngestDocument, ReindexAll, SearchDocuments, needs_reindex
+from app.application.ports import ChunkStore, Embedder
 from app.infrastructure.jwt_token_verifier import JwtTokenVerifier
+from app.infrastructure.pgvector_store import PgVectorStore
+from app.infrastructure.sentence_embedder import SentenceTransformerEmbedder
 from app.infrastructure.settings import Settings
 from app.presentation.api import router
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    embedder: Embedder | None = None,
+    store: ChunkStore | None = None,
+) -> FastAPI:
     settings = settings or Settings()
-    app = FastAPI(title="Argos RAG", version="0.1.0")
+    embedder = embedder or SentenceTransformerEmbedder(
+        model_name=settings.EMBEDDING_MODEL,
+        dimensions=settings.EMBEDDING_DIMENSIONS,
+        device=settings.EMBEDDING_DEVICE,
+        passage_prefix=settings.EMBEDDING_PASSAGE_PREFIX,
+        query_prefix=settings.EMBEDDING_QUERY_PREFIX,
+    )
+    store = store or PgVectorStore(settings.DATABASE_URL)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        embedder.warmup()
+        store.ensure_schema(embedder.dimensions)
+        if needs_reindex(store, embedder):
+            ReindexAll(store, embedder)()
+        app.state.model_ready = True
+        yield
+
+    app = FastAPI(title="Argos RAG", version="0.1.0", lifespan=lifespan)
     app.state.model_ready = False
     app.state.token_verifier = JwtTokenVerifier(
         public_key=settings.TOKEN_PUBLIC_KEY,
         rag_id=settings.ID,
         project_id=settings.PROJECT_ID,
     )
+    app.state.ingest = IngestDocument(store, embedder)
+    app.state.search = SearchDocuments(store, embedder)
+    app.state.reindex = ReindexAll(store, embedder)
     app.include_router(router)
     return app

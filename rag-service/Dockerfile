@@ -7,8 +7,8 @@ WORKDIR /srv
 
 RUN useradd --create-home --uid 10001 rag
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements-ingest.txt ./
+RUN pip install --no-cache-dir -r requirements-ingest.txt
 
 COPY app ./app
 

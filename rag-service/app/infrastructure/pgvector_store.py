@@ -1,0 +1,80 @@
+"""PostgreSQL + pgvector adapter. Each RAG has its own database; chunks live in schema rag."""
+
+import psycopg
+
+from app.application.ports import Chunk, Hit
+
+SCHEMA = "rag"
+
+
+class PgVectorStore:
+    def __init__(self, database_url: str):
+        self._database_url = database_url
+
+    def _connect(self) -> psycopg.Connection:
+        return psycopg.connect(self._database_url)
+
+    def ensure_schema(self, dimensions: int) -> None:
+        with self._connect() as conn:
+            conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            conn.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
+            conn.execute(
+                f"""CREATE TABLE IF NOT EXISTS {SCHEMA}.chunks (
+                        id bigserial PRIMARY KEY,
+                        source_name text NOT NULL,
+                        chunk_index integer NOT NULL,
+                        content text NOT NULL,
+                        embedding vector({int(dimensions)}) NOT NULL,
+                        embedding_model text NOT NULL,
+                        created_at timestamptz NOT NULL DEFAULT now(),
+                        UNIQUE (source_name, chunk_index))"""
+            )
+            conn.execute(
+                f"CREATE INDEX IF NOT EXISTS chunks_embedding_idx ON {SCHEMA}.chunks "
+                "USING hnsw (embedding vector_cosine_ops)"
+            )
+
+    def replace_source(self, source_name, chunks, vectors, model_name) -> None:
+        rows = [
+            (source_name, c.chunk_index, c.content, _literal(v), model_name)
+            for c, v in zip(chunks, vectors, strict=True)
+        ]
+        with self._connect() as conn:
+            conn.execute(f"DELETE FROM {SCHEMA}.chunks WHERE source_name = %s", (source_name,))
+            with conn.cursor() as cur:
+                cur.executemany(
+                    f"INSERT INTO {SCHEMA}.chunks (source_name, chunk_index, content, embedding, embedding_model) "
+                    "VALUES (%s, %s, %s, %s::vector, %s)",
+                    rows,
+                )
+
+    def sources(self) -> list[str]:
+        with self._connect() as conn:
+            return [r[0] for r in conn.execute(f"SELECT DISTINCT source_name FROM {SCHEMA}.chunks ORDER BY 1")]
+
+    def load_source(self, source_name: str) -> list[Chunk]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT source_name, chunk_index, content FROM {SCHEMA}.chunks "
+                "WHERE source_name = %s ORDER BY chunk_index",
+                (source_name,),
+            ).fetchall()
+        return [Chunk(*row) for row in rows]
+
+    def embedding_models(self) -> set[str]:
+        with self._connect() as conn:
+            return {r[0] for r in conn.execute(f"SELECT DISTINCT embedding_model FROM {SCHEMA}.chunks")}
+
+    def search(self, vector, limit) -> list[Hit]:
+        literal = _literal(vector)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT source_name, chunk_index, content, 1 - (embedding <=> %s::vector) AS score "
+                f"FROM {SCHEMA}.chunks ORDER BY embedding <=> %s::vector LIMIT %s",
+                (literal, literal, limit),
+            ).fetchall()
+        return [Hit(source_name=r[0], chunk_index=r[1], content=r[2], score=float(r[3])) for r in rows]
+
+
+def _literal(vector: list[float]) -> str:
+    return "[" + ",".join(repr(float(x)) for x in vector) + "]"

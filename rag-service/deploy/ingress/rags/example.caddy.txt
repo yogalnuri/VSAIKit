@@ -1,0 +1,5 @@
+# Copiar a rags/<slug>.caddy por cada RAG, reemplazando <slug> por RAG_SLUG.
+# El rag-api del stack se llama argos-rag-<slug>-api (container_name en deploy/docker-compose.yml).
+handle_path /rag/<slug>/* {
+	reverse_proxy argos-rag-<slug>-api:8000
+}
