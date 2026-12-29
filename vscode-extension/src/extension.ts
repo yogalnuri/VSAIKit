@@ -30,13 +30,19 @@ import {
 import { LocalGenkitProvider } from './providers/localGenkitProvider';
 import {
   apiKeySecretName,
-  GENKIT_CLOUD_PROVIDERS,
   GenkitCloudAdapter,
   ModelRouter,
   OllamaAdapter,
   OpenAiCompatibleAdapter,
 } from './providers/modelAdapters';
 import { CopilotAdapter } from './providers/copilotAdapter';
+import { AnthropicSdkAdapter } from './providers/anthropicSdkAdapter';
+import { BedrockAdapter } from './providers/bedrockAdapter';
+import { FoundryAdapter } from './providers/foundryAdapter';
+import { apiKeyProviders } from './domain/providerCatalog';
+import { PROVIDER_SETTING_PROMPTS, connectProvider } from './providers/providerConnector';
+
+const providerSettingKey = (name: string): string => `argosAgents.setting.${name}`;
 
 export function activate(context: vscode.ExtensionContext): void {
   const logger = ExtensionLogger.getInstance();
@@ -76,6 +82,15 @@ export function activate(context: vscode.ExtensionContext): void {
       config.get<string>('ollamaUrl', 'http://127.0.0.1:11434')
     );
   };
+  /** The `.env` values, with settings captured during provider connection taking precedence. */
+  const extensionEnv = async (): Promise<Record<string, string>> => {
+    const env = await readEnvFile(path.join(context.extensionPath, '.env'));
+    for (const { name } of Object.values(PROVIDER_SETTING_PROMPTS)) {
+      const value = context.globalState.get<string>(providerSettingKey(name));
+      if (value) env[name] = value;
+    }
+    return env;
+  };
   const chatRouter = new ModelRouter(
     [
       new OllamaAdapter(
@@ -83,7 +98,10 @@ export function activate(context: vscode.ExtensionContext): void {
         () => vscode.workspace.getConfiguration('argosAgents').get<string>('ollamaUrl', 'http://127.0.0.1:11434')
       ),
       new CopilotAdapter((message) => logger.info(`Argos: ${message}`)),
-      new GenkitCloudAdapter(),
+      new GenkitCloudAdapter({ env: extensionEnv }),
+      new AnthropicSdkAdapter(),
+      new BedrockAdapter({ env: extensionEnv }),
+      new FoundryAdapter({ env: extensionEnv }),
       new OpenAiCompatibleAdapter(),
     ],
     {
@@ -128,6 +146,26 @@ export function activate(context: vscode.ExtensionContext): void {
           ? chatRouter.chat(system, messages, model, provider, runtime)
           : local().chat(system, messages);
       },
+      connect: (provider) =>
+        connectProvider(
+          provider,
+          {
+            getSecret: async (name) => context.secrets.get(name),
+            storeSecret: async (name, value) => context.secrets.store(name, value),
+            getSetting: (name) => context.globalState.get<string>(providerSettingKey(name)),
+            storeSetting: async (name, value) => {
+              await context.globalState.update(providerSettingKey(name), value);
+            },
+            askText: (title, placeHolder, password) =>
+              Promise.resolve(
+                vscode.window.showInputBox({ title, placeHolder, password, ignoreFocusOut: true, prompt: title })
+              ),
+            signInGitHub: async () => {
+              await vscode.authentication.getSession('github', ['user:email'], { createIfNone: true });
+            },
+          },
+          (item) => chatRouter.verify(item, undefined)
+        ),
       verify: (provider) => chatRouter.verify(provider, undefined),
       listModels: (provider) => chatRouter.listModels(provider),
     },
@@ -176,9 +214,9 @@ export function activate(context: vscode.ExtensionContext): void {
       'argosAgents.setProviderApiKey',
       run(async () => {
         const picked = await vscode.window.showQuickPick(
-          Object.entries(GENKIT_CLOUD_PROVIDERS).map(([providerKind, item]) => ({
+          apiKeyProviders().map((item) => ({
             label: item.label,
-            providerKind,
+            providerKind: item.kind,
           })),
           { title: 'Proveedor de IA', ignoreFocusOut: true }
         );

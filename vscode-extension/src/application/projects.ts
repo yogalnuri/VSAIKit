@@ -10,6 +10,7 @@ import {
   ProjectSummary,
   downloadFiles,
   approvalFiles,
+  connectedProviders,
   effectivePrompt,
   installFiles,
   pendingRequirements,
@@ -22,6 +23,7 @@ import {
 } from '../domain/projects';
 import type { ProjectWorkflow } from '../domain/workflows';
 import { localKnowledge } from '../domain/knowledge';
+import { providerSupportsTemperature } from '../domain/providerCatalog';
 
 export interface ProjectsBackend {
   listAccessible(): Promise<ProjectSummary[]>;
@@ -58,6 +60,8 @@ export interface AgentChat {
     provider?: BundleProvider,
     runtime?: AgentRuntime
   ): Promise<string>;
+  /** Asks the user for the access the provider needs and checks it; used when the user connects a provider. */
+  connect?(provider: BundleProvider): Promise<void>;
   verify?(provider: BundleProvider): Promise<void>;
   listModels?(provider: BundleProvider): Promise<string[]>;
 }
@@ -66,6 +70,7 @@ export interface ChatModelOption {
   providerKind: string;
   providerName: string;
   modelId: string;
+  temperatureSupported: boolean;
 }
 
 export interface ChatModelSelection {
@@ -265,11 +270,13 @@ export class ProjectsService {
       (item) => requirementKey(item) === key
     );
     if (!requirement) throw new Error('El requisito no pertenece al proyecto.');
-    if (requirement.kind === 'provider' && this.chat.verify) {
+    if (requirement.kind === 'provider') {
       const provider = current.bundle.providers?.find(
         (item) => item.display_name === requirement.name
       );
-      if (provider) await this.chat.verify(provider);
+      if (!provider) throw new Error('El proveedor ya no está asignado al proyecto.');
+      const connect = this.chat.connect ?? this.chat.verify;
+      if (connect) await connect.call(this.chat, provider);
     }
     if (current.kind === 'downloaded') {
       if (current.approved.includes(key)) return current;
@@ -344,23 +351,21 @@ export class ProjectsService {
     return workflows;
   }
 
-  async chatModels(): Promise<ChatModelOption[]> {
+  async chatModels(providerKind: string): Promise<ChatModelOption[]> {
     const current = await this.requireInstalled();
     if (current.bundle.bundle_version !== 2) return [];
     if (!this.chat.listModels) throw new Error('El cliente de chat no puede listar modelos.');
-    const listModels = this.chat.listModels.bind(this.chat);
-    const options: ChatModelOption[] = [];
-    const failures: string[] = [];
-    for (const provider of current.bundle.providers ?? []) {
-      try {
-        for (const modelId of await listModels(provider))
-          options.push({ providerKind: provider.kind, providerName: provider.display_name, modelId });
-      } catch (error) {
-        failures.push(error instanceof Error ? error.message : String(error));
-      }
-    }
-    if (options.length === 0 && failures.length > 0) throw new Error(failures.join('\n'));
-    return options;
+    const provider = connectedProviders(current.bundle, current.manifest.approved_requirements ?? []).find(
+      (item) => item.kind === providerKind
+    );
+    if (!provider) throw new Error('El proveedor seleccionado no está conectado en este proyecto.');
+    const modelIds = await this.chat.listModels(provider);
+    return modelIds.map((modelId) => ({
+      providerKind: provider.kind,
+      providerName: provider.display_name,
+      modelId,
+      temperatureSupported: providerSupportsTemperature(provider.kind),
+    }));
   }
 
   async chatWithAgent(
@@ -406,7 +411,9 @@ export class ProjectsService {
       if (!selection) throw new Error('Selecciona un modelo del proveedor de IA para chatear.');
       provider = current.bundle.providers?.find((item) => item.kind === selection.providerKind);
       if (!provider)
-        throw new Error(`El proveedor ${selection.providerKind} no está asignado al proyecto.`);
+        throw new Error(
+          `El proveedor ${selection.providerKind} ya no está asignado al proyecto. Selecciona un modelo de los proveedores actuales.`
+        );
       model = {
         id: `${provider.kind}/${selection.modelId}`,
         name: selection.modelId,
@@ -417,7 +424,7 @@ export class ProjectsService {
         is_available: true,
       } as BundleModel;
     }
-    if (provider?.kind === 'github_copilot') {
+    if (provider?.kind === 'github_copilot' || provider?.kind === 'microsoft_copilot') {
       for (const dependent of dependentAgents(current.bundle, agent)) {
         const instructions = agentInstructions(current.bundle, current.manifest, dependent);
         if (instructions)

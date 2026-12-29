@@ -290,8 +290,17 @@ y elimínala cuando corresponda. Para actualizarla, elimina el proyecto local y
 vuelve a descargarlo; también se borrarán los prompts modificados localmente.
 Puedes eliminar el proyecto mediante **AI Delivery: Eliminar proyecto local**
 en la paleta de comandos; las respuestas Markdown se conservan.
-Los pesos de modelos, credenciales y conexiones MCP no se descargan. El chat local
-solo admite modelos Ollama instalados; la ejecución local de MCP sigue pendiente.
+Los pesos de modelos, credenciales y conexiones MCP no se descargan. El chat usa los
+proveedores asignados al proyecto (Genkit: Google AI Studio, Vertex AI con
+`GOOGLE_CLOUD_PROJECT` en `.env`, OpenAI, Anthropic, Amazon Bedrock con `AWS_REGION` en `.env`,
+Microsoft Foundry con `AZURE_AI_PROJECT_ENDPOINT` en `.env`, Ollama y el resto del catálogo).
+Microsoft Copilot usa el Copilot SDK de microsoft/copilot-sdk, igual que GitHub Copilot. La ejecución local de MCP
+sigue pendiente.
+
+La temperatura del agente se envía a los proveedores compatibles. La restricción solo aplica al proveedor
+**Anthropic** (`anthropic`): con él no se envía y el chat muestra «La temperatura no es configurable para este
+modelo de Anthropic». Los demás proveedores la reciben, incluidos los modelos Claude servidos por otros
+proveedores como OpenRouter.
 
 ### 2.6. Documentación y búsqueda
 

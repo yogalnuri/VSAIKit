@@ -1,6 +1,13 @@
-import { openAICompatible } from '@genkit-ai/compat-oai';
 import { genkit } from 'genkit';
+import {
+  PROVIDER_CATALOG,
+  providerDefinition,
+  type ProviderDefinition,
+} from '../domain/providerCatalog';
 import type { AgentRuntime, BundleModel, BundleProvider, ChatMessage } from '../domain/projects';
+import { createGenkitConnection } from './genkitPlugins';
+import { getJson } from './httpJson';
+import { listVertexModels, vertexHeaders } from './vertexModels';
 
 export interface ModelRequest {
   system: string;
@@ -31,7 +38,8 @@ export function apiKeySecretName(kind: string): string {
 export class ModelRouter {
   constructor(
     private readonly adapters: readonly ModelAdapter[],
-    private readonly keys: ApiKeyStore
+    private readonly keys: ApiKeyStore,
+    private readonly listTimeoutMs = 30_000
   ) {}
 
   async verify(provider: BundleProvider, apiKey: string | undefined): Promise<void> {
@@ -52,7 +60,25 @@ export class ModelRouter {
       );
     if (!adapter.listModels)
       throw new Error(`El proveedor ${provider.display_name} no permite listar sus modelos.`);
-    return adapter.listModels(provider, await this.keys.get(provider.kind));
+    const request = adapter.listModels(provider, await this.keys.get(provider.kind));
+    // Some HTTP requests never settle in the extension host; report it instead of waiting forever.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new Error(
+              `${provider.display_name} no respondió a la lista de modelos en ${this.listTimeoutMs / 1000} s.`
+            )
+          ),
+        this.listTimeoutMs
+      );
+    });
+    try {
+      return await Promise.race([request, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async chat(
@@ -97,23 +123,6 @@ async function postJson(
     body: JSON.stringify(body),
   });
   if (!response.ok) throw new Error(`El proveedor respondió con HTTP ${response.status}.`);
-  return response.json();
-}
-
-async function getJson(
-  url: string,
-  headers: Record<string, string>,
-  label: string
-): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
-  } catch {
-    throw new Error(`No se puede conectar con ${label} en ${url}. Comprueba que esté en marcha.`);
-  }
-  if (response.status === 401 || response.status === 403)
-    throw new Error(`${label} rechazó la API key. Revísala con «Argos: Configurar API key del proveedor de IA».`);
-  if (!response.ok) throw new Error(`${label} respondió con HTTP ${response.status}.`);
   return response.json();
 }
 
@@ -173,52 +182,71 @@ export class OpenAiCompatibleAdapter implements ModelAdapter {
   }
 }
 
-/**
- * Cloud providers that need an API key, reached through Genkit's OpenAI-compatible plugin.
- * Base URLs are fixed here so the key is only ever sent to the provider's own endpoint.
- */
-export const GENKIT_CLOUD_PROVIDERS: Readonly<Record<string, { label: string; baseUrl: string }>> =
-  {
-    openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
-    anthropic: { label: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1' },
-    google_ai_studio: {
-      label: 'Google AI Studio',
-      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    },
-    openrouter: { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
-    together: { label: 'Together', baseUrl: 'https://api.together.xyz/v1' },
-  };
-
 function missingKeyMessage(provider: BundleProvider): string {
   return `Guarda la API key de ${provider.display_name} con «Argos: Configurar API key del proveedor de IA».`;
 }
 
+/**
+ * Cloud and gateway providers reached through Genkit (native plugins or OpenAI-compatible).
+ * Which providers are assigned to a project is decided by the backend; this adapter only needs
+ * the catalog entry and the local key or environment variables.
+ */
 export class GenkitCloudAdapter implements ModelAdapter {
-  readonly kinds = Object.keys(GENKIT_CLOUD_PROVIDERS);
+  readonly kinds: readonly string[] = PROVIDER_CATALOG.filter(
+    (item) => item.transport.startsWith('genkit-') && item.transport !== 'genkit-ollama'
+  ).map((item) => item.kind);
 
   constructor(
-    private readonly baseUrls: Readonly<Record<string, string>> = Object.fromEntries(
-      Object.entries(GENKIT_CLOUD_PROVIDERS).map(([kind, item]) => [kind, item.baseUrl])
-    )
+    private readonly options: {
+      env?: () => Promise<Readonly<Record<string, string>>>;
+      /** Replaces the catalog endpoint for a kind; used by tests against local servers. */
+      baseUrls?: Readonly<Record<string, string>>;
+    } = {}
   ) {}
 
+  private definition(provider: BundleProvider): ProviderDefinition {
+    const definition = providerDefinition(provider.kind);
+    if (!definition) throw new Error(`El proveedor ${provider.display_name} no está en el catálogo de Argos.`);
+    const baseUrl = this.options.baseUrls?.[provider.kind];
+    return baseUrl ? { ...definition, baseUrl } : definition;
+  }
+
+  private async environment(): Promise<Readonly<Record<string, string>>> {
+    return this.options.env ? this.options.env() : {};
+  }
+
   async verify(provider: BundleProvider, apiKey: string | undefined): Promise<void> {
-    if (!apiKey) throw new Error(missingKeyMessage(provider));
+    const definition = this.definition(provider);
+    if (definition.requiresApiKey && !apiKey) throw new Error(missingKeyMessage(provider));
+    createGenkitConnection(definition, apiKey, await this.environment());
+    // Vertex AI has no key: the connection is only valid if Application Default Credentials work.
+    if (definition.transport === 'genkit-vertexai')
+      await vertexHeaders((await this.environment()).GOOGLE_CLOUD_PROJECT?.trim());
   }
 
   async listModels(provider: BundleProvider, apiKey: string | undefined): Promise<string[]> {
+    const definition = this.definition(provider);
+    if (definition.transport === 'genkit-vertexai') {
+      const env = await this.environment();
+      return listVertexModels(
+        env.GOOGLE_CLOUD_LOCATION?.trim() || 'us-central1',
+        env.GOOGLE_CLOUD_PROJECT?.trim()
+      );
+    }
     if (!apiKey) throw new Error(missingKeyMessage(provider));
-    return listOpenAiModels(this.baseUrls[provider.kind], provider.display_name, apiKey);
+    if (!definition.baseUrl) throw new Error(`${definition.label} no tiene endpoint de modelos.`);
+    const ids = await listOpenAiModels(definition.baseUrl, provider.display_name, apiKey);
+    // Google reports `models/<name>`; the Genkit plugin used for chat expects `<name>`.
+    return definition.transport === 'genkit-googleai' ? ids.map((id) => id.replace(/^models\//, '')) : ids;
   }
 
   async chat({ system, messages, model, provider, apiKey }: ModelRequest): Promise<string> {
-    if (!apiKey) throw new Error(missingKeyMessage(provider));
-    const name = `argos-${provider.kind}`;
-    const ai = genkit({
-      plugins: [openAICompatible({ name, apiKey, baseURL: this.baseUrls[provider.kind] })],
-    });
+    const definition = this.definition(provider);
+    if (definition.requiresApiKey && !apiKey) throw new Error(missingKeyMessage(provider));
+    const connection = createGenkitConnection(definition, apiKey, await this.environment());
+    const ai = genkit({ plugins: [connection.plugin] });
     const response = await ai.generate({
-      model: `${name}/${model.model_identifier}`,
+      model: `${connection.namespace}/${model.model_identifier}`,
       config: { temperature: model.temperature, maxOutputTokens: model.max_tokens },
       system,
       messages: messages.map((message) => ({

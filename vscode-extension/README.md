@@ -41,8 +41,18 @@ la barra de actividad como **Argos**.
    `.argos/`, así que una instalación incompleta se reanuda al reabrir el
    workspace. La extensión registra la aprobación; la configuración local de
    MCP y la copia de skills todavía no se ejecutan automáticamente.
-6. Se muestra solo el chat. Selecciona en él el agente con el que quieres hablar.
-   El chat utiliza su configuración descargada y su modelo local Ollama.
+   Los proveedores de IA asignados al proyecto aparecen en el selector de proveedor
+   de la tarjeta. Si el elegido no está conectado, aparece el botón **Conectar** junto a él. Al pulsarlo
+   (o **Aprobar** en el paso de instalación) la extensión pide lo que necesita
+   el tipo de acceso: API key (se guarda en el almacén seguro de VS Code),
+   sesión de GitHub (Copilot), región de AWS para Bedrock, endpoint de Foundry
+   o `GOOGLE_CLOUD_PROJECT` para Vertex. Después verifica la conexión. Solo los
+   proveedores conectados listan modelos y reciben mensajes del chat. Si un
+   proveedor se quita del proyecto, sus modelos dejan de aparecer.
+6. En la tarjeta del proyecto instalado eliges el **proveedor de IA** (solo los asignados al proyecto)
+   y el **modelo** de ese proveedor, en una misma fila. La extensión comprueba la versión publicada al
+   instalar; si el backend añadió proveedores o agentes, aparece **Actualizar proyecto**. La sección de chat
+   solo muestra la elección del agente con el que quieres hablar.
 
 Para cambiar de proyecto, ejecuta **Argos: Eliminar proyecto local** en
 la paleta de comandos y confirma la eliminación. Las respuestas Markdown no se
@@ -68,12 +78,51 @@ búsqueda semántica, y respeta el ámbito de cada agente. No se descargan pesos
 de modelos, credenciales ni comandos, URL o secretos de MCP. La configuración y
 ejecución local de MCP aún no están implementadas.
 
+## Proveedores de IA
+
+El chat usa los proveedores que el backend asigna al proyecto. El catálogo de
+conectores está en `src/domain/providerCatalog.ts` y cada proveedor se conecta así:
+
+- **Genkit nativo:** Google AI Studio (`@genkit-ai/google-genai`), Google Vertex AI
+  (`@genkit-ai/vertexai`) y Ollama (`genkitx-ollama`).
+- **Genkit OpenAI-compatible** (`@genkit-ai/compat-oai`) con endpoint fijo: OpenAI,
+  OpenRouter, Together, Groq, Fireworks, DeepSeek, Mistral, xAI, Cohere, NVIDIA NIM,
+  Hugging Face y Vercel AI Gateway. Las claves solo se envían a ese endpoint.
+- **SDK oficiales:** Anthropic (`@anthropic-ai/sdk`, clave guardada en la extensión),
+  Amazon Bedrock (AWS SDK v3: `@aws-sdk/client-bedrock` y `@aws-sdk/client-bedrock-runtime`)
+  y Microsoft Foundry (`@azure/ai-projects` con `@azure/identity`).
+- **Temperatura:** se envía a los proveedores compatibles. Con Anthropic no se envía porque la API
+  Messages actual no la acepta en el SDK usado; la vista de chat muestra el aviso correspondiente.
+- **GitHub Copilot** mediante el Copilot SDK y **LM Studio** (servidor local).
+
+Las API keys se guardan con «Argos: Configurar API key del proveedor de IA». Vertex AI no
+usa clave: configura en `vscode-extension/.env` `GOOGLE_CLOUD_PROJECT` y, opcionalmente,
+`GOOGLE_CLOUD_LOCATION` (por defecto `us-central1`). Usa las credenciales de Application Default
+Credentials del equipo (`gcloud auth application-default login`) para conectar y listar los
+modelos de Google disponibles en esa ubicación.
+
+Bedrock necesita en `vscode-extension/.env` `AWS_REGION` y, opcionalmente, `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY` y `AWS_SESSION_TOKEN`; sin claves usa la cadena de credenciales de AWS
+del equipo. Foundry necesita `AZURE_AI_PROJECT_ENDPOINT` (endpoint del proyecto) y usa Entra ID
+mediante `DefaultAzureCredential`. El chat envía a Foundry el nombre del despliegue como modelo.
+
+Para cambiar de proveedor, actualiza su asignación en el backend del proyecto y descarga de
+nuevo el proyecto en la extensión. Si un proveedor se quita del proyecto, sus modelos dejan
+de listarse y un chat que lo siguiera usando muestra un error para elegir otro modelo.
+
+**Proxy de VS Code.** VS Code resuelve el proxy del sistema antes de cada conexión de una
+extensión. Si no responde en 5 s, la lista de modelos se pide con conexión directa y, si esta
+funciona, el chat basado en `fetch` (Genkit y Anthropic) también la usa hasta reiniciar.
+
+Microsoft Copilot (`microsoft_copilot`) usa el mismo conector que GitHub Copilot: el Copilot SDK
+de [microsoft/copilot-sdk](https://github.com/microsoft/copilot-sdk), con la sesión de GitHub de VS Code.
+
+
 ## Chat local
 
-El chat requiere Ollama en el equipo de la extensión con el modelo asignado
+El chat con Ollama requiere Ollama en el equipo de la extensión con el modelo asignado
 al agente ya instalado, por ejemplo `ollama pull qwen2.5-coder:7b`.
-Usa las instrucciones y skills descargadas con `genkitx-ollama`. Solo se admite
-el proveedor Ollama; otros proveedores muestran un error, sin cambiar de modelo.
+Usa las instrucciones y skills descargadas con `genkitx-ollama`.
 
 Configuración `argosAgents`:
 

@@ -24,9 +24,13 @@
     if (versionInfo) {
       const installed = versionInfo.installed || 'desconocida';
       const published = versionInfo.published || 'desconocida';
-      byId('version-info').textContent = versionInfo.updateAvailable
-        ? `Hay una versión publicada nueva. Instalada: ${installed} · Publicada: ${published}.`
-        : `El proyecto está en la versión publicada (${published}).`;
+      byId('version-info').textContent = versionInfo.pending
+        ? 'Comprobando la versión publicada…'
+        : versionInfo.error
+          ? `No se pudo comprobar la versión publicada: ${versionInfo.error}`
+          : versionInfo.updateAvailable
+            ? `Hay una versión publicada nueva. Instalada: ${installed} · Publicada: ${published}.`
+            : `El proyecto está en la versión publicada (${published}).`;
     }
     byId('update-project').hidden = !(versionInfo && versionInfo.updateAvailable);
   }
@@ -60,7 +64,12 @@
 
   const chatModelsByProject = {};
   const chatModelsRequested = new Set();
-  let lastModelRequest = '';
+
+  /** Model lists depend on the project, on which of its providers are connected, and on the selected provider. */
+  function modelCacheKey(state, providerKind) {
+    const connected = (state.providers || []).filter((provider) => provider.connected).map((provider) => provider.kind);
+    return `${state.project ? state.project.id : ''}|${connected.join(',')}|${providerKind}`;
+  }
 
   function renderChat(state) {
     const usable = (state.agents || []).filter(
@@ -77,36 +86,77 @@
     );
     if (usable.some((agent) => agent.id === previous)) select.value = previous;
     const installed = state.status === 'installed';
-    const projectId = state.project ? state.project.id : '';
-    if (installed && projectId && !chatModelsRequested.has(projectId)) {
-      chatModelsRequested.add(projectId);
-      lastModelRequest = projectId;
-      send('chatModels');
+    const connectedCount = (state.providers || []).filter((provider) => provider.connected).length;
+    const providers = state.providers || [];
+    const providerSelect = byId('chat-provider');
+    const previousProvider = providerSelect.value;
+    providerSelect.replaceChildren(
+      ...providers.map((provider) => {
+        const option = element('option', '', provider.connected ? provider.name : `${provider.name} (sin conectar)`);
+        option.value = provider.kind;
+        return option;
+      })
+    );
+    const chosenProvider = providers.some((provider) => provider.kind === previousProvider)
+      ? previousProvider
+      : (providers.find((provider) => provider.connected) || providers[0] || {}).kind;
+    if (chosenProvider) providerSelect.value = chosenProvider;
+    const selectedProviderState = providers.find((provider) => provider.kind === chosenProvider);
+    const providerConnected = Boolean(selectedProviderState && selectedProviderState.connected);
+    const connectButton = byId('connect-provider');
+    connectButton.hidden = !(selectedProviderState && !providerConnected && selectedProviderState.key);
+    connectButton.onclick = () => send('approveRequirement', { key: selectedProviderState.key });
+    // Models are requested for the selected provider only, once per cache key.
+    const cacheKey = chosenProvider ? modelCacheKey(state, chosenProvider) : '';
+    if (installed && state.project && providerConnected && !chatModelsRequested.has(cacheKey)) {
+      chatModelsRequested.add(cacheKey);
+      send('chatModels', { providerKind: chosenProvider, requestKey: cacheKey });
     }
-    const modelCache = chatModelsByProject[projectId];
+    const modelCache = cacheKey ? chatModelsByProject[cacheKey] : undefined;
     const models = modelCache ? modelCache.options : [];
     const modelSelect = byId('chat-model');
     const previousModel = modelSelect.value;
     modelSelect.replaceChildren(
       ...models.map((item) => {
-        const option = element('option', '', `${item.providerName}: ${item.modelId}`);
+        const option = element('option', '', item.modelId);
         option.value = JSON.stringify([item.providerKind, item.modelId]);
         return option;
       })
     );
-    if (previousModel) modelSelect.value = previousModel;
+    const modelStillAvailable = models.some(
+      (item) => JSON.stringify([item.providerKind, item.modelId]) === previousModel
+    );
+    if (modelStillAvailable) modelSelect.value = previousModel;
+    else if (previousModel) modelSelect.selectedIndex = -1;
+    const modelRemoved =
+      Boolean(previousModel) && modelCache && previousProvider === chosenProvider && !modelStillAvailable;
     const hasAgent = installed && usable.length > 0;
-    const blocked = renderRequirements(state);
+    // Pending steps only block chatting before installation; a newly added provider must not lock the others.
+    const blocked = renderRequirements(state) && !installed;
     const hasModel = models.length > 0 && Boolean(modelSelect.value);
+    const selectedModel = models.find(
+      (item) => JSON.stringify([item.providerKind, item.modelId]) === modelSelect.value
+    );
+    byId('chat-temperature-notice').hidden = !(selectedModel && !selectedModel.temperatureSupported);
     let emptyText = '';
     if (!installed) emptyText = 'Instala el proyecto para chatear con sus agentes.';
     else if (!usable.length) emptyText = 'No hay agentes con instrucciones disponibles para chatear.';
+    else if (!connectedCount) emptyText = 'Conecta un proveedor de IA del proyecto para cargar sus modelos.';
+    else if (!providerConnected && selectedProviderState && !selectedProviderState.key)
+      emptyText = 'El proveedor seleccionado no tiene requisito en el proyecto local. Actualiza el proyecto para configurarlo.';
+    else if (!providerConnected)
+      emptyText = 'Conecta el proveedor seleccionado en la sección de proveedores para usar sus modelos.';
+    else if (modelCache && modelCache.error) emptyText = modelCache.error;
     else if (!modelCache) emptyText = 'Cargando modelos del proveedor de IA…';
+    else if (!models.length) emptyText = 'El proveedor no ha devuelto modelos. Revisa la Consola de depuración.';
+    else if (modelRemoved)
+      emptyText = 'El modelo elegido ya no está asignado al proyecto. Selecciona otro modelo.';
     else if (!models.length)
       emptyText = 'El proveedor no devolvió modelos. Revisa su configuración o inicia sesión en GitHub Copilot.';
     byId('chat-empty').hidden = !emptyText;
     byId('chat-empty').textContent = emptyText;
-    modelSelect.disabled = !hasAgent || chatPending || blocked || models.length === 0;
+    providerSelect.disabled = !installed || chatPending || blocked || !providers.length;
+    modelSelect.disabled = !installed || chatPending || blocked || models.length === 0;
     select.disabled = !hasAgent || chatPending || blocked;
     byId('chat-input').disabled = !hasAgent || chatPending || blocked || !hasModel;
     byId('chat-send').disabled = !hasAgent || chatPending || blocked || !hasModel;
@@ -144,6 +194,7 @@
   function render(state) {
     showError(state.projectsError);
     const installed = state.status === 'installed';
+    if (installed) send('checkVersion');
     byId('heading').textContent = installed ? 'Argos · Chat' : 'Argos · Proyectos';
     byId('status').hidden = installed;
     byId('chat-box').hidden = !installed;
@@ -159,7 +210,6 @@
     renderRag(state);
     if (installed) {
       byId('installed-name').textContent = state.project.name;
-      byId('installed-description').textContent = state.project.description || '';
     }
     if (state.status === 'none') {
       directoryProject = undefined;
@@ -178,7 +228,6 @@
       byId('download').disabled = !state.projects.length;
     } else if (state.status === 'downloaded') {
       byId('project-name').textContent = state.project.name;
-      byId('project-description').textContent = state.project.description || '';
       byId('project-state').textContent = 'Estado: descargado, pendiente de instalar';
       byId('agent-list').replaceChildren(
         ...state.agents.map((agent) => element('li', '', agent.name + (agent.role ? ` (${agent.role})` : '')))
@@ -198,7 +247,13 @@
     if (projectId) send('download', { projectId });
   };
   byId('logout').onclick = () => send('logout');
-  byId('check-version').onclick = () => send('checkVersion');
+  byId('check-version').onclick = () => {
+    versionInfo = { pending: true };
+    byId('version-info').textContent = 'Comprobando la versión publicada…';
+    byId('version-info').hidden = false;
+    byId('update-project').hidden = true;
+    send('checkVersion');
+  };
   byId('update-project').onclick = () => {
     versionInfo = undefined;
     send('updateProject');
@@ -210,6 +265,9 @@
       return;
     }
     send('install', { directory });
+  };
+  byId('chat-provider').onchange = () => {
+    if (lastState) renderChat(lastState);
   };
   byId('chat-agent').onchange = () => {
     if (lastState) renderChat(lastState);
@@ -245,7 +303,7 @@
       versionInfo = message.check;
       renderVersion();
     } else if (message.type === 'chatModels') {
-      chatModelsByProject[lastModelRequest] = { options: message.options };
+      chatModelsByProject[message.requestKey] = { options: message.options, error: message.error || '' };
       if (lastState) renderChat(lastState);
     } else if (message.type === 'ragNotice') {
       ragBusy = false;
@@ -255,7 +313,6 @@
     } else if (message.type === 'error') {
       chatPending = false;
       ragBusy = false;
-      lastModelRequest = '';
       if (pendingContent && !byId('chat-input').value) byId('chat-input').value = pendingContent;
       pendingContent = '';
       showError(message.text);

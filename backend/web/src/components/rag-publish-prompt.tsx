@@ -27,9 +27,10 @@ export function RagPublishPrompt({ project, onClose, onAssigned }: {
   const [error, setError] = useState('');
   const assigned = Boolean(rags.data?.some((rag) => rag.project_ids.includes(project.id)));
 
+  // Decide before showing: when the project already has a RAG, the prompt is skipped entirely.
   useEffect(() => {
-    if (assigned) onClose();
-  }, [assigned, onClose]);
+    if (rags.data && assigned) onClose();
+  }, [rags.data, assigned, onClose]);
 
   const currentId = selectedId || rags.data?.[0]?.id || '';
 
@@ -46,9 +47,11 @@ export function RagPublishPrompt({ project, onClose, onAssigned }: {
     finally { setBusy(false); }
   }
 
+  if (!rags.data && !rags.error) return null;
   if (assigned) return null;
 
-  return <Dialog open onOpenChange={(value) => { if (!value && !busy) onClose(); }}>
+  // Stays open until the user answers: only the buttons close it, not Esc or clicks outside.
+  return <Dialog open onOpenChange={() => undefined}>
     <DialogContent className="sm:max-w-lg">
       <DialogHeader>
         <DialogTitle>¿Quieres un RAG para {project.name}?</DialogTitle>

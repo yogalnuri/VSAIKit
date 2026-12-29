@@ -122,7 +122,6 @@ export class ProjectsPanel {
           </section>
           <section id="current" hidden>
             <h3 id="project-name"></h3>
-            <p id="project-description" class="notice"></p>
             <p id="project-state" class="notice"></p>
             <h4>Agentes del proyecto</h4>
             <ul id="agent-list" class="notice"></ul>
@@ -135,8 +134,19 @@ export class ProjectsPanel {
           </section>
           <section id="installed" hidden>
             <h3 id="installed-name"></h3>
-            <p id="installed-description" class="notice"></p>
             <p class="notice">Estado: instalado</p>
+            <div class="field-row">
+              <div>
+                <label for="chat-provider">Proveedor de IA</label>
+                <select id="chat-provider"></select>
+                <button id="connect-provider" type="button" class="secondary" hidden>Conectar</button>
+              </div>
+              <div>
+                <label for="chat-model">Modelo</label>
+                <select id="chat-model"></select>
+              </div>
+            </div>
+            <p id="chat-temperature-notice" class="notice" hidden>La temperatura no es configurable para este modelo de Anthropic.</p>
             <button id="check-version" type="button" class="secondary">Comprobar versión publicada</button>
             <p id="version-info" class="notice" hidden></p>
             <button id="update-project" type="button" hidden>Actualizar proyecto</button>
@@ -157,9 +167,7 @@ export class ProjectsPanel {
       </section>
       <section id="chat-box" class="box chat-full" hidden>
         <h3>Chat con agente</h3>
-        <p id="chat-empty" class="notice" hidden>No hay agentes con instrucciones disponibles para chatear.</p>
-      <label for="chat-model">Modelo</label>
-        <select id="chat-model"></select>
+        <p id="chat-empty" class="notice" hidden>No hay agentes con instrucciones disponibles para chatear.</p>
         <label for="chat-agent">Agente</label>
         <select id="chat-agent"></select>
         <div id="chat-log" class="chat-log" role="log" aria-live="polite"></div>
@@ -188,11 +196,14 @@ export class ProjectsPanel {
         await this.approveRequirement(requireString(message, 'key'));
         break;
       case 'checkVersion':
-        await this.panel?.webview.postMessage({
-          type: 'versionCheck',
-          check: await this.service.checkVersion(),
-        });
-        break;
+        // Returns before refresh(): re-posting the state would make the webview ask for a version check again, looping forever.
+        try {
+          await this.panel?.webview.postMessage({ type: 'versionCheck', check: await this.service.checkVersion() });
+        } catch (error) {
+          this.logger.error(`Argos: version check failed: ${errorText(error)}`);
+          await this.panel?.webview.postMessage({ type: 'versionCheck', error: errorText(error) });
+        }
+        return;
       case 'updateProject':
         await this.service.update();
         break;
@@ -204,13 +215,20 @@ export class ProjectsPanel {
         );
         break;
       case 'chatModels': {
+        const requestKey = requireString(message, 'requestKey');
+        const providerKind = requireString(message, 'providerKind');
         try {
-          const options = await this.service.chatModels();
-          await this.panel?.webview.postMessage({ type: 'chatModels', options });
+          const options = await this.service.chatModels(providerKind);
+          await this.panel?.webview.postMessage({ type: 'chatModels', requestKey, options });
         } catch (error) {
-          // Cache an empty list so the chat shows the reason instead of loading forever.
-          await this.panel?.webview.postMessage({ type: 'chatModels', options: [] });
-          throw error;
+          this.logger.error(`Argos: chat models failed: ${errorText(error)}`);
+          // Cache the failure for this provider so the chat shows the reason instead of loading forever.
+          await this.panel?.webview.postMessage({
+            type: 'chatModels',
+            requestKey,
+            options: [],
+            error: errorText(error),
+          });
         }
         return;
       }
@@ -342,6 +360,18 @@ export class ProjectsPanel {
           approved: !pending.has(requirementKey(requirement)),
         })),
       },
+      providers: (bundle.providers ?? []).map((provider) => {
+        const requirement = (installation?.requirements ?? []).find(
+          (item) => item.kind === 'provider' && item.name === provider.display_name
+        );
+        const key = requirement ? requirementKey(requirement) : null;
+        return {
+          kind: provider.kind,
+          name: provider.display_name,
+          key,
+          connected: key !== null && !pending.has(key),
+        };
+      }),
       agents: bundle.agents.map((agent) => ({
         id: agent.id,
         name: agent.name,

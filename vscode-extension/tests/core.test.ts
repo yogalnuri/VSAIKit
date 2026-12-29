@@ -1,5 +1,14 @@
 import { strict as assert } from 'node:assert';
-import { createServer, Server } from 'node:http';
+import http, {
+  Agent,
+  createServer,
+  globalAgent,
+  Server,
+  type IncomingMessage,
+  type RequestOptions,
+} from 'node:http';
+import { sendRequest } from '../src/providers/httpRequest';
+import { vertexHeaders } from '../src/providers/vertexModels';
 import { AddressInfo } from 'node:net';
 import { link, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -22,6 +31,7 @@ import { copilotSessionOptions } from '../src/providers/copilotSessionOptions';
 import { SsoLogin } from '../src/application/sso';
 import {
   ChatMessage,
+  BundleProvider,
   InstallManifest,
   ProjectBundle,
   effectivePrompt,
@@ -38,6 +48,38 @@ import { readEnvFile } from '../src/infrastructure/envFile';
 import { WorkspaceProjectStore } from '../src/infrastructure/workspaceProjectStore';
 import { LocalGenkitProvider } from '../src/providers/localGenkitProvider';
 import { GenkitCloudAdapter, ModelRouter, type ModelAdapter } from '../src/providers/modelAdapters';
+import { createGenkitConnection } from '../src/providers/genkitPlugins';
+import { providerDefinition } from '../src/domain/providerCatalog';
+import { connectProvider } from '../src/providers/providerConnector';
+
+test('connecting Bedrock asks only for the missing region and then verifies', async () => {
+  const settings = new Map<string, string>();
+  const asked: string[] = [];
+  const verified: string[] = [];
+  await connectProvider(
+    { kind: 'amazon_bedrock', display_name: 'Bedrock' } as BundleProvider,
+    {
+      getSecret: async () => undefined,
+      storeSecret: async () => {},
+      getSetting: (name) => settings.get(name),
+      storeSetting: async (name, value) => {
+        settings.set(name, value);
+      },
+      askText: async (title) => {
+        asked.push(title);
+        return ' us-east-1 ';
+      },
+      signInGitHub: async () => {},
+    },
+    async (provider) => {
+      verified.push(provider.kind);
+    }
+  );
+  assert.equal(settings.get('AWS_REGION'), 'us-east-1');
+  assert.equal(asked.length, 1);
+  assert.deepEqual(verified, ['amazon_bedrock']);
+});
+
 
 let server: Server;
 let origin: string;
@@ -738,6 +780,7 @@ test('project panel asks for the response directory then shows only chat', async
         projects: [],
         project: bundle.project,
         agents: [{ id: 'a1', name: 'Analista', selected: false, promptId: 'pr1' }],
+        providers: [{ kind: 'ollama', name: 'Ollama', key: 'provider:ollama', connected: true }],
         chats: {},
       },
     },
@@ -750,12 +793,149 @@ test('project panel asks for the response directory then shows only chat', async
   assert.equal(byId('chat-agent').children[0].textContent, 'Analista');
   assert.equal(byId('chat-input').disabled, true, 'chat waits for the provider models');
   byId('chat-model').value = JSON.stringify(['ollama', 'llama3']);
+  const request = sent.find((message) => message.command === 'chatModels') as
+    | { command: string; requestKey: string; providerKind: string }
+    | undefined;
+  assert.equal(request?.providerKind, 'ollama');
   onMessage({
-    data: { type: 'chatModels', options: [{ providerKind: 'ollama', providerName: 'Ollama', modelId: 'llama3' }] },
+    data: {
+      type: 'chatModels',
+      requestKey: request?.requestKey,
+      options: [{ providerKind: 'ollama', providerName: 'Ollama', modelId: 'llama3' }],
+    },
   });
   assert.equal(byId('chat-input').disabled, false);
   assert.equal(sent[0].command, 'load');
-  assert.equal(sent[2].command, 'chatModels');
+  assert.ok(sent.some((message) => message.command === 'chatModels'));
+});
+
+test('project chat requests and shows the models of the selected provider', async () => {
+  class Element {
+    children: Element[] = [];
+    textContent = '';
+    value = '';
+    hidden = false;
+    disabled = false;
+    className = '';
+    dataset: Record<string, string> = {};
+    classList = { toggle: (_name: string, force?: boolean) => force ?? false };
+    onclick: () => void = () => {};
+    onchange: () => void = () => {};
+    setAttribute() {}
+    append(...children: Element[]) {
+      this.children.push(...children);
+    }
+    replaceChildren(...children: Element[]) {
+      this.children = children;
+    }
+  }
+  const elements = new Map<string, Element>();
+  const byId = (id: string) => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id)!;
+  };
+  let onMessage!: (event: { data: unknown }) => void;
+  const sent: { command: string; providerKind?: string; requestKey?: string }[] = [];
+  const source = await readFile(path.join(process.cwd(), 'media', 'projects.js'), 'utf8');
+  runInNewContext(source, {
+    acquireVsCodeApi: () => ({ postMessage: (message: { command: string }) => sent.push(message) }),
+    document: { getElementById: byId, createElement: () => new Element(), activeElement: null },
+    window: {
+      addEventListener: (_name: string, handler: typeof onMessage) => {
+        onMessage = handler;
+      },
+    },
+  });
+  onMessage({
+    data: {
+      type: 'state',
+      state: {
+        status: 'installed',
+        projects: [],
+        project: bundle.project,
+        agents: [{ id: 'a1', name: 'Analista', promptId: 'pr1' }],
+        providers: [
+          { kind: 'ollama', name: 'Ollama', key: 'provider:ollama', connected: true },
+          { kind: 'amazon_bedrock', name: 'AWS', key: 'provider:aws', connected: true },
+        ],
+        chats: {},
+      },
+    },
+  });
+  const first = sent.find((message) => message.command === 'chatModels')!;
+  assert.equal(first.providerKind, 'ollama');
+  onMessage({
+    data: { type: 'chatModels', requestKey: first.requestKey, options: [{ providerKind: 'ollama', providerName: 'Ollama', modelId: 'llama3' }] },
+  });
+  assert.deepEqual(byId('chat-model').children.map((option) => option.textContent), ['llama3']);
+
+  byId('chat-provider').value = 'amazon_bedrock';
+  byId('chat-provider').onchange();
+  const second = sent.filter((message) => message.command === 'chatModels')[1];
+  assert.equal(second.providerKind, 'amazon_bedrock');
+  assert.deepEqual(byId('chat-model').children, []);
+  onMessage({
+    data: { type: 'chatModels', requestKey: second.requestKey, options: [{ providerKind: 'amazon_bedrock', providerName: 'AWS', modelId: 'claude-bedrock' }] },
+  });
+  assert.deepEqual(byId('chat-model').children.map((option) => option.textContent), ['claude-bedrock']);
+});
+
+test('project panel requests models only for connected providers', async () => {
+  class Element {
+    children: Element[] = [];
+    textContent = '';
+    value = '';
+    hidden = false;
+    disabled = false;
+    className = '';
+    dataset: Record<string, string> = {};
+    classList = { toggle: (_name: string, force?: boolean) => force ?? false };
+    onclick: () => void = () => {};
+    onchange: () => void = () => {};
+    setAttribute() {}
+    append(...children: Element[]) {
+      this.children.push(...children);
+    }
+    replaceChildren(...children: Element[]) {
+      this.children = children;
+    }
+  }
+  const elements = new Map<string, Element>();
+  const byId = (id: string) => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id)!;
+  };
+  let onMessage!: (event: { data: unknown }) => void;
+  const sent: { command: string }[] = [];
+  const source = await readFile(path.join(process.cwd(), 'media', 'projects.js'), 'utf8');
+  runInNewContext(source, {
+    acquireVsCodeApi: () => ({ postMessage: (message: { command: string }) => sent.push(message) }),
+    document: { getElementById: byId, createElement: () => new Element(), activeElement: null },
+    window: {
+      addEventListener: (_name: string, handler: typeof onMessage) => {
+        onMessage = handler;
+      },
+    },
+  });
+  onMessage({
+    data: {
+      type: 'state',
+      state: {
+        status: 'installed',
+        projects: [],
+        project: bundle.project,
+        agents: [{ id: 'a1', name: 'Analista', promptId: 'pr1' }],
+        providers: [{ kind: 'amazon_bedrock', name: 'AWS', key: 'provider:aws', connected: false }],
+        chats: {},
+      },
+    },
+  });
+  assert.equal(sent.some((message) => message.command === 'chatModels'), false);
+  assert.equal(byId('connect-provider').hidden, false);
+  assert.equal(sent.filter((message) => message.command === 'checkVersion').length, 1);
+  onMessage({ data: { type: 'state', state: { status: 'installed', projects: [], project: bundle.project, agents: [], providers: [], chats: {} } } });
+  assert.equal(sent.filter((message) => message.command === 'checkVersion').length, 2);
+  assert.equal(byId('chat-input').disabled, true);
 });
 
 test('safeRelativePath rejects traversal, absolute and backslash paths', () => {
@@ -772,6 +952,7 @@ test('installFiles writes manifest, MCP config and skill files under skills/<nam
     prompt_overrides: {},
   };
   assert.deepEqual(Object.keys(installFiles(bundle, manifest)).sort(), [
+    'bundle.json',
     'manifest.json',
     'mcp.json',
     'skills/skill-one/main.md',
@@ -800,6 +981,21 @@ test('installFiles adds the project RAG to mcp.json without writing the token', 
   assert.equal(
     fromEnv.servers.find((server: { id: string }) => server.id === 'argos-rag').env.ARGOS_RAG_TOKEN,
     'from-dotenv'
+  );
+});
+
+test('Vertex AI needs the project from the extension .env and each cloud key stays on its catalog endpoint', () => {
+  const vertex = providerDefinition('google_vertex_ai');
+  assert.ok(vertex);
+  assert.throws(() => createGenkitConnection(vertex, undefined, {}), /GOOGLE_CLOUD_PROJECT/);
+  const connection = createGenkitConnection(vertex, undefined, { GOOGLE_CLOUD_PROJECT: 'proj' });
+  assert.equal(connection.namespace, 'vertexai');
+  const deepseek = providerDefinition('deepseek');
+  assert.equal(deepseek?.baseUrl, 'https://api.deepseek.com/v1');
+  assert.deepEqual(
+    new GenkitCloudAdapter().kinds.includes('ollama'),
+    false,
+    'Ollama is served by its own adapter'
   );
 });
 
@@ -1175,6 +1371,108 @@ test('workflow lookup discards results if the local project changes during the r
   await assert.rejects(pending, /Instala el proyecto/);
 });
 
+test('Google AI Studio lists models without the global fetch', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (() => new Promise<Response>(() => {})) as typeof fetch;
+  let authorization: string | undefined;
+  const fake = createServer((request, response) => {
+    authorization = request.headers.authorization;
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify({ data: [{ id: 'models/gemini-2.5-flash' }] }));
+  });
+  await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve));
+  try {
+    const { port } = fake.address() as AddressInfo;
+    const adapter = new GenkitCloudAdapter({
+      baseUrls: { google_ai_studio: `http://127.0.0.1:${port}/v1` },
+    });
+    const ids = await adapter.listModels(
+      { kind: 'google_ai_studio', display_name: 'Google AI Studio', base_url: null },
+      'synthetic-google-key'
+    );
+    assert.deepEqual(ids, ['gemini-2.5-flash']);
+    assert.equal(authorization, 'Bearer synthetic-google-key');
+  } finally {
+    globalThis.fetch = original;
+    fake.close();
+  }
+});
+
+test('ModelRouter reports a model list that never settles', async () => {
+  const router = new ModelRouter(
+    [
+      {
+        kinds: ['stuck'],
+        chat: async () => '',
+        listModels: () => new Promise<string[]>(() => {}),
+      },
+    ],
+    { get: async () => undefined },
+    20
+  );
+  await assert.rejects(
+    router.listModels({ kind: 'stuck', display_name: 'Lento', base_url: null }),
+    /Lento no respondió/
+  );
+});
+
+test('sendRequest reports a request that never gets a socket', async () => {
+  const agent = globalAgent as unknown as { addRequest: () => void };
+  const original = agent.addRequest;
+  agent.addRequest = () => {};
+  try {
+    await assert.rejects(
+      sendRequest('http://127.0.0.1:1/', {}, 20),
+      /tiempo de espera agotado \(fase: esperando socket/
+    );
+  } finally {
+    agent.addRequest = original;
+  }
+});
+
+test('sendRequest connects directly when VS Code proxy resolution never returns', async () => {
+  const server = createServer((_request, response) => response.end('{"ok":true}'));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const agent = globalAgent as unknown as { addRequest: () => void };
+  const originalAddRequest = agent.addRequest;
+  const patched = http as unknown as { __vscodeOriginal?: unknown };
+  const realRequest = http.request;
+  agent.addRequest = () => {};
+  patched.__vscodeOriginal = {
+    request: (url: URL, options: RequestOptions, callback: (res: IncomingMessage) => void) =>
+      realRequest(url, { ...options, agent: new Agent() }, callback),
+  };
+  try {
+    const { port } = server.address() as AddressInfo;
+    const response = await sendRequest(`http://127.0.0.1:${port}/`, {}, 50);
+    assert.deepEqual(await response.json(), { ok: true });
+  } finally {
+    agent.addRequest = originalAddRequest;
+    delete patched.__vscodeOriginal;
+    server.close();
+  }
+});
+
+test('Vertex AI headers keep the quota project and explain a missing login', async () => {
+  const auth = (headers: Record<string, string>) => ({
+    getClient: async () => ({ getRequestHeaders: async () => headers }),
+  });
+  assert.deepEqual(await vertexHeaders('mi-proyecto', auth({ Authorization: 'Bearer token' })), {
+    Authorization: 'Bearer token',
+    'x-goog-user-project': 'mi-proyecto',
+  });
+  const quota = await vertexHeaders('mi-proyecto', auth({ 'x-goog-user-project': 'cuota' }));
+  assert.equal(quota['x-goog-user-project'], 'cuota');
+  await assert.rejects(
+    vertexHeaders('mi-proyecto', {
+      getClient: async () => {
+        throw new Error('Could not load the default credentials');
+      },
+    }),
+    /gcloud auth application-default login/
+  );
+});
+
 test('GenkitCloudAdapter sends the key only to the configured provider endpoint', async () => {
   let received: { authorization?: string; model?: string } = {};
   const fake = createServer((request, response) => {
@@ -1200,7 +1498,7 @@ test('GenkitCloudAdapter sends the key only to the configured provider endpoint'
   await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve));
   try {
     const { port } = fake.address() as AddressInfo;
-    const adapter = new GenkitCloudAdapter({ openai: `http://127.0.0.1:${port}/v1` });
+    const adapter = new GenkitCloudAdapter({ baseUrls: { openai: `http://127.0.0.1:${port}/v1` } });
     const text = await adapter.chat({
       system: 'sistema',
       messages: [{ role: 'user', content: 'hola' }],

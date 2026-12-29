@@ -177,6 +177,18 @@ export function pendingRequirements(
   );
 }
 
+/** Providers whose installation step is approved; only these list models and receive chats. */
+export function connectedProviders(bundle: ProjectBundle, approved: readonly string[]): BundleProvider[] {
+  const keys = new Set(approved);
+  const requirements = bundle.installation?.requirements ?? [];
+  return (bundle.providers ?? []).filter((provider) =>
+    requirements.some(
+      (item) =>
+        item.kind === 'provider' && item.name === provider.display_name && keys.has(requirementKey(item))
+    )
+  );
+}
+
 export interface BundleProvider {
   kind: string;
   display_name: string;
@@ -724,6 +736,7 @@ export function installFiles(
     });
   }
   const files: Record<string, string> = {
+    'bundle.json': JSON.stringify(bundle, null, 2),
     'manifest.json': JSON.stringify(manifest, null, 2),
     'mcp.json': JSON.stringify({ servers }, null, 2),
   };

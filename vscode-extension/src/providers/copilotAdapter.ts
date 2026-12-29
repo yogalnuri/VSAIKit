@@ -16,7 +16,7 @@ const COPILOT_CHAT_TIMEOUT_MS = 120_000;
  * process and authenticates with the GitHub session that VS Code already holds.
  */
 export class CopilotAdapter implements ModelAdapter {
-  readonly kinds = ['github_copilot'] as const;
+  readonly kinds = ['github_copilot', 'microsoft_copilot'] as const;
 
   constructor(private readonly trace: (message: string) => void = () => undefined) {}
 

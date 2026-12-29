@@ -1,6 +1,4 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { request as httpRequest } from 'node:http';
-import { request as httpsRequest } from 'node:https';
 import { record, type LoginResult, type SsoProvider } from '../domain/types';
 import {
   parseProjectBundle,
@@ -10,6 +8,7 @@ import {
   type RagIngestResult,
 } from '../domain/projects';
 import { parseProjectWorkflows, type ProjectWorkflow } from '../domain/workflows';
+import { sendRequest, type HttpRequest, type HttpResponse } from './httpRequest';
 export type { LoginResult } from '../domain/types';
 
 export class BackendUnavailableError extends Error {}
@@ -17,20 +16,6 @@ export class SessionExpiredError extends Error {
   constructor() {
     super('La sesión ha caducado. Vuelve a iniciar sesión.');
   }
-}
-
-const REQUEST_TIMEOUT_MS = 15_000;
-
-interface BackendResponse {
-  status: number;
-  ok: boolean;
-  json(): Promise<unknown>;
-}
-
-export interface BackendRequest {
-  method?: string;
-  headers?: Record<string, string>;
-  body?: string | Buffer;
 }
 
 /** Builds a multipart/form-data body holding one text file under the given field name. */
@@ -50,38 +35,6 @@ export function multipartFile(
     ]),
     contentType: `multipart/form-data; boundary=${boundary}`,
   };
-}
-
-/**
- * Uses node:http instead of the global fetch: in the extension host the fetch call
- * was observed to never settle, so the request timeout never surfaced an error.
- */
-function sendRequest(url: string, init: BackendRequest = {}): Promise<BackendResponse> {
-  return new Promise((resolve, reject) => {
-    const target = new URL(url);
-    const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
-    const req = send(
-      target,
-      { method: init.method ?? 'GET', headers: init.headers },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => chunks.push(chunk));
-        res.on('error', reject);
-        res.on('end', () => {
-          const status = res.statusCode ?? 0;
-          const text = Buffer.concat(chunks).toString('utf8');
-          resolve({
-            status,
-            ok: status >= 200 && status < 300,
-            json: async () => JSON.parse(text),
-          });
-        });
-      }
-    );
-    req.setTimeout(REQUEST_TIMEOUT_MS, () => req.destroy(new Error('tiempo de espera agotado')));
-    req.on('error', reject);
-    req.end(init.body);
-  });
 }
 
 export function backendOrigin(value: string): string {
@@ -115,8 +68,8 @@ export class BackendProvider {
     private readonly token: string
   ) {}
 
-  private async request(path: string, init: BackendRequest = {}): Promise<BackendResponse> {
-    let response: BackendResponse;
+  private async request(path: string, init: HttpRequest = {}): Promise<HttpResponse> {
+    let response: HttpResponse;
     try {
       response = await sendRequest(`${this.origin}/api/v1${path}`, {
         ...init,
@@ -176,7 +129,7 @@ export async function identify(
   origin: string,
   email: string
 ): Promise<'password' | 'activation' | 'initial_administrator'> {
-  let response: BackendResponse;
+  let response: HttpResponse;
   try {
     response = await sendRequest(`${origin}/api/v1/auth/identify`, {
       method: 'POST',
@@ -199,7 +152,7 @@ export async function identify(
 }
 
 export async function login(origin: string, email: string, password: string): Promise<LoginResult> {
-  let response: BackendResponse;
+  let response: HttpResponse;
   try {
     response = await sendRequest(`${origin}/api/v1/auth/login`, {
       method: 'POST',
@@ -228,7 +181,7 @@ async function submitIdentityChange(
   body: object,
   token?: string
 ): Promise<void> {
-  let response: BackendResponse;
+  let response: HttpResponse;
   try {
     response = await sendRequest(`${origin}/api/v1/auth/${path}`, {
       method: 'POST',
@@ -277,7 +230,7 @@ export function changePassword(
 }
 
 async function publicRequest(origin: string, path: string, body?: object): Promise<unknown> {
-  let response: BackendResponse;
+  let response: HttpResponse;
   try {
     response = await sendRequest(`${origin}/api/v1${path}`, {
       method: body ? 'POST' : 'GET',

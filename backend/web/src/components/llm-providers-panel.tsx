@@ -13,7 +13,29 @@ import { message } from '@/application/configuration';
 import type { LLMProvider } from '@/domain/configuration';
 
 // Providers whose access is configured in the VS Code extension. Add a kind here when its extension configuration is ready.
-const EXTENSION_CONFIGURED_KINDS = new Set(['ollama', 'lm_studio', 'github_copilot']);
+const EXTENSION_CONFIGURED_KINDS = new Set([
+  'openai',
+  'anthropic',
+  'google_ai_studio',
+  'google_vertex_ai',
+  'openrouter',
+  'together',
+  'groq',
+  'fireworks',
+  'deepseek',
+  'mistral',
+  'xai',
+  'cohere',
+  'nvidia_nim',
+  'huggingface',
+  'vercel_ai_gateway',
+  'ollama',
+  'lm_studio',
+  'github_copilot',
+  'amazon_bedrock',
+  'microsoft_foundry',
+  'microsoft_copilot',
+]);
 
 export function LLMProvidersPanel({ role = 'developer' }: { role?: 'administrator' | 'manager' | 'developer' }) {
   const { configuration } = useServices();
