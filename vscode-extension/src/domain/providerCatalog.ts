@@ -126,9 +126,9 @@ export function providerSupportsTemperature(kind: string): boolean {
   return providerDefinition(kind)?.temperatureSupported !== false;
 }
 
-/** Providers whose API key is stored in the VS Code secret store. */
+/** Providers whose API key is stored in the VS Code secret store, including local servers with optional authentication. */
 export function apiKeyProviders(): readonly ProviderDefinition[] {
-  return PROVIDER_CATALOG.filter((item) => item.requiresApiKey);
+  return PROVIDER_CATALOG.filter((item) => item.requiresApiKey || item.transport === 'openai-compatible-local');
 }
 
 /** How the user gives Argos access to a provider; drives the connection step in the projects panel. */

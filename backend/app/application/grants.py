@@ -15,6 +15,9 @@ class ResourceAccessError(Exception):
     pass
 
 
+ACCESS_LEVELS = ("read", "write")
+
+
 @dataclass(frozen=True)
 class Principal:
     id: UUID
@@ -34,10 +37,22 @@ class GrantRepository(Protocol):
     async def resource_users(self, kind: ResourceType, resource_id: UUID) -> frozenset[UUID]: ...
     async def user_exists(self, user_id: UUID) -> bool: ...
     async def group_exists(self, group_id: UUID) -> bool: ...
-    async def grant_exists(self, group_id: UUID, kind: ResourceType, resource_id: UUID) -> bool: ...
-    async def add_grant(self, group_id: UUID, kind: ResourceType, resource_id: UUID) -> None: ...
+    async def group_access_level(self, group_id: UUID, kind: ResourceType, resource_id: UUID) -> str | None: ...
+    async def add_grant(self, group_id: UUID, kind: ResourceType, resource_id: UUID, access_level: str) -> None: ...
+    async def set_group_access_level(
+        self, group_id: UUID, kind: ResourceType, resource_id: UUID, access_level: str
+    ) -> None: ...
+    async def access_levels(
+        self, kind: ResourceType, resource_id: UUID, user_id: UUID, group_ids: frozenset[UUID]
+    ) -> list[str]: ...
     async def user_grant_exists(self, user_id: UUID, kind: ResourceType, resource_id: UUID) -> bool: ...
-    async def add_user_grant(self, user_id: UUID, kind: ResourceType, resource_id: UUID) -> None: ...
+    async def user_access_level(self, user_id: UUID, kind: ResourceType, resource_id: UUID) -> str | None: ...
+    async def add_user_grant(
+        self, user_id: UUID, kind: ResourceType, resource_id: UUID, access_level: str
+    ) -> None: ...
+    async def set_user_access_level(
+        self, user_id: UUID, kind: ResourceType, resource_id: UUID, access_level: str
+    ) -> None: ...
     async def remove_user_grant(self, user_id: UUID, kind: ResourceType, resource_id: UUID) -> None: ...
     async def user_grant_ids(self, user_id: UUID, kind: ResourceType) -> list[UUID]: ...
     async def remove_grants(self, kind: ResourceType, resource_id: UUID) -> None: ...
@@ -75,8 +90,10 @@ class GrantService:
 
     async def grant(
         self, actor: Principal, group_id: UUID, kind: ResourceType, item_id: UUID,
-        resource_exists: ResourceExists,
+        resource_exists: ResourceExists, access_level: str = "write",
     ) -> None:
+        if access_level not in ACCESS_LEVELS:
+            raise ResourceAccessError("Access level must be read or write")
         if not await self._repository.group_exists(group_id):
             raise ResourceAccessError("Group does not exist")
         context = await self.context(actor)
@@ -86,18 +103,38 @@ class GrantService:
             raise ResourceAccessError("Resource assignment is not authorized")
         if not await resource_exists(kind, item_id):
             raise ResourceAccessError("Resource does not exist")
-        if not await self._repository.grant_exists(group_id, kind, item_id):
-            await self._repository.add_grant(group_id, kind, item_id)
+        current = await self._repository.group_access_level(group_id, kind, item_id)
+        if current is None:
+            await self._repository.add_grant(group_id, kind, item_id, access_level)
+        elif current != access_level:
+            await self._repository.set_group_access_level(group_id, kind, item_id, access_level)
+
+    async def effective_access_level(self, user_id: UUID, kind: ResourceType, item_id: UUID) -> str | None:
+        """Highest level the user gets from a direct grant or any group membership."""
+        memberships = await self._repository.memberships(user_id)
+        group_ids = frozenset(item.group_id for item in memberships)
+        levels = await self._repository.access_levels(kind, item_id, user_id, group_ids)
+        if "write" in levels:
+            return "write"
+        return "read" if levels else None
 
     async def grant_user(
         self, actor: Principal, user_id: UUID, kind: ResourceType, item_id: UUID,
-        resource_exists: ResourceExists,
+        resource_exists: ResourceExists, access_level: str = "write",
     ) -> None:
+        if access_level not in ACCESS_LEVELS:
+            raise ResourceAccessError("Access level must be read or write")
         await self._check_user_assignment(actor, user_id, kind, item_id)
         if not await resource_exists(kind, item_id):
             raise ResourceAccessError("Resource does not exist")
-        if not await self._repository.user_grant_exists(user_id, kind, item_id):
-            await self._repository.add_user_grant(user_id, kind, item_id)
+        current = await self._repository.user_access_level(user_id, kind, item_id)
+        if current is None:
+            await self._repository.add_user_grant(user_id, kind, item_id, access_level)
+        elif current != access_level:
+            await self._repository.set_user_access_level(user_id, kind, item_id, access_level)
+
+    async def user_access_level(self, user_id: UUID, kind: ResourceType, item_id: UUID) -> str | None:
+        return await self._repository.user_access_level(user_id, kind, item_id)
 
     async def revoke_user(self, actor: Principal, user_id: UUID, kind: ResourceType, item_id: UUID) -> None:
         await self._check_user_assignment(actor, user_id, kind, item_id)

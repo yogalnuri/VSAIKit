@@ -180,6 +180,10 @@ export class OpenAiCompatibleAdapter implements ModelAdapter {
   listModels(provider: BundleProvider, apiKey: string | undefined): Promise<string[]> {
     return listOpenAiModels(requireBaseUrl(provider), provider.display_name, apiKey);
   }
+
+  async verify(provider: BundleProvider, apiKey: string | undefined): Promise<void> {
+    await this.listModels(provider, apiKey);
+  }
 }
 
 function missingKeyMessage(provider: BundleProvider): string {

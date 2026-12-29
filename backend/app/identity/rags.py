@@ -44,6 +44,9 @@ async def assign_definition(project_id: UUID, payload: ProjectRagAssign, session
     except RagDefinitionNotFound as exc:
         await session.rollback()
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RagDefinitionConflict as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     await session.commit()
 
 

@@ -38,16 +38,32 @@ async def authorize_resource(
 
 async def grant_resource(
     session: AsyncSession, actor: IdentityUser, group_id: UUID, resource_type: ResourceType,
-    resource_id: UUID, resource_exists: ResourceExists,
+    resource_id: UUID, resource_exists: ResourceExists, access_level: str = "write",
 ) -> None:
-    await grant_service(session).grant(_principal(actor), group_id, resource_type, resource_id, resource_exists)
+    await grant_service(session).grant(
+        _principal(actor), group_id, resource_type, resource_id, resource_exists, access_level
+    )
 
 
 async def grant_user_resource(
     session: AsyncSession, actor: IdentityUser, user_id: UUID, resource_type: ResourceType,
-    resource_id: UUID, resource_exists: ResourceExists,
+    resource_id: UUID, resource_exists: ResourceExists, access_level: str = "write",
 ) -> None:
-    await grant_service(session).grant_user(_principal(actor), user_id, resource_type, resource_id, resource_exists)
+    await grant_service(session).grant_user(
+        _principal(actor), user_id, resource_type, resource_id, resource_exists, access_level
+    )
+
+
+async def user_access_level(
+    session: AsyncSession, user_id: UUID, resource_type: ResourceType, resource_id: UUID
+) -> str | None:
+    return await grant_service(session).user_access_level(user_id, resource_type, resource_id)
+
+
+async def effective_access_level(
+    session: AsyncSession, user_id: UUID, resource_type: ResourceType, resource_id: UUID
+) -> str | None:
+    return await grant_service(session).effective_access_level(user_id, resource_type, resource_id)
 
 
 async def revoke_user_resource(

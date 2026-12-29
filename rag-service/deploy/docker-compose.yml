@@ -1,0 +1,42 @@
+# Un stack por RAG. Copiar a un .env propio por RAG (ver .env.example).
+# El acceso externo lo gestiona una capa de entrada separada (ver deploy/ingress/).
+name: argos-rag-${RAG_SLUG:?define RAG_SLUG}
+
+services:
+  rag-api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      RAG_DATABASE_URL: postgresql://rag:${RAG_DB_PASSWORD:?define RAG_DB_PASSWORD}@rag-db:5432/rag
+    depends_on:
+      rag-db:
+        condition: service_healthy
+    expose:
+      - "8000"
+    ports:
+      # Publicación directa para desarrollo con Docker Desktop.
+      # En equipo se quita y se sustituye por la capa de entrada (Caddy u otra).
+      - "${RAG_HTTP_PORT:-8100}:8000"
+    restart: unless-stopped
+
+  rag-db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: rag
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: ${RAG_DB_PASSWORD:?define RAG_DB_PASSWORD}
+    volumes:
+      - rag-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  rag-db-data:

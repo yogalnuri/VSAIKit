@@ -93,7 +93,9 @@ conectores está en `src/domain/providerCatalog.ts` y cada proveedor se conecta 
   y Microsoft Foundry (`@azure/ai-projects` con `@azure/identity`).
 - **Temperatura:** se envía a los proveedores compatibles. Con Anthropic no se envía porque la API
   Messages actual no la acepta en el SDK usado; la vista de chat muestra el aviso correspondiente.
-- **GitHub Copilot** mediante el Copilot SDK y **LM Studio** (servidor local).
+- **GitHub Copilot** mediante el Copilot SDK y **LM Studio** (servidor local). Si LM Studio tiene
+  la autenticación activada, «Conectar» pide su token de API; también se guarda con el comando
+  «Argos: Configurar API key del proveedor de IA».
 
 Las API keys se guardan con «Argos: Configurar API key del proveedor de IA». Vertex AI no
 usa clave: configura en `vscode-extension/.env` `GOOGLE_CLOUD_PROJECT` y, opcionalmente,

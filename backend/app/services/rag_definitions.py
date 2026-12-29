@@ -78,4 +78,8 @@ async def update_rag_definition(
 async def assign_project_rag(session: AsyncSession, project: Project, rag_definition_id: UUID | None) -> None:
     if rag_definition_id is not None and not await rag_exists(session, rag_definition_id):
         raise RagDefinitionNotFound("RAG no encontrado.")
+    if rag_definition_id is not None:
+        owners = (await project_ids_by_rag(session, [rag_definition_id])).get(rag_definition_id, [])
+        if any(owner != project.id for owner in owners):
+            raise RagDefinitionConflict("Este RAG ya está asignado a otro proyecto.")
     project.rag_definition_id = rag_definition_id

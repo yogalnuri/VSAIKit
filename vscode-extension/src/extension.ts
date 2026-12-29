@@ -229,6 +229,7 @@ export function activate(context: vscode.ExtensionContext): void {
         });
         if (!apiKey) return;
         await context.secrets.store(apiKeySecretName(picked.providerKind), apiKey);
+        await projects.reloadModels();
         vscode.window.showInformationMessage(`API key de ${picked.label} guardada.`);
       })
     ),

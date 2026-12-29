@@ -1,5 +1,6 @@
 import { providerAccess, providerDefinition } from '../domain/providerCatalog';
 import type { BundleProvider } from '../domain/projects';
+import { UnauthorizedError } from './httpJson';
 import { apiKeySecretName } from './modelAdapters';
 
 /** Non-secret settings a connection may need, stored per VS Code installation and merged over the `.env` values. */
@@ -52,9 +53,26 @@ export async function connectProvider(
       await ensureSetting(provider, port);
       break;
     case 'local_server':
+      if (definition?.transport === 'openai-compatible-local') await ensureServerToken(provider, port, verify);
       break;
   }
   await verify(provider);
+}
+
+/** Local servers need no key unless the user enabled authentication in them; ask only when rejected. */
+async function ensureServerToken(
+  provider: BundleProvider,
+  port: ProviderConnectionPort,
+  verify: (provider: BundleProvider) => Promise<void>
+): Promise<void> {
+  try {
+    await verify(provider);
+  } catch (error) {
+    if (!(error instanceof UnauthorizedError)) throw error;
+    const token = await port.askText(`Token de API de ${provider.display_name}`, 'Pega el token', true);
+    if (!token?.trim()) throw new Error(`Falta el token de API de ${provider.display_name}.`);
+    await port.storeSecret(apiKeySecretName(provider.kind), token.trim());
+  }
 }
 
 async function ensureSetting(provider: BundleProvider, port: ProviderConnectionPort): Promise<void> {

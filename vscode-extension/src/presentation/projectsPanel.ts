@@ -75,6 +75,11 @@ export class ProjectsPanel {
     this.context.subscriptions.push(panel);
   }
 
+  /** Makes the open panel ask again for model lists, for example after an API key changes. */
+  async reloadModels(): Promise<void> {
+    await this.panel?.webview.postMessage({ type: 'reloadModels' });
+  }
+
   /** Runs a step's install command in a terminal only after the user confirms the full command; approval is recorded after that. */
   private async approveRequirement(key: string): Promise<void> {
     const status = await this.service.status();

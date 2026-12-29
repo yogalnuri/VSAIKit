@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
     JWT_SECRET_KEY: str = Field(min_length=1)
     JWT_ALGORITHM: str = "HS256"
+    RAG_TOKEN_PRIVATE_KEY: SecretStr = SecretStr("")
+    RAG_TOKEN_KEY_ID: str = Field(default="argos-rag-1", min_length=1)
+    RAG_TOKEN_TTL_MINUTES: int = Field(default=15, gt=0, le=60)
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=1, gt=0)
     IDENTITY_ALLOW_INITIAL_ADMINISTRATOR: bool = False
     SSO_PROVIDERS_JSON: SecretStr = SecretStr("[]")

@@ -649,10 +649,11 @@ async def list_resources(group_id: UUID, session: Session, actor: CurrentUser):
 async def assign_resource(
     group_id: UUID, resource_type: ResourceType, resource_id: UUID,
     request: Request, session: Session, actor: CurrentUser,
+    access_level: Literal["read", "write"] = "write",
 ):
     try:
         await grant_resource(
-            session, actor, group_id, resource_type, resource_id, request.app.state.resource_exists
+            session, actor, group_id, resource_type, resource_id, request.app.state.resource_exists, access_level
         )
         await session.commit()
     except ResourceAccessError as exc:
@@ -705,10 +706,11 @@ async def list_user_resources(user_id: UUID, resource_type: ResourceType, sessio
 async def assign_user_resource(
     user_id: UUID, resource_type: ResourceType, resource_id: UUID,
     request: Request, session: Session, actor: CurrentUser,
+    access_level: Literal["read", "write"] = "write",
 ):
     try:
         await grant_user_resource(
-            session, actor, user_id, resource_type, resource_id, request.app.state.resource_exists
+            session, actor, user_id, resource_type, resource_id, request.app.state.resource_exists, access_level
         )
         await session.commit()
     except ResourceAccessError as exc:

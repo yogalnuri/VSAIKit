@@ -104,6 +104,7 @@ class ResourceGrant(IdentityBase):
             "(group_id IS NULL) <> (user_id IS NULL)",
             name="ck_identity_resource_grant_target",
         ),
+        CheckConstraint("access_level IN ('read', 'write')", name="ck_identity_resource_grant_access"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -115,3 +116,4 @@ class ResourceGrant(IdentityBase):
     )
     resource_type: Mapped[str] = mapped_column(String(20), nullable=False)
     resource_id: Mapped[uuid.UUID] = mapped_column(index=True, nullable=False)
+    access_level: Mapped[str] = mapped_column(String(10), default="write", server_default="write", nullable=False)

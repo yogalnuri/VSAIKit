@@ -1,19 +1,22 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db
 from app.application.projects import ProjectConflict, ProjectForbidden, ProjectNotFound
 from app.composition import project_assignment_service, project_service
+from app.core.config import settings
 from app.domain.authorization import AccessContext, ResourceType, UserRole
 from app.domain.errors import MCPBindingError
 from app.domain.projects import ProjectAssignmentError, can_manage_projects, require_reachable_from_router
 from app.identity.api import CurrentUser, IdentityRoute, Session
-from app.identity.grants import authorize_resource, granted_resource_ids
+from app.identity.grants import authorize_resource, effective_access_level, granted_resource_ids
 from app.identity.models import IdentityUser
+from app.identity.rag_tokens import RagTokenUnavailable, issue_rag_token
 from app.infrastructure.project_queries import (
     agent_parent_links, assigned_agent_ids, mcp_servers_by_ids, project_knowledge_chunks,
     project_workflows, provider_by_kind, providers_by_kinds, skills_by_ids,
@@ -294,6 +297,40 @@ async def delete_project(item_id: UUID, session: DB, actor: CurrentUser):
     except (ProjectForbidden, ProjectNotFound, ProjectConflict) as exc:
         raise _project_error(exc) from exc
     return Response(status_code=204)
+
+
+class RagTokenRead(BaseModel):
+    token: str
+    token_type: str = "bearer"
+    expires_in: int
+    rag_url: str
+    access_level: Literal["read", "write"]
+
+
+@router.post("/{item_id}/rag-token", response_model=RagTokenRead)
+async def issue_project_rag_token(item_id: UUID, session: DB, identity: Session, actor: CurrentUser):
+    project = await session.get(Project, item_id)
+    if project is None or project.is_draft:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+    if UserRole(actor.role) == UserRole.ADMINISTRATOR:
+        access_level = "write"
+    else:
+        access_level = await effective_access_level(identity, actor.id, ResourceType.PROJECT, item_id)
+        if access_level is None:
+            raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+    if project.rag_definition_id is None:
+        raise HTTPException(status_code=404, detail="El proyecto no tiene RAG asignado.")
+    rag = await session.get(RagDefinition, project.rag_definition_id)
+    if rag is None:
+        raise HTTPException(status_code=404, detail="RAG no encontrado.")
+    try:
+        token = issue_rag_token(user_id=actor.id, project_id=item_id, rag_id=rag.id, access_level=access_level)
+    except RagTokenUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return RagTokenRead(
+        token=token, expires_in=settings.RAG_TOKEN_TTL_MINUTES * 60,
+        rag_url=rag.base_url, access_level=access_level,
+    )
 
 
 @router.get("/{item_id}/agents/{agent_id}/effective", response_model=ProjectAgentEffective)

@@ -305,6 +305,10 @@
     } else if (message.type === 'chatModels') {
       chatModelsByProject[message.requestKey] = { options: message.options, error: message.error || '' };
       if (lastState) renderChat(lastState);
+    } else if (message.type === 'reloadModels') {
+      chatModelsRequested.clear();
+      Object.keys(chatModelsByProject).forEach((key) => delete chatModelsByProject[key]);
+      if (lastState && lastState.status === 'installed') renderChat(lastState);
     } else if (message.type === 'ragNotice') {
       ragBusy = false;
       byId('rag-notice').textContent = message.text;

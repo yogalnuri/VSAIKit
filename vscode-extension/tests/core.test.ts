@@ -47,7 +47,13 @@ import { parseProjectWorkflows, type ProjectWorkflow } from '../src/domain/workf
 import { readEnvFile } from '../src/infrastructure/envFile';
 import { WorkspaceProjectStore } from '../src/infrastructure/workspaceProjectStore';
 import { LocalGenkitProvider } from '../src/providers/localGenkitProvider';
-import { GenkitCloudAdapter, ModelRouter, type ModelAdapter } from '../src/providers/modelAdapters';
+import {
+  apiKeySecretName,
+  GenkitCloudAdapter,
+  ModelRouter,
+  OpenAiCompatibleAdapter,
+  type ModelAdapter,
+} from '../src/providers/modelAdapters';
 import { createGenkitConnection } from '../src/providers/genkitPlugins';
 import { providerDefinition } from '../src/domain/providerCatalog';
 import { connectProvider } from '../src/providers/providerConnector';
@@ -80,6 +86,44 @@ test('connecting Bedrock asks only for the missing region and then verifies', as
   assert.deepEqual(verified, ['amazon_bedrock']);
 });
 
+test('connecting LM Studio asks for a token only when the server rejects the request', async () => {
+  const server = createServer((request, response) => {
+    if (request.headers.authorization !== 'Bearer token-local') return void response.writeHead(401).end();
+    response.end('{"data":[{"id":"modelo-local"}]}');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const secrets = new Map<string, string>();
+  const asked: string[] = [];
+  const router = new ModelRouter([new OpenAiCompatibleAdapter()], {
+    get: async (kind) => secrets.get(apiKeySecretName(kind)),
+  });
+  const { port } = server.address() as AddressInfo;
+  const provider = { kind: 'lm_studio', display_name: 'LM Studio', base_url: `http://127.0.0.1:${port}/v1` };
+  const connect = () =>
+    connectProvider(
+      provider,
+      {
+        getSecret: async (name) => secrets.get(name),
+        storeSecret: async (name, value) => void secrets.set(name, value),
+        getSetting: () => undefined,
+        storeSetting: async () => {},
+        askText: async (title) => {
+          asked.push(title);
+          return 'token-local';
+        },
+        signInGitHub: async () => {},
+      },
+      (item) => router.verify(item, undefined)
+    );
+  try {
+    await connect();
+    await connect();
+    assert.deepEqual(asked, ['Token de API de LM Studio']);
+    assert.deepEqual(await router.listModels(provider), ['modelo-local']);
+  } finally {
+    server.close();
+  }
+});
 
 let server: Server;
 let origin: string;
