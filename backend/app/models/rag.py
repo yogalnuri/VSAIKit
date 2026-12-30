@@ -4,8 +4,7 @@ from sqlalchemy import String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.domain.knowledge import EMBEDDING_MODEL
-from app.domain.rag import DEFAULT_RAG_BASE_URL
+from app.domain.rag import DEFAULT_RAG_BASE_URL, EMBEDDING_MODEL
 
 
 class RagDefinition(Base):

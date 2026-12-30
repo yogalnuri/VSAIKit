@@ -18,7 +18,7 @@ from app.identity.grants import authorize_resource, effective_access_level, gran
 from app.identity.models import IdentityUser
 from app.identity.rag_tokens import RagTokenUnavailable, issue_rag_token
 from app.infrastructure.project_queries import (
-    agent_parent_links, assigned_agent_ids, mcp_servers_by_ids, project_knowledge_chunks,
+    agent_parent_links, assigned_agent_ids, mcp_servers_by_ids,
     project_workflows, provider_by_kind, providers_by_kinds, skills_by_ids,
 )
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
@@ -27,7 +27,7 @@ from app.models.project import Project, ProjectWorkflow
 from app.models.rag import RagDefinition
 from app.schemas.project import (
     ProjectAgentEffective, ProjectBundle, ProjectBundleAgent, ProjectBundleMCP, ProjectBundleProvider,
-    ProjectBundlePrompt, ProjectBundleRag, ProjectBundleSkill, ProjectBundleKnowledgeChunk, ProjectCreateOrUpdate,
+    ProjectBundlePrompt, ProjectBundleRag, ProjectBundleSkill, ProjectCreateOrUpdate,
     ProjectRead, ProjectWrite,
 )
 from app.services.projects import (
@@ -430,13 +430,6 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
             install_command=server.install_command,
         ))
     workflows = await project_workflows(session, item_id)
-    chunks = await project_knowledge_chunks(session, item_id, [agent.id for agent in agents])
-    knowledge = [
-        ProjectBundleKnowledgeChunk(
-            id=chunk.id, agent_id=chunk.agent_id, source_name=chunk.source_name, content=chunk.content,
-            chunk_index=chunk.metadata_json.get("chunk_index"),
-        ) for chunk in chunks
-    ]
     rag = None
     project_row = await session.get(Project, item_id)
     if project_row is not None and project_row.rag_definition_id is not None:
@@ -450,5 +443,5 @@ async def get_project_bundle(item_id: UUID, session: DB, identity: Session, acto
     return ProjectBundle(
         project=project_read_schema(data), agents=agents, prompts=prompts, skills=skills,
         mcp_servers=mcp_servers, providers=providers, workflows=[workflow_schema(item) for item in workflows],
-        knowledge=knowledge, rag=rag, installation=project_installation(data.name, providers, mcp_servers, skills),
+        rag=rag, installation=project_installation(data.name, providers, mcp_servers, skills),
     )

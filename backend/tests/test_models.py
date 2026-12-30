@@ -4,14 +4,13 @@ import uuid
 import pytest
 import pytest_asyncio
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError, StatementError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.domain.skill_package import SkillFormat
 from app.models import (
     AgentConfig,
     ExecutionRun,
-    KnowledgeChunk,
     MCPServerConfig,
     PromptTemplate,
     SkillPackage,
@@ -77,19 +76,6 @@ async def test_agent_restricts_deletion_of_referenced_prompt(session: AsyncSessi
     with pytest.raises(IntegrityError):
         async with session.begin_nested():
             await session.delete(prompt)
-            await session.flush()
-
-
-@pytest.mark.asyncio
-async def test_knowledge_embedding_dimension(session: AsyncSession):
-    valid = KnowledgeChunk(source_name="test", content="content", embedding=[0.0] * 384)
-    session.add(valid)
-    await session.flush()
-    assert valid.metadata_json == {}
-
-    with pytest.raises(StatementError):
-        async with session.begin_nested():
-            session.add(KnowledgeChunk(source_name="test", content="content", embedding=[0.0]))
             await session.flush()
 
 

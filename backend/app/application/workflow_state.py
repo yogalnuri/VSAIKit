@@ -5,7 +5,6 @@ class AgentWorkflowState(TypedDict):
     execution_id: str
     ticket_text: str
     workspace_context: dict[str, Any]
-    knowledge_summary: str | None
     agent_outputs: list[dict[str, Any]]
     final_output: str | None
     approval_status: Literal["pending", "approved", "rejected"] | None

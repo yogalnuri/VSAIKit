@@ -3,9 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from uuid import UUID
-from app.application.knowledge import CheckAccess, KnowledgeMatch
 from app.application.llm import LLMRoute
-from app.domain.knowledge import KnowledgeScope
 
 from app.application.workflow_state import AgentWorkflowState
 
@@ -85,12 +83,6 @@ class WorkflowGateway(Protocol):
         response_format: dict[str, Any] | None = None, tools: list[dict[str, Any]] | None = None,
         *, execution_id: UUID | None = None, role: str | None = None,
     ) -> dict[str, Any]: ...
-
-
-class WorkflowKnowledge(Protocol):
-    async def search_similar(self, query: str, top_k: int = 5, *,
-                             scope: KnowledgeScope = KnowledgeScope(),
-                             authorize: CheckAccess | None = None) -> list[KnowledgeMatch]: ...
 
 
 class WorkflowMCP(Protocol):

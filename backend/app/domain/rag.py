@@ -1,6 +1,5 @@
-from app.domain.knowledge import EMBEDDING_MODEL
-
 DEFAULT_RAG_BASE_URL = "http://localhost:8765"
+EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
 
 class RagDefinitionError(ValueError):

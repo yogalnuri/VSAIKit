@@ -1,6 +1,5 @@
 from app.models.agent import AgentConfig, AgentVersion
 from app.models.execution import ExecutionRun
-from app.models.knowledge import KnowledgeChunk
 from app.models.llm_provider import LLMProvider
 from app.models.mcp_server import MCPRegistryCatalog, MCPRegistryServer, MCPServerConfig
 from app.models.prompt import PromptTemplate, PromptVersion
@@ -18,7 +17,6 @@ __all__ = [
     "AgentVersion",
     "AgentSkill",
     "ExecutionRun",
-    "KnowledgeChunk",
     "LLMProvider",
     "ProjectLLMProvider",
     "MCPServerConfig",

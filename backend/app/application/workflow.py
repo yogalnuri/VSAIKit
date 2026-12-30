@@ -9,7 +9,7 @@ from uuid import UUID
 
 from app.application.llm import LLMRoute
 from app.application.workflow_ports import (
-    WorkflowAgent, WorkflowGateway, WorkflowKnowledge, WorkflowMCP,
+    WorkflowAgent, WorkflowGateway, WorkflowMCP,
     WorkflowMCPServer, WorkflowPrompt, WorkflowRepository, WorkflowRunner,
 )
 from app.application.workflow_state import AgentWorkflowState
@@ -55,7 +55,6 @@ class AgentWorkflow:
         self,
         repository: WorkflowRepository,
         gateway: WorkflowGateway,
-        rag: WorkflowKnowledge,
         mcp: WorkflowMCP,
         runner_factory: Callable[["AgentWorkflow"], WorkflowRunner],
         on_event: Callable[[dict[str, Any], AgentWorkflowState], Awaitable[None]] | None = None,
@@ -65,7 +64,6 @@ class AgentWorkflow:
     ):
         self.repository = repository
         self.gateway = gateway
-        self.rag = rag
         self.mcp = mcp
         self.clock = clock
         self.on_event = on_event
@@ -170,7 +168,7 @@ class AgentWorkflow:
             raise WorkflowError("Ticket must not be empty")
         state: AgentWorkflowState = {
             "execution_id": str(execution_id), "ticket_text": execution.input_ticket,
-            "workspace_context": workspace_context or {}, "knowledge_summary": None,
+            "workspace_context": workspace_context or {},
             "agent_outputs": [], "final_output": None,
             "approval_status": None, "human_feedback": None,
             "events_log": list(execution.trace_json) if self.access else [],
@@ -266,16 +264,13 @@ class AgentWorkflow:
                     "## Agent Routing\n" + agent.routing_instructions.strip(),
                     "Agentes hijos permitidos: " + ", ".join(child.name for child in children.values()),
                 ))
-            documentation = state["knowledge_summary"] or ""
             values = {
-                "ticket": state["ticket_text"], "documentation": documentation,
+                "ticket": state["ticket_text"], "documentation": "",
                 "workspace_context": json.dumps(state["workspace_context"], ensure_ascii=False),
                 "human_feedback": state["human_feedback"] or "",
                 "ticket_title": state["ticket_text"].strip().splitlines()[0],
                 "ticket_description": state["ticket_text"],
-                "architecture_context": "\n\n".join((
-                    json.dumps(state["workspace_context"], ensure_ascii=False), documentation,
-                )),
+                "architecture_context": json.dumps(state["workspace_context"], ensure_ascii=False),
             }
             messages = [
                 {"role": "system", "content": "\n\n".join(
@@ -287,7 +282,6 @@ class AgentWorkflow:
                 )},
                 {"role": "user", "content": json.dumps({
                     "workspace_context": state["workspace_context"],
-                    "knowledge_summary": state["knowledge_summary"],
                     "agent_outputs": state["agent_outputs"],
                     "human_feedback": state["human_feedback"],
                     "task": task,
@@ -419,34 +413,9 @@ class AgentWorkflow:
             "event": "node_completed", "node": child.role, "agent_id": str(child.id), "output": output,
         })
 
-    async def _retrieve(self, state: AgentWorkflowState) -> AgentWorkflowState:
-        # Sin ACL por documento, los roles no administradores no consultan el corpus global.
-        use_global = self.access is None or getattr(self.access, "knowledge_scope", "global") != "none"
-        if self.access and getattr(self.access, "require_trace", None) is not None:
-            if getattr(self.access, "knowledge_scope", None) is None:
-                raise WorkflowError("Execution knowledge policy is missing")
-        project_id = getattr(self.access, "project_id", None)
-        if getattr(self.access, "knowledge_scope", None) == "project" and project_id is None:
-            raise WorkflowError("Execution project knowledge scope is missing")
-        if project_id is not None:
-            from app.domain.knowledge import KnowledgeScope
-            project_access = getattr(self.access, "require_project", None)
-            if not callable(project_access):
-                raise WorkflowError("Project knowledge authorization is unavailable")
-            async def authorize_knowledge():
-                await project_access(project_id)
-            chunks = await self.rag.search_similar(
-                state["ticket_text"], scope=KnowledgeScope(project_id), authorize=authorize_knowledge,
-            )
-        else:
-            chunks = await self.rag.search_similar(state["ticket_text"]) if use_global else []
-        state["knowledge_summary"] = json.dumps(chunks, ensure_ascii=False, default=str)
-        return state
-
     async def _router(self, state: AgentWorkflowState) -> AgentWorkflowState:
         state = await self._save(state, "running", {"event": "node_started", "node": "router"})
         await self._check_trace(state["events_log"])
-        state = await self._retrieve(state)
         agent = await self._router_agent(state)
         output, state = await self._run_agent(state, agent)
         state["final_output"] = output

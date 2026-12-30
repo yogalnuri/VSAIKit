@@ -27,6 +27,7 @@ import {
   ssoStart,
   tokenKey,
 } from './providers/backendProvider';
+import { RagClient } from './providers/ragClient';
 import { LocalGenkitProvider } from './providers/localGenkitProvider';
 import {
   apiKeySecretName,
@@ -132,9 +133,10 @@ export function activate(context: vscode.ExtensionContext): void {
     projectWorkflows: (projectId) =>
       withSession((token) => new BackendProvider(origin(), token).projectWorkflows(projectId)),
     ingestRagDocument: (projectId, fileName, content) =>
-      withSession((token) =>
-        new BackendProvider(origin(), token).ingestRagDocument(projectId, fileName, content)
-      ),
+      withSession(async (token) => {
+        const access = await new BackendProvider(origin(), token).ragAccess(projectId);
+        return new RagClient().ingest(access, fileName, content);
+      }),
   };
   const service = new ProjectsService(
     backend,

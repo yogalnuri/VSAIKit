@@ -4,9 +4,7 @@ from collections.abc import Callable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.application.knowledge import KnowledgePolicy, KnowledgeService
 from app.application.projects import Authorize, ProjectAssignmentService, ProjectService
-from app.infrastructure.knowledge import FastEmbedAdapter, SqlAlchemyKnowledgeRepository, embed_texts
 from app.infrastructure.project_assignments import SqlAlchemyProjectAssignmentRepository
 from app.infrastructure.project_repository import SqlAlchemyProjectRepository
 
@@ -23,16 +21,6 @@ def sso_gateway():
     return OidcGateway()
 
 
-def knowledge_service(
-    session: AsyncSession, embedder: Callable[..., list[list[float]]] = embed_texts
-) -> KnowledgeService:
-    return KnowledgeService(SqlAlchemyKnowledgeRepository(session), FastEmbedAdapter(embedder))
-
-
-def knowledge_policy(session: AsyncSession) -> KnowledgePolicy:
-    return KnowledgePolicy(SqlAlchemyProjectRepository(session), SqlAlchemyProjectAssignmentRepository(session))
-
-
 def project_assignment_service(session: AsyncSession, authorize: Authorize) -> ProjectAssignmentService:
     from app.infrastructure.mcp_bindings import SqlAlchemyMCPBindingRepository
 
@@ -45,18 +33,16 @@ def project_service(session: AsyncSession, authorize: Authorize) -> ProjectServi
     return ProjectService(SqlAlchemyProjectRepository(session), project_assignment_service(session, authorize))
 
 
-def workflow_components(session: AsyncSession, gateway=None, rag=None, mcp=None):
+def workflow_components(session: AsyncSession, gateway=None, mcp=None):
     """Construct workflow adapters; imports are deferred to avoid compatibility cycles."""
     from app.infrastructure.workflow_graph import LangGraphWorkflowRunner
     from app.infrastructure.workflow_repository import SqlAlchemyWorkflowRepository
     from app.services.llm_gateway import LLMGateway
     from app.services.mcp_manager import MCPManager
-    from app.services.rag_service import RAGService
 
     return (
         SqlAlchemyWorkflowRepository(session),
         gateway if gateway is not None else LLMGateway(),
-        rag if rag is not None else RAGService(session),
         mcp if mcp is not None else MCPManager(),
         LangGraphWorkflowRunner,
     )

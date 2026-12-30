@@ -509,6 +509,51 @@ export interface RagIngestResult {
 export const RAG_DOCUMENT_MAX_BYTES = 2 * 1024 * 1024;
 const RAG_DOCUMENT_EXTENSIONS = ['.md', '.txt'];
 
+export interface RagAccess {
+  token: string;
+  ragUrl: string;
+  accessLevel: 'read' | 'write';
+  expiresIn: number;
+}
+
+/** Parses the backend's RAG token response. The RAG URL must be HTTPS (HTTP only on localhost). */
+export function parseRagAccess(value: unknown): RagAccess {
+  const item = record(value);
+  if (
+    typeof item?.token !== 'string' ||
+    !item.token ||
+    typeof item.rag_url !== 'string' ||
+    (item.access_level !== 'read' && item.access_level !== 'write') ||
+    typeof item.expires_in !== 'number'
+  )
+    throw new Error(INVALID);
+  return {
+    token: item.token,
+    ragUrl: ragBaseUrl(item.rag_url),
+    accessLevel: item.access_level,
+    expiresIn: item.expires_in,
+  };
+}
+
+function ragBaseUrl(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(INVALID);
+  }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (
+    (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw new Error(INVALID);
+  return value.replace(/\/+$/, '');
+}
+
 /** Applies the backend ingest limits (.md/.txt, UTF-8, 2 MiB) before uploading a document. */
 export function ragDocumentText(fileName: string, bytes: Uint8Array): string {
   const dot = fileName.lastIndexOf('.');

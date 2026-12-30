@@ -1,12 +1,14 @@
 """HTTP adapter: routes and bearer-token dependencies. Business rules live in the application layer."""
 
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from app.application.ingestion import EmptyDocument
+from app.application.ingestion import EmptyDocument, SourceNotFound
 from app.application.use_cases import authorize
 from app.domain.access import AccessLevel, RagPrincipal
 from app.domain.documents import UnsupportedDocument
@@ -14,6 +16,7 @@ from app.domain.errors import RagAuthError
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
 def require_principal(required: AccessLevel):
@@ -70,6 +73,35 @@ def ingest_document(
     except (UnsupportedDocument, EmptyDocument) as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     return {"source_name": body.source_name, "chunks": chunks}
+
+
+@router.get("/v1/sources")
+def list_sources(
+    request: Request,
+    _: Annotated[RagPrincipal, Depends(require_principal("read"))],
+) -> dict[str, list[dict]]:
+    return {"sources": [{"source_name": s.source_name, "chunks": s.chunks} for s in request.app.state.list_sources()]}
+
+
+@router.get("/v1/sources/{source_name}")
+def read_source(
+    source_name: str,
+    request: Request,
+    _: Annotated[RagPrincipal, Depends(require_principal("read"))],
+) -> dict[str, object]:
+    try:
+        chunks = request.app.state.read_source(source_name)
+    except SourceNotFound as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento no encontrado.") from exc
+    return {
+        "source_name": source_name,
+        "chunks": [{"chunk_index": c.chunk_index, "content": c.content} for c in chunks],
+    }
+
+
+@router.get("/", include_in_schema=False)
+def console() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 @router.post("/v1/search")

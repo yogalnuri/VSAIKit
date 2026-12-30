@@ -178,14 +178,6 @@ class ProjectBundleMCP(BaseModel):
     install_command: str
 
 
-class ProjectBundleKnowledgeChunk(BaseModel):
-    id: UUID
-    agent_id: UUID | None
-    source_name: str
-    content: str
-    chunk_index: int | None
-
-
 class ProjectInstallRequirement(BaseModel):
     kind: Literal["provider", "mcp_server", "skill"]
     id: UUID
@@ -221,6 +213,5 @@ class ProjectBundle(BaseModel):
     mcp_servers: list[ProjectBundleMCP]
     providers: list[ProjectBundleProvider]
     workflows: list[ProjectWorkflowRead]
-    knowledge: list[ProjectBundleKnowledgeChunk]
     rag: ProjectBundleRag | None = None
     installation: ProjectInstallation | None = None

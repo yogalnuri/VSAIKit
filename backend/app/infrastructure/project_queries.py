@@ -1,9 +1,9 @@
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import KnowledgeChunk, LLMProvider, MCPServerConfig, SkillPackage
+from app.models import LLMProvider, MCPServerConfig, SkillPackage
 from app.models.project import ProjectAgent, ProjectAgentParent, ProjectWorkflow
 
 
@@ -49,14 +49,3 @@ async def skills_by_ids(session: AsyncSession, ids: list[UUID]) -> list[SkillPac
     if not ids:
         return []
     return list((await session.scalars(select(SkillPackage).where(SkillPackage.id.in_(ids)))).all())
-
-
-async def project_knowledge_chunks(
-    session: AsyncSession, project_id: UUID, agent_ids: list[UUID],
-) -> list[KnowledgeChunk]:
-    return list((await session.scalars(
-        select(KnowledgeChunk).where(
-            KnowledgeChunk.project_id == project_id,
-            or_(KnowledgeChunk.agent_id.is_(None), KnowledgeChunk.agent_id.in_(agent_ids)),
-        ).order_by(KnowledgeChunk.source_name, KnowledgeChunk.id)
-    )).all())

@@ -10,28 +10,17 @@ class WorkflowAccessError(Exception):
     pass
 
 
-def execution_trace_policy(
-    trace: list[dict[str, Any]],
-) -> tuple[Literal["none", "global", "project"], set[tuple[ResourceType, UUID]]]:
-    # Los historiales anteriores al etiquetado pueden contener datos del corpus global.
-    scope: Literal["none", "global", "project"] = "global"
+def execution_trace_resources(trace: list[dict[str, Any]]) -> set[tuple[ResourceType, UUID]]:
+    # Los marcadores de política v1/v2 de ejecuciones antiguas se validan y se ignoran.
     resources: set[tuple[ResourceType, UUID]] = set()
     if not isinstance(trace, list):
         raise WorkflowAccessError("Invalid execution trace")
     if trace and isinstance(trace[0], dict) and trace[0].get("event") == "identity_access_policy":
         marker = trace[0]
-        if type(marker.get("version")) is not int or (
-            marker["version"] == 1 and marker.get("knowledge") not in ("none", "global")
-        ) or (
-            marker["version"] == 2 and marker.get("knowledge") != "project"
-        ) or marker["version"] not in (1, 2):
+        if type(marker.get("version")) is not int or marker["version"] not in (1, 2):
             raise WorkflowAccessError("Invalid execution policy")
-        scope = marker["knowledge"]
-        if scope == "project":
-            try:
-                UUID(marker["project_id"])
-            except (KeyError, ValueError, TypeError, AttributeError) as exc:
-                raise WorkflowAccessError("Invalid execution project") from exc
+        if marker.get("knowledge") not in ("none", "global", "project"):
+            raise WorkflowAccessError("Invalid execution policy")
     for event in trace:
         if not isinstance(event, dict):
             raise WorkflowAccessError("Invalid execution trace")
@@ -44,9 +33,4 @@ def execution_trace_policy(
                     resources.add((ResourceType(entry["type"]), UUID(entry["id"])))
             except (KeyError, TypeError, ValueError, AttributeError) as exc:
                 raise WorkflowAccessError("Invalid execution resource record") from exc
-    return scope, resources
-
-
-def execution_project(trace: list[dict[str, Any]]) -> UUID | None:
-    scope, _ = execution_trace_policy(trace)
-    return UUID(trace[0]["project_id"]) if scope == "project" else None
+    return resources

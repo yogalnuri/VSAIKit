@@ -23,9 +23,9 @@ import {
   identify,
   initialAdministrator,
   login,
-  multipartFile,
   tokenKey,
 } from '../src/providers/backendProvider';
+import { RagClient } from '../src/providers/ragClient';
 import { ProjectsService, StoredProject, agentRuntime } from '../src/application/projects';
 import { copilotSessionOptions } from '../src/providers/copilotSessionOptions';
 import { SsoLogin } from '../src/application/sso';
@@ -38,6 +38,7 @@ import {
   installFiles,
   parseInstallManifest,
   parseProjectBundle,
+  parseRagAccess,
   pendingRequirements,
   ragDocumentText,
   requirementKey,
@@ -579,15 +580,21 @@ test('RAG uploads accept only UTF-8 markdown or text within the backend limit', 
   assert.throws(() => ragDocumentText('bin.txt', new Uint8Array([0xff, 0xfe])), /UTF-8/);
 });
 
-test('RAG multipart body carries the file under the requested field', () => {
-  const { body, contentType } = multipartFile('file', 'a"b.md', 'contenido');
-  const boundary = contentType.split('boundary=')[1];
-  const text = body.toString('utf8');
-  assert.match(contentType, /^multipart\/form-data; boundary=argos/);
-  assert.ok(text.startsWith(`--${boundary}\r\n`));
-  assert.match(text, /name="file"; filename="a_b\.md"/);
-  assert.ok(text.includes('\r\n\r\ncontenido\r\n'));
-  assert.ok(text.endsWith(`--${boundary}--\r\n`));
+test('RAG access from the backend requires an HTTPS or localhost URL without credentials', () => {
+  const access = parseRagAccess({
+    token: 't',
+    rag_url: 'https://argos.example.com/rag/ventas/',
+    access_level: 'read',
+    expires_in: 900,
+  });
+  assert.equal(access.ragUrl, 'https://argos.example.com/rag/ventas');
+  assert.equal(access.accessLevel, 'read');
+  assert.throws(() =>
+    parseRagAccess({ token: 't', rag_url: 'http://argos.example.com/rag/x', access_level: 'write', expires_in: 900 })
+  );
+  assert.throws(() =>
+    parseRagAccess({ token: 't', rag_url: 'https://u:p@argos.example.com/rag/x', access_level: 'write', expires_in: 900 })
+  );
 });
 
 test('chat searches downloaded knowledge locally and preserves agent scope', async () => {

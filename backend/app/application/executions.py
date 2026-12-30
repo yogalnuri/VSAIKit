@@ -72,7 +72,6 @@ class ExecutionRepository(Protocol):
 class ExecutionAccess(Protocol):
     @property
     def owner_id(self) -> UUID: ...
-    def for_trace(self, trace: list[dict[str, Any]]) -> ExecutionAccess: ...
     async def require(self, resources: Iterable[tuple[ResourceType, UUID]]) -> UserRole: ...
     async def require_trace(self, trace: list[dict[str, Any]]) -> None: ...
     async def require_project(self, project_id: UUID, agent_id: UUID | None = None) -> None: ...
@@ -113,19 +112,12 @@ class ExecutionService:
     async def start(
         self, data: ExecutionInput, owner_id: UUID, access: ExecutionAccess | None = None
     ) -> PreparedStart:
-        marker = None
-        if data.project_id is not None and access is None:
-            raise ExecutionInvalid("Project execution requires identity authorization")
         if access is not None:
             resources = []
             resources.extend((ResourceType.MCP, item) for item in data.mcp_server_ids or [])
-            role = await access.require(resources)
-            marker = {"event": "identity_access_policy", "version": 1,
-                      "knowledge": "global" if role == UserRole.ADMINISTRATOR else "none"}
+            await access.require(resources)
             if data.project_id is not None:
                 await access.require_project(data.project_id)
-                marker = {"event": "identity_access_policy", "version": 2,
-                          "knowledge": "project", "project_id": str(data.project_id)}
         if data.project_id is not None:
             target = await self._repository.project_execution_target(data.project_id)
             if target != "backend":
@@ -139,10 +131,7 @@ class ExecutionService:
                 active = await self._repository.mcp_active(server_id)
                 if str(server_id) not in allowed_mcp or not active:
                     raise ExecutionInvalid("MCP server is not active and authorized")
-        trace = [marker] if marker is not None else []
-        if access is not None and marker is not None:
-            access = access.for_trace(trace)
-        execution_id = await self._repository.create(owner_id, data, trace)
+        execution_id = await self._repository.create(owner_id, data, [])
         options = {
             "project_id": str(data.project_id) if data.project_id else None,
             "model": (
@@ -168,7 +157,6 @@ class ExecutionService:
         execution = await self.owned(execution_id, owner_id, lock=True)
         if access is not None:
             try:
-                access = access.for_trace(execution.trace_json)
                 await access.require_trace(execution.trace_json)
             except WorkflowAccessError:
                 await self._repository.rollback()
@@ -189,31 +177,22 @@ class ExecutionService:
         return await self._repository.list_owned(owner_id, limit, offset)
 
     async def visible(self, access: ExecutionAccess, limit: int, offset: int) -> list[Execution]:
-        visible: list[Execution] = []
+        result: list[Execution] = []
+        matched = 0
         scanned = 0
-        while len(visible) < offset + limit:
+        while len(result) < limit:
             batch = await self._repository.list_owned(access.owner_id, 100, scanned)
             if not batch:
                 break
             scanned += len(batch)
             for execution in batch:
                 try:
-                    scoped = access.for_trace(execution.trace_json)
-                    await scoped.require_trace(execution.trace_json)
+                    await access.require_trace(execution.trace_json)
                 except WorkflowAccessError:
                     continue
-                visible.append(execution)
-                if len(visible) == offset + limit:
-                    break
-        await access.require([])
-        result = []
-        for execution in visible[offset:offset + limit]:
-            try:
-                await access.for_trace(execution.trace_json).require_trace(execution.trace_json)
-            except WorkflowAccessError:
-                continue
-            result.append(execution)
-        await access.require([])
+                if matched >= offset and len(result) < limit:
+                    result.append(execution)
+                matched += 1
         return result
 
 
@@ -252,19 +231,18 @@ async def prepare_worker_access(
     ],
 ) -> tuple[ExecutionAccess, Callable[[UUID], Awaitable[list[tuple[UUID, str]]]]]:
     execution = await read()
-    scoped = access.for_trace(execution.trace_json)
-    await scoped.require_trace(execution.trace_json)
+    await access.require_trace(execution.trace_json)
     await release()
 
     async def authorized_skill(skill_id: UUID) -> bool:
-        await scoped.require([(ResourceType.SKILL, skill_id)])
+        await access.require([(ResourceType.SKILL, skill_id)])
         return True
 
     async def skills(agent_id: UUID) -> list[tuple[UUID, str]]:
-        await scoped.require([(ResourceType.AGENT, agent_id)])
+        await access.require([(ResourceType.AGENT, agent_id)])
         return await assigned_skills(agent_id, authorized_skill)
 
-    return scoped, skills
+    return access, skills
 
 
 async def stream_events(

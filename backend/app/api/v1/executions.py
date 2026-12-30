@@ -239,8 +239,7 @@ async def _trace_access(
     access: IdentityWorkflowAccess, execution: Execution,
 ) -> IdentityWorkflowAccess:
     try:
-        scoped = access.for_trace(execution.trace_json)
-        await scoped.require_trace(execution.trace_json)
-        return scoped
+        await access.require_trace(execution.trace_json)
+        return access
     except WorkflowAccessError as exc:
         raise HTTPException(status_code=403, detail="Operation not authorized") from exc

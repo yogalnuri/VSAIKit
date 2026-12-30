@@ -2,7 +2,7 @@
 
 import psycopg
 
-from app.application.ports import Chunk, Hit
+from app.application.ports import Chunk, Hit, SourceSummary
 
 SCHEMA = "rag"
 
@@ -51,6 +51,13 @@ class PgVectorStore:
     def sources(self) -> list[str]:
         with self._connect() as conn:
             return [r[0] for r in conn.execute(f"SELECT DISTINCT source_name FROM {SCHEMA}.chunks ORDER BY 1")]
+
+    def summaries(self) -> list[SourceSummary]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT source_name, count(*) FROM {SCHEMA}.chunks GROUP BY source_name ORDER BY source_name"
+            ).fetchall()
+        return [SourceSummary(r[0], int(r[1])) for r in rows]
 
     def load_source(self, source_name: str) -> list[Chunk]:
         with self._connect() as conn:

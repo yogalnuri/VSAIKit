@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.application.trash import (
     BlockedTrashItem, LockedTrashResource, TrashConflict, TrashEmptyResult, TrashItem, TrashKind,
 )
-from app.models import AgentConfig, AgentSkill, KnowledgeChunk, Project, PromptTemplate, SkillPackage
+from app.models import AgentConfig, AgentSkill, Project, PromptTemplate, SkillPackage
 from app.models.project import ProjectAgent, ProjectAgentParent, ProjectPrompt, ProjectSkill
 from app.models.publication import PublicationState, PublishedSnapshot
 
@@ -93,7 +93,6 @@ class SqlAlchemyTrashRepository:
                 (or_(exists().where(ProjectAgent.agent_id == item_id),
                      exists().where(or_(ProjectAgentParent.agent_id == item_id,
                                         ProjectAgentParent.parent_agent_id == item_id))), "Está asignado a un proyecto."),
-                (exists().where(KnowledgeChunk.agent_id == item_id), "Tiene conocimiento asociado."),
             )
         elif kind == "prompts":
             references = (

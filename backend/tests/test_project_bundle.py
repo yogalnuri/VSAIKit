@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from app.application.projects import AgentAssignment, EffectiveAgent, Project, ProjectAssignments
 from app.domain.authorization import ResourceType, UserRole
 from app.identity import projects
-from app.models import AgentConfig, KnowledgeChunk, MCPServerConfig, PromptTemplate, SkillPackage
+from app.models import AgentConfig, MCPServerConfig, PromptTemplate, SkillPackage
 
 
 from app.schemas.configuration import check_install_command
@@ -124,17 +124,12 @@ async def test_project_bundle_includes_complete_authorized_snapshot_without_mcp_
             "steps": [{"id": str(step_id), "name": "Inicio", "agent_ids": [str(agent_id)]}],
         },
     )
-    chunk = SimpleNamespace(
-        id=uuid4(), agent_id=agent_id, source_name="manual.md", content="Contenido",
-        metadata_json={"chunk_index": 0, "private_metadata": "not exported"},
-    )
     session = AsyncMock()
     session.get.side_effect = lambda kind, item_id: values.get((kind, item_id))
     session.scalar.return_value = SimpleNamespace(kind="ollama", display_name="Ollama", base_url=None, auth_type="none", is_local=True)
-    workflow_rows, chunk_rows = MagicMock(), MagicMock()
+    workflow_rows = MagicMock()
     workflow_rows.all.return_value = [workflow]
-    chunk_rows.all.return_value = [chunk]
-    session.scalars.side_effect = [workflow_rows, chunk_rows]
+    session.scalars.side_effect = [workflow_rows]
     actor = SimpleNamespace(id=owner, role=UserRole.ADMINISTRATOR)
 
     bundle = await projects.get_project_bundle(project_id, session, AsyncMock(), actor)
@@ -145,9 +140,6 @@ async def test_project_bundle_includes_complete_authorized_snapshot_without_mcp_
     assert bundle.agents[0].template_content == "Instrucciones del agente"
     assert bundle.prompts[0].user_prompt_template == "{ticket}"
     assert bundle.workflows[0].id == workflow.id
-    assert bundle.knowledge[0].content == "Contenido"
     payload = bundle.model_dump_json()
-    assert "sensitive-command" not in payload and "secret" not in payload and "private_metadata" not in payload
-    sql = str(session.scalars.await_args_list[1].args[0])
-    assert "knowledge_chunks.project_id" in sql and "knowledge_chunks.agent_id" in sql
+    assert "sensitive-command" not in payload and "secret" not in payload
 

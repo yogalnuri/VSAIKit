@@ -5,7 +5,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.application.ingestion import IngestDocument, ReindexAll, SearchDocuments, needs_reindex
+from app.application.ingestion import (
+    IngestDocument, ListSources, ReadSource, ReindexAll, SearchDocuments, needs_reindex,
+)
 from app.application.ports import ChunkStore, Embedder
 from app.infrastructure.jwt_token_verifier import JwtTokenVerifier
 from app.infrastructure.pgvector_store import PgVectorStore
@@ -49,5 +51,7 @@ def create_app(
     app.state.ingest = IngestDocument(store, embedder)
     app.state.search = SearchDocuments(store, embedder)
     app.state.reindex = ReindexAll(store, embedder)
+    app.state.list_sources = ListSources(store)
+    app.state.read_source = ReadSource(store)
     app.include_router(router)
     return app

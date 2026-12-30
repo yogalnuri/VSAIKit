@@ -1,11 +1,12 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { record, type LoginResult, type SsoProvider } from '../domain/types';
 import {
   parseProjectBundle,
   parseProjectList,
+  parseRagAccess,
   type ProjectBundle,
   type ProjectSummary,
-  type RagIngestResult,
+  type RagAccess,
 } from '../domain/projects';
 import { parseProjectWorkflows, type ProjectWorkflow } from '../domain/workflows';
 import { sendRequest, type HttpRequest, type HttpResponse } from './httpRequest';
@@ -16,25 +17,6 @@ export class SessionExpiredError extends Error {
   constructor() {
     super('La sesión ha caducado. Vuelve a iniciar sesión.');
   }
-}
-
-/** Builds a multipart/form-data body holding one text file under the given field name. */
-export function multipartFile(
-  fieldName: string,
-  fileName: string,
-  content: string
-): { body: Buffer; contentType: string } {
-  const boundary = `argos${randomBytes(12).toString('hex')}`;
-  const safeName = fileName.replace(/["\r\n]/g, '_');
-  const head = `--${boundary}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${safeName}"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n`;
-  return {
-    body: Buffer.concat([
-      Buffer.from(head, 'utf8'),
-      Buffer.from(content, 'utf8'),
-      Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'),
-    ]),
-    contentType: `multipart/form-data; boundary=${boundary}`,
-  };
 }
 
 export function backendOrigin(value: string): string {
@@ -99,20 +81,16 @@ export class BackendProvider {
     );
   }
 
-  async ingestRagDocument(
-    projectId: string,
-    fileName: string,
-    content: string
-  ): Promise<RagIngestResult> {
-    const { body, contentType } = multipartFile('file', fileName, content);
+  async ragAccess(projectId: string): Promise<RagAccess> {
     const response = await this.request(
-      `/knowledge/ingest?project_id=${encodeURIComponent(projectId)}`,
-      { method: 'POST', headers: { 'Content-Type': contentType }, body }
+      `/projects/${encodeURIComponent(projectId)}/rag-token`,
+      { method: 'POST' }
     );
-    const data = record(await response.json());
-    if (typeof data?.source_name !== 'string' || typeof data.chunks_created !== 'number')
+    try {
+      return parseRagAccess(await response.json());
+    } catch {
       throw new Error('El backend devolvió una respuesta no válida.');
-    return { sourceName: data.source_name, chunksCreated: data.chunks_created };
+    }
   }
 
   private async json(path: string): Promise<unknown> {

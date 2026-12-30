@@ -1,5 +1,5 @@
 from collections.abc import Iterable
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from uuid import UUID
 
 import jwt
@@ -7,13 +7,11 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.application.workflow_authorization import (
-    WorkflowAuthorization, WorkflowPrincipal, require_knowledge, require_trace,
-)
+from app.application.projects import ProjectForbidden, ProjectNotFound
+from app.application.workflow_authorization import WorkflowAuthorization, WorkflowPrincipal
+from app.composition import project_service
 from app.domain.authorization import AccessContext, ResourceType, UserRole
-from app.domain.execution_policy import WorkflowAccessError, execution_project, execution_trace_policy
-from app.domain.knowledge import KnowledgeForbidden, KnowledgeNotFound, KnowledgeScope
-from app.composition import knowledge_policy
+from app.domain.execution_policy import WorkflowAccessError, execution_trace_resources
 from app.db.session import AsyncSessionLocal
 from app.identity.api import current_user, require_execution_access
 from app.identity.grants import authorize_resource
@@ -22,28 +20,14 @@ from app.identity.tokens import decode_token
 
 
 class IdentityWorkflowAccess:
-    def __init__(
-        self, sessions: async_sessionmaker[AsyncSession], token: str, owner_id: UUID,
-        knowledge_scope: Literal["none", "global", "project"] | None = None,
-        project_id: UUID | None = None,
-    ):
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], token: str, owner_id: UUID):
         self._sessions = sessions
         self._token = token
         self._owner_id = owner_id
-        self._knowledge_scope = knowledge_scope
-        self.project_id = project_id
 
     @property
     def owner_id(self) -> UUID:
         return self._owner_id
-
-    @property
-    def knowledge_scope(self) -> Literal["none", "global", "project"] | None:
-        return self._knowledge_scope
-
-    def for_trace(self, trace: list[dict[str, Any]]) -> "IdentityWorkflowAccess":
-        scope, _ = execution_trace_policy(trace)
-        return IdentityWorkflowAccess(self._sessions, self._token, self._owner_id, scope, execution_project(trace))
 
     async def require(self, resources: Iterable[tuple[ResourceType, UUID]]) -> UserRole:
         async with self._sessions() as session:
@@ -65,28 +49,18 @@ class IdentityWorkflowAccess:
 
             return await WorkflowAuthorization(self._owner_id, credentials, authorize).require(resources)
 
-    async def require_knowledge(self) -> None:
-        if self.project_id is not None:
-            await self.require_project(self.project_id)
-        else:
-            await require_knowledge(self.require)
-
     async def require_project(self, project_id: UUID, agent_id: UUID | None = None) -> None:
         role = await self.require([(ResourceType.AGENT, agent_id)] if agent_id is not None else [])
         async with AsyncSessionLocal() as session:
             async def authorize(kind, item_id):
                 await self.require([(kind, item_id)])
             try:
-                await knowledge_policy(session).require(
-                    AccessContext(self.owner_id, role), KnowledgeScope(project_id, agent_id), authorize,
-                )
-            except (KnowledgeForbidden, KnowledgeNotFound) as exc:
-                raise WorkflowAccessError("Project knowledge access is not authorized") from exc
+                await project_service(session, authorize).get(AccessContext(self.owner_id, role), project_id)
+            except (ProjectForbidden, ProjectNotFound) as exc:
+                raise WorkflowAccessError("Project access is not authorized") from exc
 
     async def require_trace(self, trace: list[dict[str, Any]]) -> None:
-        if self._knowledge_scope == "project" and execution_project(trace) != self.project_id:
-            raise WorkflowAccessError("Execution project knowledge policy changed")
-        await require_trace(trace, self._knowledge_scope, self.require, self.require_project)
+        await self.require(execution_trace_resources(trace))
 
 
 identity_bearer = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
@@ -120,12 +94,5 @@ async def check_access(
 ) -> UserRole:
     try:
         return await access.require(resources)
-    except WorkflowAccessError as exc:
-        raise HTTPException(status_code=403, detail="Operation not authorized") from exc
-
-
-async def check_knowledge(access: IdentityWorkflowAccess) -> None:
-    try:
-        await access.require_knowledge()
     except WorkflowAccessError as exc:
         raise HTTPException(status_code=403, detail="Operation not authorized") from exc

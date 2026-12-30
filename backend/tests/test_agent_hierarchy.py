@@ -61,7 +61,7 @@ def workflow_with(agents, answer_text="{}", children=None):
     gateway.generate.return_value = {"content": answer_text, "total_tokens": 1, "cost_usd": 0.0, "tool_calls": []}
     repository = FakeRepository(agents, children)
     return AgentWorkflow(
-        repository, gateway=gateway, rag=AsyncMock(), mcp=AsyncMock(),
+        repository, gateway=gateway, mcp=AsyncMock(),
         runner_factory=lambda _: SimpleNamespace(), clock=lambda: 0.0,
     ), gateway
 

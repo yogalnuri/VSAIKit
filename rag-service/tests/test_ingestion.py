@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
 from app.application.ingestion import IngestDocument, ReindexAll, needs_reindex
-from app.application.ports import Chunk, Hit
+from app.application.ports import Chunk, Hit, SourceSummary
 from app.domain.documents import UnsupportedDocument, chunk_text
 from app.infrastructure.settings import Settings
 from app.main import create_app
@@ -54,8 +54,11 @@ class FakeStore:
     def sources(self):
         return sorted(self.data)
 
+    def summaries(self):
+        return [SourceSummary(name, len(chunks)) for name, (chunks, _, _) in sorted(self.data.items())]
+
     def load_source(self, source_name):
-        return list(self.data[source_name][0])
+        return list(self.data.get(source_name, ([],))[0])
 
     def embedding_models(self):
         return {model for _, _, model in self.data.values()}
@@ -139,3 +142,18 @@ def test_search_returns_ingested_chunks() -> None:
         )
         assert response.status_code == 200
         assert response.json()["results"][0]["source_name"] == "a.md"
+
+
+def test_console_lists_and_reads_documents_with_read_token() -> None:
+    with make_client() as client:
+        write = {"Authorization": f"Bearer {make_token('write')}"}
+        client.post("/v1/documents", json={"source_name": "a.md", "content": "hola"}, headers=write)
+        read = {"Authorization": f"Bearer {make_token('read')}"}
+        listed = client.get("/v1/sources", headers=read).json()["sources"]
+        assert listed == [{"source_name": "a.md", "chunks": 1}]
+        doc = client.get("/v1/sources/a.md", headers=read).json()
+        assert doc["chunks"][0]["content"] == "hola"
+        assert client.get("/v1/sources/nope.md", headers=read).status_code == 404
+        assert client.get("/v1/sources").status_code == 401
+        page = client.get("/")
+        assert page.status_code == 200 and "Argos RAG" in page.text

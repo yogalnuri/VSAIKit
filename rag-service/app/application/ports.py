@@ -18,6 +18,12 @@ class Chunk:
 
 
 @dataclass(frozen=True)
+class SourceSummary:
+    source_name: str
+    chunks: int
+
+
+@dataclass(frozen=True)
 class Hit:
     source_name: str
     chunk_index: int
@@ -44,6 +50,8 @@ class ChunkStore(Protocol):
     ) -> None: ...
 
     def sources(self) -> list[str]: ...
+
+    def summaries(self) -> list[SourceSummary]: ...
 
     def load_source(self, source_name: str) -> list[Chunk]: ...
 

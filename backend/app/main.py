@@ -14,7 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.v1.router import health
-from app.api.v1 import executions, knowledge
+from app.api.v1 import executions
 from app.api.v1.executions import shutdown_workers
 from app.core.config import settings
 from app.db.init_db import enable_pgvector
@@ -122,7 +122,6 @@ app.include_router(identity_rags_router, prefix=settings.API_V1_STR)
 app.include_router(identity_llm_providers_router, prefix=settings.API_V1_STR)
 app.include_router(identity_publications_router, prefix=settings.API_V1_STR)
 app.include_router(executions.identity_router, prefix=settings.API_V1_STR)
-app.include_router(knowledge.identity_router, prefix=settings.API_V1_STR)
 app.add_api_route(f"{settings.API_V1_STR}/health", identity_health, methods=["GET"], tags=["health"])
 
 
