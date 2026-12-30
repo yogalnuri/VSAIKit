@@ -1,10 +1,10 @@
 # Un stack por RAG. Copiar a un .env propio por RAG (ver .env.example).
 # El acceso externo lo gestiona una capa de entrada separada (ver deploy/ingress/).
-name: argos-rag-${RAG_SLUG:?define RAG_SLUG}
+name: argos-rag
 
 services:
   rag-api:
-    container_name: argos-rag-${RAG_SLUG}-api
+    container_name: argos-rag-api
     build:
       context: ..
       dockerfile: Dockerfile

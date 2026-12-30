@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from app.application.ingestion import (
     IngestDocument, ListSources, RagStats, ReadSource, ReindexAll, SearchDocuments, needs_reindex,
@@ -14,7 +15,7 @@ from app.infrastructure.memory_activity import MemoryActivityLog
 from app.infrastructure.pgvector_store import PgVectorStore
 from app.infrastructure.sentence_embedder import SentenceTransformerEmbedder
 from app.infrastructure.settings import Settings
-from app.presentation.api import router
+from app.presentation.api import WEB_DIR, router
 
 
 def create_app(
@@ -58,4 +59,5 @@ def create_app(
     app.state.stats = RagStats(store, embedder)
     app.state.recent_activity = activity.recent
     app.include_router(router)
+    app.mount("/web", StaticFiles(directory=WEB_DIR), name="web")
     return app

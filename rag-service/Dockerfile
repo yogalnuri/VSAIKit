@@ -11,6 +11,7 @@ COPY requirements.txt requirements-ingest.txt ./
 RUN pip install --no-cache-dir -r requirements-ingest.txt
 
 COPY app ./app
+COPY web ./web
 
 USER rag
 

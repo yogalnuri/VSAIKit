@@ -16,7 +16,7 @@ from app.domain.errors import RagAuthError
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
-STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 
 
 def require_principal(required: AccessLevel):
@@ -127,7 +127,7 @@ def rag_activity(
 
 @router.get("/", include_in_schema=False)
 def console() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(WEB_DIR / "index.html")
 
 
 @router.post("/v1/search")
