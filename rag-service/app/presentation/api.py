@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
@@ -97,6 +97,32 @@ def read_source(
         "source_name": source_name,
         "chunks": [{"chunk_index": c.chunk_index, "content": c.content} for c in chunks],
     }
+
+
+@router.get("/v1/stats")
+def rag_stats(
+    request: Request,
+    _: Annotated[RagPrincipal, Depends(require_principal("read"))],
+) -> dict[str, int | str]:
+    return request.app.state.stats()
+
+
+@router.get("/v1/activity")
+def rag_activity(
+    request: Request,
+    _: Annotated[RagPrincipal, Depends(require_principal("read"))],
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> dict[str, list[dict]]:
+    events = request.app.state.recent_activity(limit)
+    return {"events": [
+        {
+            "occurred_at": e.occurred_at.isoformat(),
+            "action": e.action,
+            "source_name": e.source_name,
+            "detail": e.detail,
+        }
+        for e in events
+    ]}
 
 
 @router.get("/", include_in_schema=False)

@@ -8,5 +8,5 @@ export const sections = [
   { path: '/prompts', label: 'Prompts', icon: FileText, description: 'Gestiona plantillas y versiones de prompts.' },
   { path: '/providers', label: 'Proveedores IA', icon: Sparkles, description: 'Activa los proveedores de IA disponibles para los proyectos.' },
   { path: '/mcp', label: 'Servidores MCP', icon: Plug, description: 'Configura los servidores y herramientas MCP.' },
-  { path: '/knowledge', label: 'Knowledge (RAG)', icon: Database, description: 'Gestiona la documentación de la base de conocimiento.' },
+  { path: '/rags', label: 'RAG', icon: Database, description: 'Define los servidores RAG y asígnalos a los proyectos.' },
 ] as const;

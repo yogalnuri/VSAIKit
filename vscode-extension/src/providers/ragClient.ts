@@ -1,9 +1,36 @@
-import { type RagAccess, type RagIngestResult } from '../domain/projects';
+import {
+  parseRagSearchHits,
+  type RagAccess,
+  type RagIngestResult,
+  type RagSearchHit,
+} from '../domain/projects';
 import { record } from '../domain/types';
 import { sendRequest, type HttpResponse } from './httpRequest';
 
-/** Uploads one document straight to the project's RAG service with the RAG-scoped token. */
+/** Talks straight to the project's RAG service with the RAG-scoped token. */
 export class RagClient {
+  async search(access: RagAccess, query: string, limit: number): Promise<RagSearchHit[]> {
+    let response: HttpResponse;
+    try {
+      response = await sendRequest(`${access.ragUrl}/v1/search`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access.token}` },
+        body: JSON.stringify({ query, limit }),
+      });
+    } catch (error) {
+      throw new Error(
+        `No se puede conectar con el RAG: ${error instanceof Error ? error.message : 'error de red'}`
+      );
+    }
+    if (response.status === 401) throw new Error('El acceso al RAG ha caducado.');
+    if (!response.ok) throw new Error(`El RAG rechazó la búsqueda (HTTP ${response.status}).`);
+    try {
+      return parseRagSearchHits(await response.json());
+    } catch {
+      throw new Error('El RAG devolvió una respuesta no válida.');
+    }
+  }
+
   async ingest(access: RagAccess, sourceName: string, content: string): Promise<RagIngestResult> {
     let response: HttpResponse;
     try {

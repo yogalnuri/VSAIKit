@@ -83,7 +83,7 @@ export function History() {
       <p>Estado: {detail.status}{text(state?.pending_role) ? ` · Aprobación pendiente: ${text(state?.pending_role)}` : ''}</p>
       <details><summary>Traza</summary><pre className="max-h-96 overflow-auto whitespace-pre-wrap">{JSON.stringify(detail.trace_json, null, 2)}</pre></details>
       <PlaygroundOutput architect={state?.architect_proposal} developer={state?.developer_proposal}
-        route={state?.route_decision} knowledge={state?.knowledge_summary} />
+        route={state?.route_decision} />
     </section>}
   </div>;
 }

@@ -128,17 +128,6 @@ test('history switch loads, hides and reloads published versions', async () => {
   assert.equal(toggle(editor).props['aria-checked'], true);
 });
 
-test('knowledge history can show and hide an empty list', async () => {
-  const editor = controls({ kind: 'knowledge' });
-  await settle();
-  toggle(editor).props.onClick();
-  await settle();
-  assert.equal(toggle(editor).props['aria-checked'], true);
-  assert.match(editor.html(), /No hay publicaciones/);
-  toggle(editor).props.onClick();
-  assert.doesNotMatch(editor.html(), /No hay publicaciones/);
-});
-
 test('history errors are visible and leave the switch off', async () => {
   const editor = controls({ error: 'Error de historial' });
   await settle();

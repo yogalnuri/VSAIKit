@@ -111,14 +111,6 @@ export interface BundleModel {
   is_available: boolean;
 }
 
-export interface BundleKnowledgeChunk {
-  id: string;
-  agent_id: string | null;
-  source_name: string;
-  content: string;
-  chunk_index: number | null;
-}
-
 export interface ProjectBundle {
   bundle_version?: number;
   project: ProjectSummary;
@@ -129,7 +121,6 @@ export interface ProjectBundle {
   models?: BundleModel[];
   providers?: BundleProvider[];
   workflows?: ProjectWorkflow[];
-  knowledge?: BundleKnowledgeChunk[];
   rag?: BundleRag | null;
   installation?: BundleInstallation;
 }
@@ -486,21 +477,6 @@ function parseModel(value: unknown): BundleModel {
   };
 }
 
-function parseKnowledge(value: unknown): BundleKnowledgeChunk {
-  const item = record(value);
-  if (!item || item.agent_id === undefined) throw new Error(INVALID);
-  const index = item?.chunk_index;
-  if (index !== null && (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0))
-    throw new Error(INVALID);
-  return {
-    id: text(item, 'id'),
-    agent_id: nullableText(item, 'agent_id'),
-    source_name: text(item, 'source_name'),
-    content: text(item, 'content'),
-    chunk_index: index,
-  };
-}
-
 export interface RagIngestResult {
   sourceName: string;
   chunksCreated: number;
@@ -533,6 +509,43 @@ export function parseRagAccess(value: unknown): RagAccess {
     accessLevel: item.access_level,
     expiresIn: item.expires_in,
   };
+}
+
+export interface RagSearchHit {
+  sourceName: string;
+  chunkIndex: number;
+  content: string;
+  score: number;
+}
+
+/** Parses the RAG search response. Invalid hits reject the whole response. */
+export function parseRagSearchHits(value: unknown): RagSearchHit[] {
+  const results = record(value)?.results;
+  if (!Array.isArray(results)) throw new Error(INVALID);
+  return results.map((item) => {
+    const hit = record(item);
+    if (
+      typeof hit?.source_name !== 'string' ||
+      typeof hit.chunk_index !== 'number' ||
+      typeof hit.content !== 'string' ||
+      typeof hit.score !== 'number'
+    )
+      throw new Error(INVALID);
+    return {
+      sourceName: hit.source_name,
+      chunkIndex: hit.chunk_index,
+      content: hit.content,
+      score: hit.score,
+    };
+  });
+}
+
+/** Prompt section with the retrieved fragments, appended to the agent's system instructions. */
+export function ragContextSection(hits: RagSearchHit[]): string {
+  return [
+    '## Documentación del proyecto (RAG)',
+    ...hits.map((hit) => `### ${hit.sourceName} (fragmento ${hit.chunkIndex})\n${hit.content}`),
+  ].join('\n\n');
 }
 
 function ragBaseUrl(value: string): string {
@@ -599,8 +612,7 @@ export function parseProjectBundle(value: unknown): ProjectBundle {
     version === 2 &&
     ((root.models !== undefined && !Array.isArray(root.models)) ||
       !Array.isArray(root.providers) ||
-      !Array.isArray(root.workflows) ||
-      !Array.isArray(root.knowledge))
+      !Array.isArray(root.workflows))
   )
     throw new Error(INVALID);
   if (version === 2) {
@@ -652,17 +664,10 @@ export function parseProjectBundle(value: unknown): ProjectBundle {
     models: version === 2 && root.models !== undefined ? list(root.models, parseModel) : undefined,
     providers: version === 2 ? list(root.providers, parseProvider) : undefined,
     workflows: version === 2 ? parseProjectWorkflows(root.workflows) : undefined,
-    knowledge: version === 2 ? list(root.knowledge, parseKnowledge) : undefined,
     rag: version === 2 ? parseRag(root.rag) : undefined,
     installation: version === 2 ? parseInstallation(root.installation) : undefined,
   };
-  if (
-    result.knowledge?.some(
-      (chunk) =>
-        chunk.agent_id !== null && !result.agents.some((agent) => agent.id === chunk.agent_id)
-    ) ||
-    result.workflows?.some((workflow) => workflow.project_id !== result.project.id)
-  )
+  if (result.workflows?.some((workflow) => workflow.project_id !== result.project.id))
     throw new Error(INVALID);
   if (version === 2) {
     const agents = new Set(result.agents.map((agent) => agent.id));

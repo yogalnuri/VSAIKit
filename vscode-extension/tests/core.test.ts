@@ -43,6 +43,7 @@ import {
   ragDocumentText,
   requirementKey,
   safeRelativePath,
+  type RagSearchHit,
 } from '../src/domain/projects';
 import { parseProjectWorkflows, type ProjectWorkflow } from '../src/domain/workflows';
 import { readEnvFile } from '../src/infrastructure/envFile';
@@ -298,7 +299,6 @@ const bundle: ProjectBundle = {
     },
   ],
   workflows: [],
-  knowledge: [],
   providers: [{ kind: 'ollama', display_name: 'Ollama', base_url: null }],
 };
 
@@ -406,15 +406,6 @@ function completeBundle() {
     workflows: [
       { ...workflow, steps: workflow.steps.map((step) => ({ ...step, agent_ids: ['a1'] })) },
     ],
-    knowledge: [
-      {
-        id: 'k1',
-        agent_id: null,
-        source_name: 'manual.md',
-        content: 'Arquitectura de pagos',
-        chunk_index: 0,
-      },
-    ],
   };
 }
 
@@ -438,21 +429,13 @@ test('complete project snapshots retain runtime configuration and scoped knowled
   assert.equal(downloaded?.agents[0].requires_approval, true);
   assert.equal(downloaded?.prompts[0].user_prompt_template, 'Analiza {ticket}');
   assert.deepEqual(downloaded?.models, raw.models);
-  assert.deepEqual(downloaded?.knowledge, raw.knowledge);
   assert.deepEqual(await service.listWorkflows(), raw.workflows);
   await service.selectAgents(['a1']);
   await service.chatWithAgent('a1', [{ role: 'user', content: 'arquitectura' }], SELECTION);
   assert.equal(selectedModel, 'ollama/llama3');
   assert.match(system, /Instrucciones del agente/);
   assert.match(system, /# x/);
-  assert.match(system, /Arquitectura de pagos/);
   assert.throws(() => parseProjectBundle({ ...raw, models: [] }));
-  assert.throws(() =>
-    parseProjectBundle({ ...raw, knowledge: [{ ...raw.knowledge[0], agent_id: 'other' }] })
-  );
-  assert.throws(() =>
-    parseProjectBundle({ ...raw, knowledge: [{ ...raw.knowledge[0], agent_id: undefined }] })
-  );
 });
 
 test('split prompts use the project SYSTEM and agent USER with local overrides', async () => {
@@ -597,49 +580,6 @@ test('RAG access from the backend requires an HTTPS or localhost URL without cre
   );
 });
 
-test('chat searches downloaded knowledge locally and preserves agent scope', async () => {
-  const project = {
-    ...bundle,
-    knowledge: [
-      {
-        id: '1',
-        agent_id: null,
-        source_name: 'compartido.md',
-        content: 'Sistema de pagos',
-        chunk_index: 0,
-      },
-      {
-        id: '2',
-        agent_id: 'a1',
-        source_name: 'propio.md',
-        content: 'Pagos y arquitectura',
-        chunk_index: 0,
-      },
-      {
-        id: '3',
-        agent_id: 'otro',
-        source_name: 'privado.md',
-        content: 'Pagos secretos',
-        chunk_index: 0,
-      },
-    ],
-  };
-  let system = '';
-  const service = new ProjectsService(projectBackend(project), memoryStore(), {
-    chat: async (value) => {
-      system = value;
-      return 'ok';
-    },
-  });
-  await service.download('p1');
-  await service.install('docs');
-  await service.selectAgents(['a1']);
-  await service.chatWithAgent('a1', [{ role: 'user', content: 'Revisa pagos' }], SELECTION);
-  assert.match(system, /Sistema de pagos/);
-  assert.match(system, /Pagos y arquitectura/);
-  assert.doesNotMatch(system, /Pagos secretos/);
-});
-
 test('Genkit uses the assigned Ollama model and generation settings', async () => {
   const provider = new LocalGenkitProvider('fallback', origin);
   assert.equal(
@@ -690,6 +630,41 @@ test('chat requires a model chosen from the assigned providers', async () => {
 
 const SELECTION = { providerKind: 'ollama', modelId: 'llama3' };
 
+test('chat adds RAG fragments to the system prompt only for projects with a RAG', async () => {
+  const hits: RagSearchHit[] = [
+    { sourceName: 'pagos.md', chunkIndex: 2, content: 'Los pagos se reintentan dos veces.', score: 0.9 },
+  ];
+  const withRag: ProjectBundle = {
+    ...bundle,
+    rag: { id: 'r1', name: 'RAG demo', base_url: 'https://rag.example.test' },
+    project: { ...bundle.project, system_prompt_id: 'pr1' },
+  };
+  const searches: string[] = [];
+  let system = '';
+  const service = new ProjectsService(
+    {
+      ...projectBackend(withRag, hits),
+      searchRag: async (_projectId: string, query: string) => {
+        searches.push(query);
+        return hits;
+      },
+    },
+    memoryStore(),
+    {
+      chat: async (value) => {
+        system = value;
+        return 'ok';
+      },
+    }
+  );
+  await service.download('p1');
+  await service.install('docs');
+  await service.selectAgents(['a1']);
+  await service.chatWithAgent('a1', [{ role: 'user', content: 'pagos' }], SELECTION);
+  assert.deepEqual(searches, ['pagos']);
+  assert.match(system, /## Documentación del proyecto \(RAG\)\n\n### pagos\.md \(fragmento 2\)\nLos pagos/);
+});
+
 test('system text carries every text property of the agent', async () => {
   const withText: ProjectBundle = {
     ...bundle,
@@ -724,7 +699,7 @@ test('system text carries every text property of the agent', async () => {
   assert.match(system, /## Herramientas\ngrep/);
 });
 
-function projectBackend(project: ProjectBundle = bundle) {
+function projectBackend(project: ProjectBundle = bundle, ragHits: RagSearchHit[] = []) {
   return {
     listAccessible: async () => [],
     projectBundle: async () => project,
@@ -733,6 +708,8 @@ function projectBackend(project: ProjectBundle = bundle) {
       sourceName: fileName,
       chunksCreated: 1,
     }),
+    searchRag: async (_projectId: string, _query: string, _limit: number): Promise<RagSearchHit[]> =>
+      ragHits,
   };
 }
 

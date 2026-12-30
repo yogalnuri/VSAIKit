@@ -17,12 +17,9 @@ from app.identity.publications import router as publications_router
 from app.identity.skills import router as skills_router
 from app.identity.models import IdentityUser
 from app.identity.tokens import create_token
-from app.models import AgentConfig, KnowledgeChunk
-from app.infrastructure.knowledge import SqlAlchemyKnowledgeRepository
-from app.infrastructure.knowledge_publications import KnowledgePublicationStore, scope_id
+from app.models import AgentConfig
 from app.infrastructure.publications import PublicationStore
-from app.domain.knowledge import KnowledgeScope, EMBEDDING_DIMENSIONS, EMBEDDING_MODEL
-from app.domain.publication import PublicationConflict, sanitize_snapshot
+from app.domain.publication import sanitize_snapshot
 from tests.test_identity_configuration import config_sessions
 from tests.test_identity_accounts import identity_session
 
@@ -46,8 +43,6 @@ async def client_for(identity_session, config_sessions):
     app.dependency_overrides[get_db] = database
     for router in (configuration_router, skills_router, projects_router, publications_router):
         app.include_router(router, prefix="/api/v1")
-    from app.api.v1.knowledge import identity_router as knowledge_router
-    app.include_router(knowledge_router, prefix="/api/v1")
     from app.domain.publication import PublicationConflict
     from fastapi.responses import JSONResponse
     @app.exception_handler(PublicationConflict)
@@ -447,44 +442,6 @@ async def test_agent_publish_revalidates_staged_skill(identity_session, config_s
         assert (await client.get(publication)).json()["published_version"] == 1
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("scope_kind", ["global", "project", "agent"])
-async def test_rag_collection_multiple_edits_do_not_change_active(scope_kind, config_sessions):
-    async with config_sessions() as session:
-        from app.models.project import Project
-        project = Project(owner_id=uuid4(), name="Scope")
-        agent = AgentConfig(name="Scope", role="router", is_draft=False)
-        session.add_all([project, agent])
-        await session.commit()
-        scope = KnowledgeScope(project.id if scope_kind != "global" else None,
-                               agent.id if scope_kind == "agent" else None)
-        repository = SqlAlchemyKnowledgeRepository(session)
-        vector = [1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1)
-        session.add(KnowledgeChunk(source_name="old", content="Original", embedding=vector,
-                                   embedding_model=EMBEDDING_MODEL, project_id=scope.project_id, agent_id=scope.agent_id))
-        await session.commit()
-        await repository.add_chunks("new", ["New"], [vector], scope)
-        await repository.commit()
-        assert [item["content"] for item in await repository.search(vector, 10, scope)] == ["Original"]
-        assert await repository.delete_source("old", scope) == 1
-        await repository.add_chunks("second", ["Second"], [vector], scope)
-        await repository.commit()
-        status = await PublicationStore(session).status("knowledge", scope_id(scope))
-        assert status["published_version"] == 1 and status["draft_version"] == 2
-        assert status["draft_revision"] == 3
-        assert {item["source_name"] for item in await repository.sources(scope)} == {"new", "second"}
-        assert all("embedding" not in item for item in status["snapshot"]["documents"])
-        await repository.pending_chunks("new", scope)
-        await repository.commit()
-        assert len(await repository.search(vector, 10, scope)) == 1
-        with pytest.raises(PublicationConflict):
-            await KnowledgePublicationStore(session).publish(scope, 1)
-        await session.rollback()
-        await KnowledgePublicationStore(session).publish(scope, 3)
-        assert {item["content"] for item in await repository.search(vector, 10, scope)} == {"New", "Second"}
-        assert [item["version"] for item in await PublicationStore(session).versions("knowledge", scope_id(scope))] == [2, 1]
-
-
 def test_mcp_snapshot_redacts_nested_secrets_without_mutating_storage():
     snapshot = {"env_vars_json": {"TOKEN": "sensitive"}, "headers_json": {"Authorization": "Bearer secret"},
                 "args_json": ["sensitive"], "discovered_tools_json": [{"description": "Bearer secret"}]}
@@ -684,31 +641,6 @@ async def test_concurrent_edits_allow_only_one_revision(identity_session, config
 
 
 @pytest.mark.asyncio
-async def test_rag_api_status_sources_search_and_reindex(identity_session, config_sessions, monkeypatch):
-    monkeypatch.setattr("app.services.rag_service._embed_texts", lambda texts, **kwargs: [
-        [1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1) for _ in texts
-    ])
-    async with await client_for(identity_session, config_sessions) as client:
-        path = "/api/v1/knowledge"
-        assert (await client.get(path + "/publication")).json()["snapshot"] is None
-        for name in ("first", "second"):
-            assert (await client.post(path + "/ingest", json={"source_name": name, "content": name})).status_code == 201
-        status = (await client.get(path + "/publication")).json()
-        assert status["published_version"] is None and status["draft_version"] == 1 and status["draft_revision"] == 2
-        assert len((await client.get(path + "/sources")).json()) == 2
-        assert (await client.get(path + "/search", params={"q": "query"})).json() == []
-        published = await client.post(path + "/publication/publish", json={"expected_draft_revision": 2})
-        assert published.status_code == 200, published.text
-        assert len((await client.get(path + "/search", params={"q": "query"})).json()) == 2
-        assert (await client.delete(path + "/first")).status_code == 204
-        assert (await client.post(path + "/ingest", json={"source_name": "third", "content": "Third"})).status_code == 201
-        assert (await client.post(path + "/reindex", params={"source_name": "third"})).status_code == 200
-        assert len((await client.get(path + "/search", params={"q": "query"})).json()) == 2
-        status = (await client.get(path + "/publication")).json()
-        assert status["draft_version"] == 2 and status["draft_revision"] == 2
-
-
-@pytest.mark.asyncio
 async def test_draft_only_agents_rejected_by_execution_reads(identity_session, config_sessions):
     async with await client_for(identity_session, config_sessions) as client:
         agent = (await client.post("/api/v1/agents", json=await resource_payload("agents", config_sessions, True))).json()
@@ -736,29 +668,3 @@ async def test_publication_rejects_users_without_modify_permission(identity_sess
             assert (await client.post(publication + "/publish", headers=headers,
                                       json={"expected_draft_revision": 1})).status_code == 404
         assert (await client.get(publication)).json()["draft_revision"] == 1
-
-
-@pytest.mark.asyncio
-async def test_rag_assignment_stages_both_collections(config_sessions):
-    from app.models.project import Project
-    async with config_sessions() as session:
-        project = Project(owner_id=uuid4(), name="Scope")
-        session.add(project)
-        await session.commit()
-        target = KnowledgeScope(project.id)
-        repository = SqlAlchemyKnowledgeRepository(session)
-        vector = [1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1)
-        session.add(KnowledgeChunk(source_name="move", content="Content", embedding=vector,
-                                   embedding_model=EMBEDDING_MODEL))
-        await session.commit()
-        assert await repository.assign_source("move", target) == 1
-        await repository.commit()
-        assert len(await repository.search(vector, 10, KnowledgeScope())) == 1
-        assert await repository.search(vector, 10, target) == []
-        assert await repository.sources(KnowledgeScope()) == []
-        assert len(await repository.sources(target)) == 1
-        await KnowledgePublicationStore(session).publish(target, 1)
-        assert len(await repository.search(vector, 10, target)) == 1
-        assert len(await repository.search(vector, 10, KnowledgeScope())) == 1
-        await KnowledgePublicationStore(session).publish(KnowledgeScope(), 1)
-        assert await repository.search(vector, 10, KnowledgeScope()) == []

@@ -7,8 +7,8 @@ function Code({ value }: { value: unknown }) {
   return <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-3 text-sm text-slate-100">{text(value)}</pre>;
 }
 
-export function PlaygroundOutput({ architect, developer, route, knowledge }: {
-  architect: unknown; developer: unknown; route: unknown; knowledge: unknown;
+export function PlaygroundOutput({ architect, developer, route }: {
+  architect: unknown; developer: unknown; route: unknown;
 }) {
   const design = record(architect);
   const code = record(developer);
@@ -17,7 +17,6 @@ export function PlaygroundOutput({ architect, developer, route, knowledge }: {
   return (
     <div className="space-y-6">
       {route != null && <section><h3 className="font-semibold">Clasificación</h3><Code value={JSON.stringify(route, null, 2)} /></section>}
-      {knowledge != null && <section><h3 className="font-semibold">Conocimiento</h3><Code value={typeof knowledge === 'string' ? knowledge : JSON.stringify(knowledge, null, 2)} /></section>}
       {design && <section className="space-y-3">
         <h3 className="font-semibold">Diseño técnico</h3>
         <p className="whitespace-pre-wrap">{text(design.summary)}</p>

@@ -157,3 +157,20 @@ def test_console_lists_and_reads_documents_with_read_token() -> None:
         assert client.get("/v1/sources").status_code == 401
         page = client.get("/")
         assert page.status_code == 200 and "Argos RAG" in page.text
+
+
+def test_activity_and_stats_are_readable_and_never_store_query_text() -> None:
+    with make_client() as client:
+        write = {"Authorization": f"Bearer {make_token('write')}"}
+        read = {"Authorization": f"Bearer {make_token('read')}"}
+        client.post("/v1/documents", json={"source_name": "a.md", "content": "hola"}, headers=write)
+        client.post("/v1/search", json={"query": "secreto-de-proyecto", "limit": 3}, headers=read)
+
+        stats = client.get("/v1/stats", headers=read).json()
+        assert stats == {"documents": 1, "chunks": 1, "embedding_model": "model-a", "dimensions": 3}
+
+        events = client.get("/v1/activity", headers=read).json()["events"]
+        assert [e["action"] for e in events] == ["search", "ingest"]
+        assert events[1]["source_name"] == "a.md"
+        assert "secreto-de-proyecto" not in str(events)
+        assert client.get("/v1/activity").status_code == 401

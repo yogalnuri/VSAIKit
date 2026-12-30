@@ -158,7 +158,7 @@ Para guardar un borrador se requiere como mínimo:
 - Proyecto: nombre.
 - Servidor MCP: nombre, transporte y comando o URL válida; el transporte tiene un valor inicial.
 - Flujo: nombre, agente principal y al menos un paso con nombre y agente asignado.
-- Documento de conocimiento: ámbito autorizado y archivo UTF-8 no vacío, `.md` o `.txt`, de hasta 2 MiB.
+- RAG: nombre y URL válida (`http` o `https`, sin credenciales).
 
 Los valores opcionales que se rellenen también deben ser válidos. La publicación
 puede exigir datos adicionales, como instrucciones para prompts y skills.
@@ -282,10 +282,10 @@ no están implementados.**
 La extensión descarga las definiciones, pero después de instalar muestra solo
 el chat; los flujos se consultan y configuran en el panel web.
 
-La descarga guarda en `.argos/bundle.json` la configuración autorizada y los
-fragmentos de conocimiento del proyecto. El chat consulta esos fragmentos por
-coincidencia de palabras y respeta su ámbito de agente; no es búsqueda semántica.
-La copia puede contener información sensible: no la subas a control de versiones
+La descarga guarda en `.argos/bundle.json` la configuración autorizada del proyecto.
+Si el proyecto tiene RAG asignado, el chat busca en él con el último mensaje y añade
+los fragmentos más relevantes al prompt de sistema del agente. Si el RAG no responde,
+el mensaje falla con el motivo y no se envía sin contexto. La copia puede contener información sensible: no la subas a control de versiones
 y elimínala cuando corresponda. Para actualizarla, elimina el proyecto local y
 vuelve a descargarlo; también se borrarán los prompts modificados localmente.
 Puedes eliminar el proyecto mediante **AI Delivery: Eliminar proyecto local**
@@ -302,41 +302,25 @@ La temperatura del agente se envía a los proveedores compatibles. La restricci�
 modelo de Anthropic». Los demás proveedores la reciben, incluidos los modelos Claude servidos por otros
 proveedores como OpenRouter.
 
-### 2.6. Documentación y búsqueda
+### 2.6. Documentación y búsqueda (RAG)
 
-En **Knowledge (RAG)**:
+La documentación no vive en el backend. Cada RAG es un servicio propio con su
+base vectorial y su consola web, que se despliega aparte (ver `rag-service/README.md`).
 
-1. Selecciona **Proyecto del conocimiento**. Los gestores solo pueden usar sus
-   proyectos; los administradores también pueden gestionar el corpus global.
-2. Opcionalmente elige un **Agente del conocimiento** asignado al proyecto.
-   Los documentos sin agente se comparten dentro del proyecto; la búsqueda de
-   un agente recupera esos documentos y los suyos, no los de otros agentes.
-3. En **Subir documentación**, elige un archivo `.md` o `.txt` UTF-8 de hasta
-   2 MiB y pulsa **Ingerir documento** para añadirlo al borrador del corpus.
-4. Puedes añadir o retirar varios documentos antes de **Publicar vN**.
-   Se publica el conjunto del ámbito seleccionado, no cada documento por separado.
-   **Ingerir y publicar corpus** ingiere el archivo y, previa confirmación,
-   publica todos los cambios pendientes de ese ámbito. Si falla la publicación,
-   el documento permanece en el borrador.
-5. En **Búsqueda semántica**, escribe una consulta y pulsa **Buscar**: se usa
-   la versión publicada, no los documentos pendientes.
-6. **Eliminar documento** prepara la retirada de sus fragmentos en ese ámbito;
-   sigue disponible en la publicación actual hasta publicar el borrador.
+1. En el panel web, **RAG** define los servidores RAG (nombre y URL) y los asigna
+   a los proyectos. El backend solo guarda esa URL y emite tokens de corta duración
+   para el proyecto; nunca llama al RAG.
+2. Abre la URL del RAG en el navegador para ver sus pestañas **Documentos**,
+   **Búsqueda** y **Actividad** (estadísticas, documentos, consultas y eventos de ingesta).
+3. La búsqueda de la consola usa el contenido ya ingerido. Los eventos de
+   **Actividad** no guardan el texto de las consultas.
 
-Volver a subir un archivo añade fragmentos: no sustituye los anteriores. La
-primera ingestión o búsqueda descarga el modelo multilingüe de FastEmbed
-(incluye español) y puede tardar más; necesita acceso a la red durante esa
-descarga. Después los embeddings se generan localmente.
+El log de actividad vive en memoria: se pierde al reiniciar el servicio. Para el
+historial completo usa `docker compose logs`.
 
-Los documentos anteriores se conservan en el corpus global, accesible solo a
-administradores. Sus vectores incompatibles no se usan hasta pulsar
-**Reindexar en multilingüe**. Para asociarlos a un proyecto, selecciona el
-**Proyecto de destino para documentos globales** y pulsa **Mover al proyecto**;
-revisa y publica los ámbitos afectados para aplicar el traslado.
-
-La API de ejecución admite `project_id` para usar el RAG de ese proyecto. Su
-agente Knowledge debe estar asignado y autorizado. Omitirlo conserva el flujo
-estándar de los clientes existentes; no selecciona un proyecto automáticamente.
+La primera ingestión o búsqueda descarga el modelo multilingüe de embeddings y
+puede tardar más. Si no hay GPU, define `RAG_EMBEDDING_DEVICE=cpu` en el `.env`
+del RAG.
 
 ### 2.7. Ejecuciones
 
@@ -444,7 +428,7 @@ desconexión SSE posterior al inicio no se reenvía automáticamente a Ollama.
 | No puedo iniciar sesión | Que el backend esté en marcha, la URL sea correcta y las credenciales coincidan con el usuario existente. Consulta los logs del backend. |
 | El modelo falla o devuelve un error de autenticación | Que la clave esté configurada en `.env`, el backend se haya recreado y el modelo asignado corresponda al proveedor. |
 | Ollama no responde | Que el servidor esté ejecutándose y que el modelo seleccionado esté descargado. La URL del backend Docker y la de la extensión pueden ser distintas. |
-| La búsqueda de conocimiento falla la primera vez | Comprueba la conexión para descargar el modelo FastEmbed y revisa los logs del backend. |
+| La búsqueda de conocimiento falla | Comprueba que el RAG esté `ready` en `/readyz` y que el proyecto tenga asignada su URL. Revisa los logs del servicio RAG. |
 | La ejecución se interrumpe | Consulta su estado e historial en la PWA móvil antes de reintentar para evitar duplicarla. |
 | No puedo aplicar un parche | Reabre el diff; comprueba que la ruta está en el workspace, que el archivo no ha cambiado y que el bloque de búsqueda aparece una sola vez. |
 | La extensión no aparece | Comprueba la instalación del VSIX, recarga VS Code y busca **AI Delivery** en la barra de actividad o en la paleta de comandos. |

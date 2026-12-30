@@ -193,17 +193,7 @@ test('SSO browser routes preserve the transaction and reject cross-origin starts
     path: `/api/v1/publications/agents/${resourceId}/publish`,
     body: { expected_draft_revision: 3 }, authorization: 'Bearer header.payload.signature',
   });
-  const corpusPublish = await fetch(`${origin}/api/backend/knowledge/publication/publish?project_id=${resourceId}`, {
-    method: 'POST', headers: { origin, cookie: adminCookie, 'content-type': 'application/json' },
-    body: JSON.stringify({ expected_draft_revision: 5 }),
-  });
-  assert.equal(corpusPublish.status, 200);
-  assert.equal(publicationRequest.path, `/api/v1/knowledge/publication/publish?project_id=${resourceId}`);
-  assert.equal(publicationRequest.body.expected_draft_revision, 5);
-  const corpusHistory = await fetch(`${origin}/api/backend/knowledge/publication/versions?project_id=${resourceId}`,
-    { headers: { cookie: adminCookie } });
-  assert.equal(corpusHistory.status, 200);
-  assert.equal((await corpusHistory.json())[0].version, 1);
+  assert.equal(publicationRequest.path, `/api/v1/publications/agents/${resourceId}/publish`);
   assert.equal((await fetch(`${origin}/api/backend/publications/agents/${resourceId}/publish`, {
     method: 'POST', headers: { origin: 'https://attacker.example', cookie: adminCookie, 'content-type': 'application/json' },
     body: '{}',

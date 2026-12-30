@@ -4,7 +4,7 @@ import { useResource } from '@/components/configuration-common';
 import type { Role } from '@/application/configuration';
 import { RagDefinitionsPanel } from '@/components/rag-definitions-panel';
 
-export function KnowledgePanel({ role = 'developer' }: { role?: Role }) {
+export function RagsPanel({ role = 'developer' }: { role?: Role }) {
   const projects = useResource({ kind: 'list', resource: 'projects' });
 
   return (

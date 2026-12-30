@@ -34,7 +34,7 @@ export function Sidebar({ name, email, canChangePassword, canViewSkills, isAdmin
     }
   }
 
-  const visibleSections = sections.filter((item) => !['/projects', '/knowledge'].includes(item.path) || isAdministrator || canManageGroups);
+  const visibleSections = sections.filter((item) => !['/projects', '/rags'].includes(item.path) || isAdministrator || canManageGroups);
   const renderSection = ({ path, label, icon: Icon }: (typeof sections)[number]) => (
     <Link
       key={path} href={path} aria-current={pathname === path ? 'page' : undefined}

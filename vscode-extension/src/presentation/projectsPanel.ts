@@ -342,7 +342,7 @@ export class ProjectsPanel {
       project: bundle.project,
       projects: [],
       chats,
-      rag: bundle.rag ? { name: bundle.rag.name, sources: new Set((bundle.knowledge ?? []).map((chunk) => chunk.source_name)).size } : null,
+      rag: bundle.rag ? { name: bundle.rag.name } : null,
     };
     const installation = bundle.installation;
     const pending = new Set(

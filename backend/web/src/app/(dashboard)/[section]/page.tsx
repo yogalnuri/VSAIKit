@@ -1,18 +1,18 @@
 import { notFound, redirect } from 'next/navigation';
 
 import { AgentsPanel } from '@/components/agents-panel';
-import { KnowledgePanel } from '@/components/knowledge-panel';
 import { MCPPanel } from '@/components/mcp-panel';
 import { LLMProvidersPanel } from '@/components/llm-providers-panel';
 import { PromptsPanel } from '@/components/prompts-panel';
 import { ProjectsPanel } from '@/components/projects-panel';
+import { RagsPanel } from '@/components/rags-panel';
 import { BackendUnavailable } from '@/components/backend-unavailable';
 import { sections } from '@/components/navigation';
 import { currentUser, type User } from '@/lib/session';
 
 const panels = {
   agents: AgentsPanel, prompts: PromptsPanel, providers: LLMProvidersPanel,
-  mcp: MCPPanel, knowledge: KnowledgePanel,
+  mcp: MCPPanel, rags: RagsPanel,
   projects: ProjectsPanel,
 };
 
@@ -29,7 +29,7 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
     return <BackendUnavailable />;
   }
   if (!user) redirect('/login');
-  if (['projects', 'knowledge'].includes(section) && user.role !== 'administrator' && user.role !== 'manager') notFound();
+  if (['projects', 'rags'].includes(section) && user.role !== 'administrator' && user.role !== 'manager') notFound();
   const Icon = current.icon;
   return (
     <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
@@ -47,7 +47,7 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
         section === 'prompts' ? <PromptsPanel role={user.role ?? 'developer'} /> :
         section === 'providers' ? <LLMProvidersPanel role={user.role ?? 'developer'} /> :
         section === 'mcp' ? <MCPPanel role={user.role ?? 'developer'} /> :
-        section === 'knowledge' ? <KnowledgePanel role={user.role ?? 'developer'} /> : <Panel />}</div>
+        section === 'rags' ? <RagsPanel role={user.role ?? 'developer'} /> : <Panel />}</div>
     </div>
   );
 }

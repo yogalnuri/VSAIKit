@@ -8,10 +8,10 @@ import { record, text, type WorkflowEvent } from '@/application/playground';
 
 type View = {
   id: string; status: string; events: WorkflowEvent[]; role: string;
-  architect: unknown; developer: unknown; route: unknown; knowledge: unknown;
+  architect: unknown; developer: unknown; route: unknown;
   tokens: number; cost: number;
 };
-const empty: View = { id: '', status: 'idle', events: [], role: '', architect: null, developer: null, route: null, knowledge: null, tokens: 0, cost: 0 };
+const empty: View = { id: '', status: 'idle', events: [], role: '', architect: null, developer: null, route: null, tokens: 0, cost: 0 };
 
 function applyEvent(view: View, event: WorkflowEvent): View {
   const next = { ...view, id: event.execution_id || view.id, events: [...view.events, event] };
@@ -28,12 +28,10 @@ function applyEvent(view: View, event: WorkflowEvent): View {
       next.architect = output.architect_proposal;
       next.developer = output.developer_proposal;
       next.route = output.route_decision;
-      next.knowledge = output.knowledge_summary;
     }
   } else if (event.event === 'error') next.status = 'failed';
   else if (event.event === 'node_completed') {
     if (event.node === 'router') next.route = event.output;
-    if (event.node === 'knowledge') next.knowledge = event.output;
     if (event.node === 'architect') next.architect = event.output;
     if (event.node === 'developer') next.developer = event.output;
   }
@@ -67,7 +65,7 @@ export function Playground() {
     setView({
       id: execution.id, status: execution.status, events, role: text(state?.pending_role),
       architect: state?.architect_proposal, developer: state?.developer_proposal,
-      route: state?.route_decision, knowledge: state?.knowledge_summary,
+      route: state?.route_decision,
       tokens: execution.total_tokens, cost: execution.estimated_cost_usd,
     });
   }
@@ -161,6 +159,6 @@ export function Playground() {
       </div>
       <p className="text-sm">El rechazo puede detener el flujo o solicitar una nueva propuesta, según el agente.</p>
     </section>}
-    <PlaygroundOutput architect={view.architect} developer={view.developer} route={view.route} knowledge={view.knowledge} />
+    <PlaygroundOutput architect={view.architect} developer={view.developer} route={view.route} />
   </div>;
 }

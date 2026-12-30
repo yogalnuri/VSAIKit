@@ -96,16 +96,6 @@ function allowed(method: string, parts: string[]): boolean {
       (resource === 'mcp-servers' && action === 'discover')
     );
   }
-  if (resource === 'knowledge') {
-    if (id === 'publication') return (parts.length === 2 && method === 'GET') ||
-      (parts.length === 3 && ((action === 'publish' && method === 'POST') ||
-        (action === 'versions' && method === 'GET')));
-    if (method === 'DELETE' && parts.length >= 2) return true;
-    return parts.length === 2 && (
-      (['ingest', 'reindex', 'assign'].includes(id) && method === 'POST') ||
-      (['search', 'sources'].includes(id) && method === 'GET')
-    );
-  }
   return false;
 }
 

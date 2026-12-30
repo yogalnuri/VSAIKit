@@ -1,6 +1,6 @@
 """Validation of execution trace access policy and resource provenance."""
 
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
 from app.domain.authorization import ResourceType

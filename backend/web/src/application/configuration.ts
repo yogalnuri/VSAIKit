@@ -1,4 +1,4 @@
-import type { Agent, KnowledgeResult, KnowledgeScope, KnowledgeSource, LLMProvider, LLMProviderModel, MCPRegistryServer, MCPServer, MCPTool, Prompt } from '@/domain/configuration';
+import type { Agent, LLMProvider, LLMProviderModel, MCPRegistryServer, MCPServer, MCPTool, Prompt } from '@/domain/configuration';
 import type { Resource } from '@/domain/resources';
 import type { Project } from '@/domain/projects';
 import type { Publication, PublicationKind, PublicationResources, PublishedVersion, InstallationPreview } from '@/domain/publications';
@@ -9,16 +9,14 @@ export type GroupResourceKind = 'agent' | 'prompt' | 'mcp' | 'skill' | 'project'
 export type Query =
   | { kind: 'list'; resource: ResourceKind | 'llm-providers' | 'mcp-servers' | 'projects' | 'groups' | 'users' | 'rags' }
   | { kind: 'mcp-page'; page: number; pageSize: number; group: 'local' | 'remote' | 'unconfigured'; query: string }
-  | { kind: 'mcp-status' }
-  | { kind: 'knowledge-sources'; scope: KnowledgeScope };
+  | { kind: 'mcp-status' };
 export type Skill = Resource & { name: string; title: string; is_active: boolean };
 export type MCPPage = { items: MCPRegistryServer[]; total: number; page: number; page_size: number; kind: 'local' | 'remote' | 'unconfigured'; query: string };
 export type MCPStatus = { synced_at: string | null; last_error: string | null };
 type Lists = { agents: (Agent & Resource)[]; prompts: (Prompt & Resource)[]; skills: Skill[];
   'llm-providers': LLMProvider[]; 'mcp-servers': MCPServer[]; projects: Project[]; groups: Group[]; users: Account[]; rags: RagDefinition[] };
 export type QueryResult<Q extends Query> = Q extends { kind: 'list'; resource: infer R extends keyof Lists } ? Lists[R] :
-  Q extends { kind: 'mcp-page' } ? MCPPage : Q extends { kind: 'mcp-status' } ? MCPStatus :
-  Q extends { kind: 'knowledge-sources' } ? KnowledgeSource[] : never;
+  Q extends { kind: 'mcp-page' } ? MCPPage : Q extends { kind: 'mcp-status' } ? MCPStatus : never;
 export type Trash = { id: string; kind: ResourceKind; name: string; expires_at: string; restorable: boolean };
 export type TrashEmptyResult = { deleted: number; blocked: { id: string; name: string; reason: string }[] };
 export type MCPChanges = Pick<MCPServer, 'name' | 'transport_type' | 'command_or_url' | 'args_json' | 'env_vars_json' | 'enabled_tools_json' | 'is_active'> & {
@@ -50,13 +48,10 @@ export interface ConfigurationPort {
   publishedVersions(kind: PublicationKind, id: string): Promise<PublishedVersion[]>;
   projectInstallationPreview(id: string): Promise<InstallationPreview>;
   publish(kind: PublicationKind, id: string, draftRevision: number): Promise<void>;
-  knowledgePublication(scope: KnowledgeScope): Promise<Publication>;
   ragDefinitions(): Promise<RagDefinition[]>;
   createRagDefinition(input: RagDefinitionInput): Promise<RagDefinition>;
   updateRagDefinition(id: string, input: RagDefinitionInput): Promise<RagDefinition>;
   assignProjectRag(projectId: string, ragId: string | null): Promise<void>;
-  knowledgePublishedVersions(scope: KnowledgeScope): Promise<PublishedVersion[]>;
-  publishKnowledge(scope: KnowledgeScope, draftRevision: number): Promise<void>;
   identityProviders(): Promise<IdentityProviders>;
   saveIdentityProvider(id: string | undefined, changes: IdentityProviderChanges): Promise<void>;
   load<Q extends Query>(query: Q): Promise<QueryResult<Q>>;
@@ -79,11 +74,6 @@ export interface ConfigurationPort {
   saveMCP(id: string | undefined, changes: MCPChanges): Promise<void>;
   discoverMCP(id: string): Promise<MCPTool[]>;
   removeMCP(id: string): Promise<void>;
-  ingest(file: File, scope?: KnowledgeScope): Promise<{ source_name: string; chunks_created: number }>;
-  searchKnowledge(query: string, scope?: KnowledgeScope): Promise<KnowledgeResult[]>;
-  removeKnowledge(source: string, scope?: KnowledgeScope): Promise<void>;
-  reindexKnowledge(source: string, scope: KnowledgeScope): Promise<{ source_name: string; chunks_created: number }>;
-  assignKnowledge(source: string, scope: KnowledgeScope): Promise<{ source_name: string; chunks_created: number }>;
   removeResource(kind: ResourceKind, id: string): Promise<void>;
   trash(): Promise<Trash[]>;
   restore(kind: ResourceKind, id: string): Promise<void>;

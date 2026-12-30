@@ -1,16 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { KnowledgeScope } from '@/domain/configuration';
-import type { Publication, PublicationKind, PublishedVersion } from '@/domain/publications';
+import type { PublicationKind, PublishedVersion, Publication } from '@/domain/publications';
 import { message } from '@/application/configuration';
 import { Notice } from '@/components/configuration-common';
 import { PublicationBadge } from '@/components/publication-badge';
 import { useServices } from '@/components/services-context';
 import { Button } from '@/components/ui/button';
 
-export function PublicationControls({ kind, id, scope, refresh = 0, disabled = false, canPublish = true, onPublished }: {
-  kind: PublicationKind | 'knowledge'; id?: string; scope?: KnowledgeScope; refresh?: number;
+export function PublicationControls({ kind, id, refresh = 0, disabled = false, canPublish = true, onPublished }: {
+  kind: PublicationKind; id?: string; refresh?: number;
   disabled?: boolean; canPublish?: boolean; onPublished: () => Promise<void> | void;
 }) {
   const { configuration } = useServices();
@@ -18,21 +17,17 @@ export function PublicationControls({ kind, id, scope, refresh = 0, disabled = f
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [versions, setVersions] = useState<PublishedVersion[]>();
-  const projectId = scope?.project_id;
-  const agentId = scope?.agent_id;
   useEffect(() => {
     let active = true;
-    const request = kind === 'knowledge'
-      ? configuration.knowledgePublication({ project_id: projectId, agent_id: agentId })
-      : id ? configuration.publication(kind, id) : Promise.reject(new Error('Falta el recurso de publicación.'));
+    const request = id ? configuration.publication(kind, id) : Promise.reject(new Error('Falta el recurso de publicación.'));
     request.then((value) => {
       if (active) { setStatus(value); setError(''); setVersions(undefined); }
     }).catch((reason: unknown) => { if (active) { setStatus(undefined); setError(message(reason)); } });
     return () => { active = false; };
-  }, [configuration, kind, id, projectId, agentId, refresh]);
+  }, [configuration, kind, id, refresh]);
 
   async function publish() {
-    if (!status || status.draft_revision === null) return;
+    if (!id || !status || status.draft_revision === null) return;
     let review = '';
     if (kind === 'mcp-servers') {
       const installCommand = (status.snapshot as { install_command?: string } | null)?.install_command;
@@ -48,10 +43,8 @@ export function PublicationControls({ kind, id, scope, refresh = 0, disabled = f
     if (!window.confirm(`¿Publicar v${status.draft_version}? Sustituirá a la versión activa para los nuevos usos.${review}`)) return;
     setBusy(true); setError('');
     try {
-      if (kind === 'knowledge') await configuration.publishKnowledge(scope ?? {}, status.draft_revision);
-      else if (id) await configuration.publish(kind, id, status.draft_revision);
-      const next = kind === 'knowledge' ? await configuration.knowledgePublication(scope ?? {}) :
-        id ? await configuration.publication(kind, id) : undefined;
+      await configuration.publish(kind, id, status.draft_revision);
+      const next = await configuration.publication(kind, id);
       setStatus(next); setVersions(undefined);
       await onPublished();
     } catch (reason) { setError(message(reason)); }
@@ -66,8 +59,7 @@ export function PublicationControls({ kind, id, scope, refresh = 0, disabled = f
     }
     setBusy(true); setError('');
     try {
-      if (kind === 'knowledge') setVersions(await configuration.knowledgePublishedVersions(scope ?? {}));
-      else if (id) setVersions(await configuration.publishedVersions(kind, id));
+      if (id) setVersions(await configuration.publishedVersions(kind, id));
       else throw new Error('Falta el recurso de publicación.');
     }
     catch (reason) { setError(message(reason)); }

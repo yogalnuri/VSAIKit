@@ -395,10 +395,10 @@ test('session protects navigation and keeps the JWT in an HttpOnly cookie', { ti
     assert.equal(response.status, 200, route);
     assert.doesNotMatch(await response.text(), /Disponible en una próxima tarea/);
   }
-  assert.equal((await fetch(`${origin}/knowledge`, { headers: { cookie: identityCookie } })).status, 404);
-  const knowledge = await fetch(`${origin}/knowledge`, { headers: { cookie: adminCookie } });
-  assert.equal(knowledge.status, 200);
-  assert.doesNotMatch(await knowledge.text(), /Disponible en una próxima tarea/);
+  assert.equal((await fetch(`${origin}/rags`, { headers: { cookie: identityCookie } })).status, 404);
+  const rags = await fetch(`${origin}/rags`, { headers: { cookie: adminCookie } });
+  assert.equal(rags.status, 200);
+  assert.doesNotMatch(await rags.text(), /Disponible en una próxima tarea/);
   const proxied = await fetch(`${origin}/api/backend/models`, {
     headers: { cookie: cookieHeader, authorization: 'Bearer attacker-token' },
   });

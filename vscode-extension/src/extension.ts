@@ -137,6 +137,11 @@ export function activate(context: vscode.ExtensionContext): void {
         const access = await new BackendProvider(origin(), token).ragAccess(projectId);
         return new RagClient().ingest(access, fileName, content);
       }),
+    searchRag: (projectId, query, limit) =>
+      withSession(async (token) => {
+        const access = await new BackendProvider(origin(), token).ragAccess(projectId);
+        return new RagClient().search(access, query, limit);
+      }),
   };
   const service = new ProjectsService(
     backend,
