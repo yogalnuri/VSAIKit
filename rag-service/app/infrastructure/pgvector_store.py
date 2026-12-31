@@ -2,7 +2,7 @@
 
 import psycopg
 
-from app.application.ports import Chunk, Hit, SourceSummary
+from app.application.ports import Chunk, Hit, SourceSummary, StoredVector
 
 SCHEMA = "rag"
 
@@ -81,6 +81,18 @@ class PgVectorStore:
                 (literal, literal, limit),
             ).fetchall()
         return [Hit(source_name=r[0], chunk_index=r[1], content=r[2], score=float(r[3])) for r in rows]
+
+    def stored_vectors(self, limit: int) -> list[StoredVector]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT source_name, chunk_index, embedding::text FROM {SCHEMA}.chunks "
+                "ORDER BY source_name, chunk_index LIMIT %s",
+                (limit,),
+            ).fetchall()
+        return [
+            StoredVector(source_name=r[0], chunk_index=r[1], vector=[float(x) for x in r[2].strip("[]").split(",")])
+            for r in rows
+        ]
 
 
 def _literal(vector: list[float]) -> str:

@@ -36,7 +36,7 @@ class StartRequest(BaseModel):
     provider: str = Field(max_length=32)
     mode: Literal["login", "link", "activate"]
     token: str | None = Field(default=None, min_length=1, max_length=256)
-    client: Literal["web", "native"] = "web"
+    client: Literal["web", "native", "rag"] = "web"
     code_challenge: str | None = Field(default=None, min_length=43, max_length=128, pattern=PKCE_PATTERN)
     return_uri: str | None = Field(default=None, max_length=512)
 
@@ -48,7 +48,7 @@ class CallbackRequest(BaseModel):
     code: str = Field(min_length=1, max_length=4096)
 
 
-class NativeExchangeRequest(BaseModel):
+class ExchangeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: str = Field(min_length=1, max_length=4096)
     code_verifier: str = Field(min_length=43, max_length=128, pattern=PKCE_PATTERN)
@@ -85,6 +85,10 @@ def _loopback_uri(value: str) -> bool:
             and not parsed.username and not parsed.password and not parsed.fragment)
 
 
+def _rag_return_uris() -> set[str]:
+    return {uri.strip() for uri in settings.SSO_RAG_RETURN_URIS.split(",") if uri.strip()}
+
+
 @router.post("/start")
 async def start(payload: StartRequest, request: Request, response: Response, session: Session):
     response.headers["Cache-Control"] = "no-store"
@@ -92,10 +96,13 @@ async def start(payload: StartRequest, request: Request, response: Response, ses
     if provider is None:
         raise HTTPException(status_code=404, detail="SSO provider unavailable")
     native = None
-    if payload.client == "native":
-        if payload.mode != "login" or payload.code_challenge is None or payload.return_uri is None \
-                or not _loopback_uri(payload.return_uri):
+    if payload.client in ("native", "rag"):
+        if payload.mode != "login" or payload.code_challenge is None or payload.return_uri is None:
             raise HTTPException(status_code=400, detail="Invalid native SSO request")
+        if payload.client == "native" and not _loopback_uri(payload.return_uri):
+            raise HTTPException(status_code=400, detail="Invalid native SSO request")
+        if payload.client == "rag" and payload.return_uri not in _rag_return_uris():
+            raise HTTPException(status_code=400, detail="RAG return URI not allowed")
         native = (payload.code_challenge, payload.return_uri)
     elif payload.code_challenge is not None or payload.return_uri is not None:
         raise HTTPException(status_code=400, detail="Native fields not allowed for web clients")
@@ -113,7 +120,7 @@ async def start(payload: StartRequest, request: Request, response: Response, ses
     try:
         url, transaction = await sso_gateway().start(
             provider, payload.mode, str(user.id) if user else None,
-            user.token_version if user else None, activation, native,
+            user.token_version if user else None, activation, native, payload.client,
         )
     except SsoProviderError as exc:
         logger.warning("SSO discovery failed for provider %s", provider.id)
@@ -178,22 +185,21 @@ async def callback(payload: CallbackRequest, response: Response, session: Sessio
         raise HTTPException(status_code=401, detail="Account unavailable") from exc
     user = users.loaded_user(user_id)
     if native is not None:
-        code = issue_native_code(str(user_id), user.token_version, native["challenge"])
-        return {"mode": "native", "code": code, "return_uri": native["return_uri"]}
+        code = issue_native_code(str(user_id), user.token_version, native["challenge"], native["client"])
+        return {"mode": "native", "code": code, "return_uri": native["return_uri"], "client": native["client"]}
     return {"mode": "login", "token_type": "bearer", "scope": "configuration",
             "access_token": create_token(user, "access", "configuration", "sso")}
 
 
-@router.post("/native/exchange")
-async def native_exchange(payload: NativeExchangeRequest, response: Response, session: Session):
-    response.headers["Cache-Control"] = "no-store"
+async def _redeem_native_code(payload: ExchangeRequest, session: Session, client: str):
     try:
         code = read_native_code(payload.code)
         user_id = UUID(code["sub"])
         version = code["version"]
     except (jwt.PyJWTError, KeyError, TypeError, ValueError) as exc:
         raise HTTPException(status_code=401, detail="SSO code invalid") from exc
-    if type(version) is not int or not hmac.compare_digest(code.get("challenge", ""), pkce_challenge(payload.code_verifier)):
+    if code.get("client", "native") != client or type(version) is not int \
+            or not hmac.compare_digest(code.get("challenge", ""), pkce_challenge(payload.code_verifier)):
         raise HTTPException(status_code=401, detail="SSO code invalid")
     service, users = identity_management(session)
     try:
@@ -203,8 +209,23 @@ async def native_exchange(payload: NativeExchangeRequest, response: Response, se
     user = users.loaded_user(user_id)
     if user.token_version != version:
         raise HTTPException(status_code=401, detail="SSO code invalid")
+    return user
+
+
+@router.post("/native/exchange")
+async def native_exchange(payload: ExchangeRequest, response: Response, session: Session):
+    response.headers["Cache-Control"] = "no-store"
+    user = await _redeem_native_code(payload, session, "native")
     return {"token_type": "bearer", "scope": "configuration",
             "access_token": create_token(user, "access", "configuration", "sso")}
+
+
+@router.post("/rag/exchange")
+async def rag_exchange(payload: ExchangeRequest, response: Response, session: Session):
+    response.headers["Cache-Control"] = "no-store"
+    user = await _redeem_native_code(payload, session, "rag")
+    return {"token_type": "bearer", "scope": "execution",
+            "access_token": create_token(user, "access", "execution", "sso")}
 
 
 @router.get("/bindings")

@@ -6,11 +6,13 @@ import { ssoFailureDestination } from '@/lib/sso';
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost']);
 
 // Native clients (mobile, VS Code) receive the one-time code on a loopback listener they own.
-function loopbackReturnUri(value: string): URL | null {
+// The RAG console is a web origin whose callback URI the backend has already allowlisted.
+function returnUri(value: string, client: string): URL | null {
   try {
     const url = new URL(value);
-    if (url.protocol !== 'http:' || !LOOPBACK_HOSTS.has(url.hostname) || !url.port ||
-        url.username || url.password || url.hash) return null;
+    if (url.username || url.password || url.hash) return null;
+    if (client === 'rag') return url.protocol === 'http:' || url.protocol === 'https:' ? url : null;
+    if (url.protocol !== 'http:' || !LOOPBACK_HOSTS.has(url.hostname) || !url.port) return null;
     return url;
   } catch {
     return null;
@@ -44,11 +46,13 @@ export async function GET(request: NextRequest) {
     }
     if (data.mode === 'native') {
       if (!('code' in data) || typeof data.code !== 'string' || !('return_uri' in data) ||
-          typeof data.return_uri !== 'string') throw new Error('Invalid native SSO result');
-      const returnUri = loopbackReturnUri(data.return_uri);
-      if (!returnUri) throw new Error('Invalid native return URI');
-      returnUri.searchParams.set('code', data.code);
-      destination = returnUri.toString();
+          typeof data.return_uri !== 'string' || !('client' in data) || typeof data.client !== 'string') {
+        throw new Error('Invalid native SSO result');
+      }
+      const target = returnUri(data.return_uri, data.client);
+      if (!target) throw new Error('Invalid native return URI');
+      target.searchParams.set('code', data.code);
+      destination = target.toString();
     } else if (data.mode === 'link') destination = '/account?sso=linked';
     else if (data.mode === 'activate') destination = '/login?sso=activated';
     else if (data.mode === 'login' && 'scope' in data && data.scope === 'configuration' &&

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Argos RAG</title>
-  <link rel="icon" type="image/png" href="/web/assets/argos-logo.png">
+  <link rel="icon" type="image/png" href="/web/assets/favicon.png?v=3">
   <script>
     (function () {
       try {
@@ -79,6 +79,39 @@
     html.dark th, html.dark td { border-color: #1e293b; }
     .error { color: #b91c1c; }
     html.dark .error { color: #fca5a5; }
+    .auth { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+    .auth[hidden], .layout[hidden] { display: none; }
+    .auth-card { width: 100%; max-width: 400px; background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 32px; box-shadow: 0 10px 30px rgba(15,23,42,.12); }
+    html.dark .auth-card { background: #0f172a; border-color: #1e293b; }
+    .auth-card .brand { padding: 0 0 20px; }
+    .auth-card form { display: flex; flex-direction: column; gap: 12px; }
+    .auth-card label { font-size: 13px; font-weight: 500; color: #334155; display: flex; flex-direction: column; gap: 6px; }
+    .auth-card input { min-width: 0; width: 100%; height: 40px; }
+    .auth-card button.primary { height: 40px; width: 100%; margin-top: 4px; }
+    .divider { display: flex; align-items: center; gap: 10px; margin: 20px 0 14px; font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: .08em; }
+    .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid #e2e8f0; }
+    html.dark .divider::before, html.dark .divider::after { border-color: #1e293b; }
+    .sso-buttons { display: flex; flex-direction: column; gap: 8px; }
+    button.secondary { height: 40px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #0f172a; font-size: 14px; font-weight: 500; cursor: pointer; }
+    button.secondary:hover { background: #f1f5f9; }
+    html.dark button.secondary { background: #0f172a; color: #f1f5f9; border-color: #334155; }
+    .form-error { color: #b91c1c; font-size: 13px; min-height: 18px; margin: 0; }
+    html.dark .form-error { color: #fca5a5; }
+    .viz-tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+    .viz-tabs button { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 6px 14px; font-size: 13px; cursor: pointer; color: #475569; }
+    .viz-tabs button.active { background: #0f172a; color: #f8fafc; border-color: #0f172a; }
+    html.dark .viz-tabs button { background: #0f172a; color: #cbd5e1; border-color: #334155; }
+    html.dark .viz-tabs button.active { background: #e2e8f0; color: #0f172a; border-color: #e2e8f0; }
+    .bar-row { display: grid; grid-template-columns: minmax(120px, 220px) 1fr 48px; gap: 12px; align-items: center; margin: 8px 0; font-size: 13px; }
+    .bar-track { background: #e2e8f0; border-radius: 6px; height: 14px; overflow: hidden; }
+    html.dark .bar-track { background: #1e293b; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, #6366f1, #22d3ee); border-radius: 6px; }
+    .viz-svg { width: 100%; height: auto; max-height: 620px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; }
+    html.dark .viz-svg { background: #020617; border-color: #1e293b; }
+    .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; margin: 10px 0 0; }
+    .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: var(--c); }
+    .viz-svg text { font-size: 12px; fill: #334155; }
+    html.dark .viz-svg text { fill: #e2e8f0; }
     @media (max-width: 900px) {
       .layout { flex-direction: column; }
       .sidebar { width: 100%; height: auto; position: static; }
@@ -87,16 +120,39 @@
   </style>
 </head>
 <body>
-  <div class="layout">
+  <section id="auth" class="auth" hidden>
+    <div class="auth-card">
+      <div class="brand">
+        <img src="/web/assets/argos-logo.png?v=3" alt="">
+        <div><strong>Argos RAG</strong><span>Inicia sesión con tu usuario de Argos</span></div>
+      </div>
+      <form id="login-form">
+        <label>Email
+          <input id="login-email" type="text" autocomplete="username" required>
+        </label>
+        <label>Contraseña
+          <input id="login-password" type="password" autocomplete="current-password" required>
+        </label>
+        <p id="login-error" class="form-error"></p>
+        <button type="submit" class="primary">Entrar</button>
+      </form>
+      <div id="sso-section" hidden>
+        <div class="divider">O continúa con</div>
+        <div id="sso-buttons" class="sso-buttons"></div>
+      </div>
+    </div>
+  </section>
+  <div id="app" class="layout" hidden>
     <aside class="sidebar">
       <div class="brand">
-        <img src="/web/assets/argos-logo.png" alt="">
+        <img src="/web/assets/argos-logo.png?v=3" alt="">
         <div><strong>Argos RAG</strong><span>Base de conocimiento del proyecto</span></div>
       </div>
       <p class="nav-label">Navegación</p>
       <nav class="tabs">
         <button data-tab="documents" class="active"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Documentos</button>
         <button data-tab="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Búsqueda</button>
+        <button data-tab="visualization"><svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M7 6h10M6 8l5 8M18 8l-5 8"/></svg>Visualización</button>
         <button data-tab="activity"><svg viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Actividad</button>
       </nav>
       <div id="side-documents" class="side-panel">
@@ -109,6 +165,9 @@
           <input id="query" type="text" placeholder="Texto a buscar" style="width:100%">
         </form>
       </div>
+      <div id="side-visualization" class="side-panel" hidden>
+        <p class="muted">Gráficos, mapa semántico y grafo de similitud entre documentos. Se calculan a partir de los embeddings guardados.</p>
+      </div>
       <div id="side-activity" class="side-panel" hidden>
         <p class="muted">Eventos recientes de este RAG. Se borran al reiniciar el servicio; los logs completos están en <code>docker compose logs</code>.</p>
       </div>
@@ -119,43 +178,64 @@
           <p class="crumb">Espacio de trabajo <span style="padding:0 6px">/</span> RAG</p>
           <h1 id="title">Documentos</h1>
         </div>
-        <div class="token-row">
-          <input id="token" type="password" placeholder="Token de acceso (solo en esta pestaña)">
-          <button id="connect" class="primary">Conectar</button>
-          <div class="theme" role="group" aria-label="Tema">
-            <button data-theme="light">Claro</button>
-            <button data-theme="dark">Oscuro</button>
-            <button data-theme="system">Sistema</button>
-          </div>
+        <div id="session" class="token-row">
+          <button id="logout">Cerrar sesión</button>
+        </div>
+        <div class="theme" role="group" aria-label="Tema">
+          <button data-theme="light">Claro</button>
+          <button data-theme="dark">Oscuro</button>
+          <button data-theme="system">Sistema</button>
         </div>
       </div>
-      <div id="stats" class="cards"><div class="card muted">Introduce el token para ver el estado del RAG.</div></div>
+      <div id="stats" class="cards"><div class="card muted">Inicia sesión con tu usuario de Argos para ver el estado del RAG.</div></div>
       <section id="content" class="panel"><p class="muted">Selecciona un documento, busca o revisa la actividad.</p></section>
     </main>
   </div>
   <script>
-    const tokenInput = document.getElementById('token');
+    const authEl = document.getElementById('auth');
+    const appEl = document.getElementById('app');
+    const sessionBar = document.getElementById('session');
     const sourcesEl = document.getElementById('sources');
     const contentEl = document.getElementById('content');
     const statsEl = document.getElementById('stats');
-    tokenInput.value = sessionStorage.getItem('ragToken') || '';
 
     async function call(path, options = {}) {
       const response = await fetch(path, {
         ...options,
-        headers: { 'Authorization': 'Bearer ' + tokenInput.value, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
       });
-      if (!response.ok) throw new Error(response.status === 401 ? 'Token no válido o caducado.' : 'Error ' + response.status);
-      return response.json();
+      if (response.status === 401) {
+        showLogin('Sesión caducada. Vuelve a entrar.');
+        throw new Error('Sesión caducada. Vuelve a entrar.');
+      }
+      if (!response.ok) throw new Error('Error ' + response.status);
+      return response.status === 204 ? null : response.json();
     }
 
-    const titles = { documents: 'Documentos', search: 'Búsqueda', activity: 'Actividad' };
+    function showLogin(message = '') {
+      appEl.hidden = true;
+      authEl.hidden = false;
+      document.getElementById('login-error').textContent = message;
+      sourcesEl.textContent = 'Sin conectar.';
+      contentEl.innerHTML = '';
+      statsEl.innerHTML = '';
+      loadProviders();
+    }
+
+    function showApp() {
+      authEl.hidden = true;
+      appEl.hidden = false;
+      loadStats();
+      show(document.querySelector('nav button.active').dataset.tab);
+    }
+
+    const titles = { documents: 'Documentos', search: 'Búsqueda', visualization: 'Visualización', activity: 'Actividad' };
 
     function show(tab) {
       for (const button of document.querySelectorAll('nav button')) {
         button.classList.toggle('active', button.dataset.tab === tab);
       }
-      for (const name of ['documents', 'search', 'activity']) {
+      for (const name of ['documents', 'search', 'visualization', 'activity']) {
         document.getElementById('side-' + name).hidden = name !== tab;
       }
       document.getElementById('title').textContent = titles[tab];
@@ -163,6 +243,7 @@
       contentEl.className = 'panel';
       if (tab === 'documents') loadSources();
       if (tab === 'activity') loadActivity();
+      if (tab === 'visualization') showVisualization('charts');
       if (tab === 'search') contentEl.innerHTML = '<p class="muted">Escribe una consulta en la barra lateral.</p>';
     }
 
@@ -251,6 +332,173 @@
       }
     }
 
+    const PALETTE = ['#6366f1', '#22d3ee', '#f59e0b', '#10b981', '#ef4444', '#a855f7', '#ec4899', '#84cc16'];
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+
+    function colorFor(name, names) {
+      return PALETTE[names.indexOf(name) % PALETTE.length];
+    }
+
+    function svgEl(tag, attrs) {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+      return el;
+    }
+
+    function showVisualization(view) {
+      const tabs = document.createElement('div');
+      tabs.className = 'viz-tabs';
+      const views = [['charts', 'Gráficos'], ['map', 'Mapa semántico 2D'], ['graph', 'Grafo de documentos']];
+      for (const [key, label] of views) {
+        const button = document.createElement('button');
+        button.textContent = label;
+        if (key === view) button.classList.add('active');
+        button.onclick = () => showVisualization(key);
+        tabs.appendChild(button);
+      }
+      const body = document.createElement('div');
+      contentEl.innerHTML = '';
+      contentEl.append(tabs, body);
+      const renderers = { charts: renderCharts, map: renderMap, graph: renderGraph };
+      renderers[view](body);
+    }
+
+    async function renderCharts(container) {
+      try {
+        const [{ sources }, { events }] = await Promise.all([
+          call('/v1/sources'),
+          call('/v1/activity?limit=500'),
+        ]);
+        const max = Math.max(1, ...sources.map((s) => s.chunks));
+        const heading = document.createElement('h2');
+        heading.textContent = 'Fragmentos por documento';
+        container.appendChild(heading);
+        if (!sources.length) container.append('Sin documentos todavía.');
+        for (const s of sources) {
+          const row = document.createElement('div');
+          row.className = 'bar-row';
+          row.innerHTML = '<span></span><div class="bar-track"><div class="bar-fill"></div></div><span></span>';
+          row.children[0].textContent = s.source_name;
+          row.children[1].firstChild.style.width = (100 * s.chunks / max) + '%';
+          row.children[2].textContent = s.chunks;
+          container.appendChild(row);
+        }
+        const counts = {};
+        for (const e of events) counts[e.action] = (counts[e.action] || 0) + 1;
+        const actionHeading = document.createElement('h2');
+        actionHeading.textContent = 'Actividad reciente por acción';
+        actionHeading.style.marginTop = '24px';
+        container.appendChild(actionHeading);
+        const entries = Object.entries(counts);
+        if (!entries.length) container.append('Sin actividad desde el último arranque.');
+        const maxCount = Math.max(1, ...entries.map(([, n]) => n));
+        for (const [action, n] of entries) {
+          const row = document.createElement('div');
+          row.className = 'bar-row';
+          row.innerHTML = '<span></span><div class="bar-track"><div class="bar-fill"></div></div><span></span>';
+          row.children[0].textContent = action;
+          row.children[1].firstChild.style.width = (100 * n / maxCount) + '%';
+          row.children[2].textContent = n;
+          container.appendChild(row);
+        }
+      } catch (error) {
+        container.textContent = error.message;
+      }
+    }
+
+    async function renderMap(container) {
+      try {
+        const { points, documents } = await call('/v1/map');
+        if (!points.length) {
+          container.textContent = 'No hay fragmentos para proyectar. Sube documentos primero.';
+          return;
+        }
+        const names = documents.map((d) => d.source_name);
+        const size = 1000, pad = 50;
+        const svg = svgEl('svg', { viewBox: `0 0 ${size} ${size}`, class: 'viz-svg' });
+        const place = (v) => pad + ((v + 1) / 2) * (size - 2 * pad);
+        svg.appendChild(svgEl('line', { x1: pad, y1: size / 2, x2: size - pad, y2: size / 2, stroke: '#cbd5e1' }));
+        svg.appendChild(svgEl('line', { x1: size / 2, y1: pad, x2: size / 2, y2: size - pad, stroke: '#cbd5e1' }));
+        for (const p of points) {
+          const color = colorFor(p.source_name, names);
+          const dot = svgEl('circle', { cx: place(p.x), cy: place(-p.y), r: 9, fill: color, 'fill-opacity': 0.8 });
+          const title = svgEl('title', {});
+          title.textContent = `${p.source_name} · fragmento ${p.chunk_index}`;
+          dot.appendChild(title);
+          svg.appendChild(dot);
+        }
+        container.appendChild(svg);
+        container.appendChild(legendFor(names));
+        const note = document.createElement('p');
+        note.className = 'muted';
+        note.textContent = 'Proyección PCA a 2D de los embeddings: fragmentos cercanos tratan temas parecidos.';
+        container.appendChild(note);
+      } catch (error) {
+        container.textContent = error.message;
+      }
+    }
+
+    async function renderGraph(container) {
+      try {
+        const { documents, edges } = await call('/v1/map');
+        if (!documents.length) {
+          container.textContent = 'No hay documentos para dibujar el grafo.';
+          return;
+        }
+        const names = documents.map((d) => d.source_name);
+        const size = 800, center = size / 2, radius = size / 2 - 120;
+        const pos = {};
+        names.forEach((name, i) => {
+          const angle = (2 * Math.PI * i) / names.length - Math.PI / 2;
+          pos[name] = { x: center + radius * Math.cos(angle), y: center + radius * Math.sin(angle) };
+        });
+        const svg = svgEl('svg', { viewBox: `0 0 ${size} ${size}`, class: 'viz-svg' });
+        for (const edge of edges) {
+          const a = pos[edge.source], b = pos[edge.target];
+          const line = svgEl('line', {
+            x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+            stroke: '#6366f1', 'stroke-opacity': 0.25 + edge.similarity * 0.6,
+            'stroke-width': 1 + edge.similarity * 8,
+          });
+          const title = svgEl('title', {});
+          title.textContent = `${edge.source} ↔ ${edge.target}: ${(edge.similarity * 100).toFixed(0)}% similar`;
+          line.appendChild(title);
+          svg.appendChild(line);
+        }
+        for (const doc of documents) {
+          const p = pos[doc.source_name];
+          const color = colorFor(doc.source_name, names);
+          const size_ = 14 + Math.min(18, doc.chunks * 2);
+          svg.appendChild(svgEl('circle', { cx: p.x, cy: p.y, r: size_, fill: color, stroke: '#fff', 'stroke-width': 2 }));
+          const label = svgEl('text', { x: p.x, y: p.y + size_ + 16, 'text-anchor': 'middle' });
+          label.textContent = doc.source_name.length > 28 ? doc.source_name.slice(0, 27) + '…' : doc.source_name;
+          svg.appendChild(label);
+        }
+        container.appendChild(svg);
+        container.appendChild(legendFor(names));
+        const note = document.createElement('p');
+        note.className = 'muted';
+        note.textContent = edges.length
+          ? 'Las líneas unen documentos con contenido parecido (más grosor, más similitud).'
+          : 'No hay documentos con contenido suficientemente parecido entre sí.';
+        container.appendChild(note);
+      } catch (error) {
+        container.textContent = error.message;
+      }
+    }
+
+    function legendFor(names) {
+      const legend = document.createElement('div');
+      legend.className = 'legend';
+      for (const name of names) {
+        const item = document.createElement('span');
+        item.style.setProperty('--c', colorFor(name, names));
+        item.textContent = name;
+        legend.appendChild(item);
+      }
+      return legend;
+    }
+
     for (const button of document.querySelectorAll('nav button')) {
       button.onclick = () => show(button.dataset.tab);
     }
@@ -269,10 +517,73 @@
     }
     applyTheme(localStorage.getItem('argos-theme') || 'system');
 
-    document.getElementById('connect').onclick = () => {
-      sessionStorage.setItem('ragToken', tokenInput.value);
-      loadStats();
-      show(document.querySelector('nav button.active').dataset.tab);
+    const SSO_MESSAGES = {
+      expired: 'El inicio de sesión ha caducado. Vuelve a intentarlo.',
+      forbidden: 'No tienes acceso al proyecto de este RAG.',
+      error: 'No se pudo completar el inicio de sesión con SSO.',
+    };
+
+    async function loadProviders() {
+      const section = document.getElementById('sso-section');
+      const buttons = document.getElementById('sso-buttons');
+      buttons.innerHTML = '';
+      section.hidden = true;
+      try {
+        const response = await fetch('/v1/console/providers');
+        if (!response.ok) return;
+        const providers = await response.json();
+        for (const provider of providers) {
+          const button = document.createElement('button');
+          button.className = 'secondary';
+          button.textContent = 'Entrar con ' + provider.name;
+          button.onclick = () => startSso(provider.id);
+          buttons.appendChild(button);
+        }
+        section.hidden = providers.length === 0;
+      } catch {
+        document.getElementById('login-error').textContent = 'No se pudo contactar con Argos para iniciar sesión.';
+      }
+    }
+
+    document.getElementById('login-form').onsubmit = async (event) => {
+      event.preventDefault();
+      const errorEl = document.getElementById('login-error');
+      errorEl.textContent = '';
+      const response = await fetch('/v1/console/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: document.getElementById('login-email').value.trim(),
+          password: document.getElementById('login-password').value,
+        }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        errorEl.textContent = body.detail || 'No se pudo iniciar sesión.';
+        return;
+      }
+      document.getElementById('login-password').value = '';
+      showApp();
+    };
+
+    async function startSso(providerId) {
+      const response = await fetch('/v1/console/sso/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: providerId }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        document.getElementById('login-error').textContent = body.detail || 'No se pudo iniciar el acceso con SSO.';
+        return;
+      }
+      const { authorization_url } = await response.json();
+      window.location.href = authorization_url;
+    }
+
+    document.getElementById('logout').onclick = async () => {
+      await fetch('/v1/console/logout', { method: 'POST' });
+      showLogin('Sesión cerrada.');
     };
 
     document.getElementById('search').onsubmit = async (event) => {
@@ -301,10 +612,15 @@
       }
     };
 
-    if (tokenInput.value) {
-      loadStats();
-      loadSources();
-    }
+    fetch('/v1/status').then((response) => {
+      if (response.ok) {
+        showApp();
+        return;
+      }
+      const reason = new URLSearchParams(window.location.search).get('sso');
+      if (reason) history.replaceState(null, '', '/');
+      showLogin(SSO_MESSAGES[reason] || '');
+    });
   </script>
 </body>
 </html>

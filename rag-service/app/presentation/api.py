@@ -3,12 +3,17 @@
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
+from app.application.console_access import (
+    ConsoleAccessError, IdentityUnavailable, InvalidCredentials, NoProjectAccess,
+    PasswordChangeRequired, SsoFailed,
+)
 from app.application.ingestion import EmptyDocument, SourceNotFound
+from app.application.knowledge_map import BuildKnowledgeMap
 from app.application.use_cases import authorize
 from app.domain.access import AccessLevel, RagPrincipal
 from app.domain.documents import UnsupportedDocument
@@ -17,22 +22,116 @@ from app.domain.errors import RagAuthError
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
+CONSOLE_COOKIE = "argos_rag_session"
+SSO_STATE_COOKIE = "argos_rag_sso"
+SSO_STATE_MAX_AGE = 300
 
 
 def require_principal(required: AccessLevel):
+    """Bearer tokens (extension, API) for any level; the console cookie only for reads (no CSRF on writes)."""
     async def dependency(
         request: Request,
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     ) -> RagPrincipal:
+        token = credentials.credentials if credentials else None
+        if token is None and required == "read":
+            token = request.cookies.get(CONSOLE_COOKIE)
         try:
-            return authorize(
-                request.app.state.token_verifier,
-                credentials.credentials if credentials else None,
-                required,
-            )
+            return authorize(request.app.state.token_verifier, token, required)
         except RagAuthError as exc:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
     return dependency
+
+
+CONSOLE_SSO_ERRORS = {
+    NoProjectAccess: (status.HTTP_403_FORBIDDEN, "No tienes acceso al proyecto de este RAG."),
+    SsoFailed: (status.HTTP_401_UNAUTHORIZED, "El acceso con SSO no es válido o ha caducado."),
+    IdentityUnavailable: (status.HTTP_503_SERVICE_UNAVAILABLE, "El backend de Argos no está disponible."),
+}
+CONSOLE_LOGIN_ERRORS = {
+    InvalidCredentials: (status.HTTP_401_UNAUTHORIZED, "Email o contraseña incorrectos."),
+    PasswordChangeRequired: (status.HTTP_403_FORBIDDEN, "Debes cambiar la contraseña en Argos antes de entrar."),
+    NoProjectAccess: (status.HTTP_403_FORBIDDEN, "No tienes acceso al proyecto de este RAG."),
+    IdentityUnavailable: (status.HTTP_503_SERVICE_UNAVAILABLE, "El backend de Argos no está disponible."),
+}
+
+
+class SsoProviderOut(BaseModel):
+    id: str
+    name: str
+
+
+class SsoStartIn(BaseModel):
+    provider: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$")
+
+
+@router.get("/v1/console/providers")
+def console_providers(request: Request) -> list[SsoProviderOut]:
+    try:
+        providers = request.app.state.console_sso.providers()
+    except ConsoleAccessError as exc:
+        status_code, detail = CONSOLE_SSO_ERRORS.get(type(exc), (status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)))
+        raise HTTPException(status_code=status_code, detail=detail) from exc
+    return [SsoProviderOut(id=provider.id, name=provider.name) for provider in providers]
+
+
+@router.post("/v1/console/sso/start")
+def console_sso_start(body: SsoStartIn, request: Request, response: Response) -> dict[str, str]:
+    try:
+        started = request.app.state.console_sso.start(body.provider)
+    except ConsoleAccessError as exc:
+        status_code, detail = CONSOLE_SSO_ERRORS.get(type(exc), (status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)))
+        raise HTTPException(status_code=status_code, detail=detail) from exc
+    # The PKCE verifier stays in an httpOnly cookie, sent back only to the callback below.
+    response.set_cookie(
+        SSO_STATE_COOKIE, started.verifier, httponly=True, samesite="lax", max_age=SSO_STATE_MAX_AGE,
+        secure=request.app.state.console_cookie_secure, path="/v1/console",
+    )
+    return {"authorization_url": started.authorization_url}
+
+
+@router.get("/v1/console/sso/callback")
+def console_sso_callback(request: Request, code: str = Query(min_length=1, max_length=4096)) -> RedirectResponse:
+    secure = request.app.state.console_cookie_secure
+    verifier = request.cookies.get(SSO_STATE_COOKIE)
+    if not verifier:
+        return _console_redirect("/?sso=expired", secure)
+    try:
+        session = request.app.state.console_sso.complete(code, verifier)
+    except ConsoleAccessError as exc:
+        reason = "forbidden" if isinstance(exc, NoProjectAccess) else "error"
+        return _console_redirect(f"/?sso={reason}", secure)
+    response = _console_redirect("/", secure)
+    # Session cookie: lasts until the tab/browser closes or the user logs out.
+    response.set_cookie(CONSOLE_COOKIE, session.token, httponly=True, samesite="strict", secure=secure, path="/")
+    return response
+
+
+def _console_redirect(location: str, secure: bool) -> RedirectResponse:
+    response = RedirectResponse(location, status_code=status.HTTP_303_SEE_OTHER)
+    response.delete_cookie(SSO_STATE_COOKIE, path="/v1/console", samesite="lax", secure=secure)
+    return response
+
+
+class ConsoleLoginIn(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=1, max_length=512)
+
+
+@router.post("/v1/console/login", status_code=status.HTTP_204_NO_CONTENT)
+def console_login(body: ConsoleLoginIn, request: Request, response: Response) -> None:
+    secure = request.app.state.console_cookie_secure
+    try:
+        session = request.app.state.console_password.login(body.email, body.password)
+    except ConsoleAccessError as exc:
+        status_code, detail = CONSOLE_LOGIN_ERRORS.get(type(exc), (status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)))
+        raise HTTPException(status_code=status_code, detail=detail) from exc
+    response.set_cookie(CONSOLE_COOKIE, session.token, httponly=True, samesite="strict", secure=secure, path="/")
+
+
+@router.post("/v1/console/logout", status_code=status.HTTP_204_NO_CONTENT)
+def console_logout(response: Response) -> None:
+    response.delete_cookie(CONSOLE_COOKIE, path="/", samesite="strict")
 
 
 @router.get("/healthz")
@@ -141,6 +240,14 @@ def search(
         {"source_name": h.source_name, "chunk_index": h.chunk_index, "content": h.content, "score": h.score}
         for h in hits
     ]}
+
+
+@router.get("/v1/map")
+def knowledge_map(
+    request: Request,
+    _: Annotated[RagPrincipal, Depends(require_principal("read"))],
+) -> dict[str, list[dict]]:
+    return request.app.state.knowledge_map()
 
 
 @router.post("/v1/reindex")

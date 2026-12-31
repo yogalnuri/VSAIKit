@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     IDENTITY_ALLOW_INITIAL_ADMINISTRATOR: bool = False
     SSO_PROVIDERS_JSON: SecretStr = SecretStr("[]")
     SSO_REDIRECT_URI: str = ""
+    # Comma-separated callback URLs of RAG consoles allowed to receive SSO codes.
+    SSO_RAG_RETURN_URIS: str = ""
     INVITATION_DELIVERY_MODE: Literal["smtp", "local"] = "smtp"
     INVITATION_WEB_URL: str = ""
     SMTP_HOST: str = ""

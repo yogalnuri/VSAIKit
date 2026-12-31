@@ -9,9 +9,12 @@ from fastapi.staticfiles import StaticFiles
 from app.application.ingestion import (
     IngestDocument, ListSources, RagStats, ReadSource, ReindexAll, SearchDocuments, needs_reindex,
 )
+from app.application.console_access import ConsolePasswordLogin, ConsoleSsoLogin
 from app.application.ports import ChunkStore, Embedder
+from app.infrastructure.backend_identity_gateway import BackendIdentityGateway
 from app.infrastructure.jwt_token_verifier import JwtTokenVerifier
 from app.infrastructure.memory_activity import MemoryActivityLog
+from app.infrastructure.pca_projector import PcaProjector
 from app.infrastructure.pgvector_store import PgVectorStore
 from app.infrastructure.sentence_embedder import SentenceTransformerEmbedder
 from app.infrastructure.settings import Settings
@@ -51,12 +54,21 @@ def create_app(
         rag_id=settings.ID,
         project_id=settings.PROJECT_ID,
     )
+    app.state.console_sso = ConsoleSsoLogin(
+        BackendIdentityGateway(settings.BACKEND_URL), app.state.token_verifier,
+        callback_uri=f"{settings.PUBLIC_URL.rstrip('/')}/v1/console/sso/callback",
+    )
+    app.state.console_password = ConsolePasswordLogin(
+        BackendIdentityGateway(settings.BACKEND_URL), app.state.token_verifier,
+    )
+    app.state.console_cookie_secure = settings.CONSOLE_COOKIE_SECURE
     app.state.ingest = IngestDocument(store, embedder, activity)
     app.state.search = SearchDocuments(store, embedder, activity)
     app.state.reindex = ReindexAll(store, embedder, activity)
     app.state.list_sources = ListSources(store)
     app.state.read_source = ReadSource(store)
     app.state.stats = RagStats(store, embedder)
+    app.state.knowledge_map = lambda: BuildKnowledgeMap(store, PcaProjector())()
     app.state.recent_activity = activity.recent
     app.include_router(router)
     app.mount("/web", StaticFiles(directory=WEB_DIR), name="web")

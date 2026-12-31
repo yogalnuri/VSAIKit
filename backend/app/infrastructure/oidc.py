@@ -111,11 +111,11 @@ def pkce_challenge(verifier: str) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
 
 
-def issue_native_code(user_id: str, version: int, challenge: str) -> str:
+def issue_native_code(user_id: str, version: int, challenge: str, client: str = "native") -> str:
     now = datetime.now(timezone.utc)
     return jwt.encode({
         "aud": NATIVE_CODE_AUDIENCE, "iat": now, "exp": now + timedelta(seconds=60),
-        "sub": user_id, "version": version, "challenge": challenge,
+        "sub": user_id, "version": version, "challenge": challenge, "client": client,
     }, _transaction_key(), algorithm="HS256")
 
 
@@ -126,7 +126,7 @@ def read_native_code(value: str) -> dict:
 
 async def start(
     provider: Provider, mode: str, user_id: str | None, version: int | None, activation: str | None,
-    native: tuple[str, str] | None = None,
+    native: tuple[str, str] | None = None, client: str = "native",
 ) -> tuple[str, str]:
     if mode not in ("login", "link", "activate") or (mode == "activate") != (activation is not None):
         raise OidcError("Invalid SSO operation")
@@ -139,7 +139,7 @@ async def start(
         "aud": "oidc-transaction", "iat": now, "exp": now + timedelta(minutes=5),
         "provider": provider.id, "mode": mode, "state": state, "nonce": nonce,
         "verifier": verifier, "user_id": user_id, "version": version, "activation": activation,
-        "native": None if native is None else {"challenge": native[0], "return_uri": native[1]},
+        "native": None if native is None else {"challenge": native[0], "return_uri": native[1], "client": client},
     }, _transaction_key(), algorithm="HS256")
     async with _client() as client:
         metadata = await _discovery(client, provider)
@@ -224,10 +224,10 @@ class OidcGateway:
 
     async def start(
         self, provider: Provider, mode: str, user_id: str | None, version: int | None, activation: str | None,
-        native: tuple[str, str] | None = None,
+        native: tuple[str, str] | None = None, client: str = "native",
     ):
         try:
-            return await start(provider, mode, user_id, version, activation, native)
+            return await start(provider, mode, user_id, version, activation, native, client)
         except (httpx.HTTPError, ValueError, TypeError) as exc:
             raise OidcError("OIDC discovery failed") from exc
 

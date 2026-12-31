@@ -31,6 +31,13 @@ class Hit:
     score: float
 
 
+@dataclass(frozen=True)
+class StoredVector:
+    source_name: str
+    chunk_index: int
+    vector: list[float]
+
+
 class Embedder(Protocol):
     model_name: str
     dimensions: int
@@ -51,6 +58,10 @@ class ChunkStore(Protocol):
 
     def sources(self) -> list[str]: ...
 
+    def search(self, vector: list[float], limit: int) -> list[Hit]: ...
+
+    def stored_vectors(self, limit: int) -> list[StoredVector]: ...
+
     def summaries(self) -> list[SourceSummary]: ...
 
     def load_source(self, source_name: str) -> list[Chunk]: ...
@@ -58,3 +69,5 @@ class ChunkStore(Protocol):
     def embedding_models(self) -> set[str]: ...
 
     def search(self, vector: list[float], limit: int) -> list[Hit]: ...
+
+    def stored_vectors(self, limit: int) -> list[StoredVector]: ...

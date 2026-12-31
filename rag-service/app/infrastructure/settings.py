@@ -15,3 +15,8 @@ class Settings(BaseSettings):
     EMBEDDING_DEVICE: str = "cuda"
     EMBEDDING_PASSAGE_PREFIX: str = "passage: "
     EMBEDDING_QUERY_PREFIX: str = "query: "
+    # API base of the Argos backend, used only to log in to the console.
+    BACKEND_URL: str = "http://host.docker.internal:8001/api/v1"
+    # Public origin of this RAG console; the backend returns SSO codes to its callback.
+    PUBLIC_URL: str = "http://localhost:8100"
+    CONSOLE_COOKIE_SECURE: bool = False
