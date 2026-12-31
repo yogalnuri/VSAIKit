@@ -665,6 +665,62 @@ test('chat adds RAG fragments to the system prompt only for projects with a RAG'
   assert.match(system, /## Documentación del proyecto \(RAG\)\n\n### pagos\.md \(fragmento 2\)\nLos pagos/);
 });
 
+test('chat records the agent turn in the RAG and survives a recording failure', async () => {
+  const hits: RagSearchHit[] = [
+    { sourceName: 'pagos.md', chunkIndex: 2, content: 'Los pagos se reintentan dos veces.', score: 0.9 },
+  ];
+  const withRag: ProjectBundle = {
+    ...bundle,
+    rag: { id: 'r1', name: 'RAG demo', base_url: 'https://rag.example.test' },
+  };
+  const recorded: unknown[] = [];
+  const warnings: string[] = [];
+  const service = new ProjectsService(
+    {
+      ...projectBackend(withRag, hits),
+      recordRagTurn: async (_projectId: string, turn) => {
+        recorded.push(turn);
+      },
+    },
+    memoryStore(),
+    { chat: async () => 'respuesta' },
+    async () => ({}),
+    (message) => warnings.push(message)
+  );
+  await service.download('p1');
+  await service.install('docs');
+  await service.selectAgents(['a1']);
+  assert.equal(
+    await service.chatWithAgent('a1', [{ role: 'user', content: 'pagos' }], SELECTION, 'conv-1'),
+    'respuesta'
+  );
+  assert.deepEqual(recorded, [
+    { conversationId: 'conv-1', agentName: bundle.agents[0].name, question: 'pagos', answer: 'respuesta', sources: hits },
+  ]);
+
+  const failing = new ProjectsService(
+    {
+      ...projectBackend(withRag, hits),
+      recordRagTurn: async () => {
+        throw new Error('RAG caído');
+      },
+    },
+    memoryStore(),
+    { chat: async () => 'respuesta' },
+    async () => ({}),
+    (message) => warnings.push(message)
+  );
+  await failing.download('p1');
+  await failing.install('docs');
+  await failing.selectAgents(['a1']);
+  assert.equal(
+    await failing.chatWithAgent('a1', [{ role: 'user', content: 'pagos' }], SELECTION, 'conv-2'),
+    'respuesta'
+  );
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /RAG caído/);
+});
+
 test('system text carries every text property of the agent', async () => {
   const withText: ProjectBundle = {
     ...bundle,
@@ -710,6 +766,7 @@ function projectBackend(project: ProjectBundle = bundle, ragHits: RagSearchHit[]
     }),
     searchRag: async (_projectId: string, _query: string, _limit: number): Promise<RagSearchHit[]> =>
       ragHits,
+    recordRagTurn: async (_projectId: string, _turn: unknown): Promise<void> => undefined,
   };
 }
 

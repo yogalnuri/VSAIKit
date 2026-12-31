@@ -10,11 +10,18 @@ class TokenVerifier(Protocol):
     def verify(self, token: str) -> RagPrincipal: ...
 
 
+DOCUMENT_KIND = "document"
+CONVERSATION_KIND = "conversation"
+
+
 @dataclass(frozen=True)
 class Chunk:
     source_name: str
     chunk_index: int
     content: str
+    kind: str = DOCUMENT_KIND
+    author_id: str | None = None
+    agent_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -29,6 +36,9 @@ class Hit:
     chunk_index: int
     content: str
     score: float
+    kind: str = DOCUMENT_KIND
+    author_id: str | None = None
+    agent_name: str | None = None
 
 
 @dataclass(frozen=True)

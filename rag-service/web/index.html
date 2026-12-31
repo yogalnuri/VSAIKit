@@ -152,24 +152,29 @@
       <nav class="tabs">
         <button data-tab="documents" class="active"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Documentos</button>
         <button data-tab="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Búsqueda</button>
+        <button data-tab="conversations"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Conversaciones</button>
         <button data-tab="visualization"><svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M7 6h10M6 8l5 8M18 8l-5 8"/></svg>Visualización</button>
         <button data-tab="activity"><svg viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Actividad</button>
       </nav>
       <div id="side-documents" class="side-panel">
         <h3>Documentos</h3>
-        <div id="sources" class="muted">Sin conectar.</div>
+        <p class="muted">Muestra los documentos insertados en el RAG, con su número de fragmentos. Haz clic en uno para ver su contenido.</p>
       </div>
       <div id="side-search" class="side-panel" hidden>
-        <h3>Consulta</h3>
-        <form id="search">
-          <input id="query" type="text" placeholder="Texto a buscar" style="width:100%">
-        </form>
+        <h3>Búsqueda</h3>
+        <p class="muted">Escribe una consulta en el panel principal para buscar los fragmentos más parecidos por significado.</p>
+      </div>
+      <div id="side-conversations" class="side-panel" hidden>
+        <h3>Conversaciones</h3>
+        <p class="muted">Muestra las preguntas hechas a los agentes del proyecto, quién las hizo, la respuesta y los fragmentos del RAG que se usaron.</p>
       </div>
       <div id="side-visualization" class="side-panel" hidden>
-        <p class="muted">Gráficos, mapa semántico y grafo de similitud entre documentos. Se calculan a partir de los embeddings guardados.</p>
+        <h3>Visualización</h3>
+        <p class="muted">Muestra gráficos, el mapa semántico 2D y el grafo de similitud entre documentos, calculados a partir de los embeddings guardados.</p>
       </div>
       <div id="side-activity" class="side-panel" hidden>
-        <p class="muted">Eventos recientes de este RAG. Se borran al reiniciar el servicio; los logs completos están en <code>docker compose logs</code>.</p>
+        <h3>Actividad</h3>
+        <p class="muted">Muestra los eventos recientes de este RAG. Se borran al reiniciar el servicio; los logs completos están en <code>docker compose logs</code>.</p>
       </div>
     </aside>
     <main class="main">
@@ -195,7 +200,6 @@
     const authEl = document.getElementById('auth');
     const appEl = document.getElementById('app');
     const sessionBar = document.getElementById('session');
-    const sourcesEl = document.getElementById('sources');
     const contentEl = document.getElementById('content');
     const statsEl = document.getElementById('stats');
 
@@ -216,7 +220,6 @@
       appEl.hidden = true;
       authEl.hidden = false;
       document.getElementById('login-error').textContent = message;
-      sourcesEl.textContent = 'Sin conectar.';
       contentEl.innerHTML = '';
       statsEl.innerHTML = '';
       loadProviders();
@@ -229,13 +232,13 @@
       show(document.querySelector('nav button.active').dataset.tab);
     }
 
-    const titles = { documents: 'Documentos', search: 'Búsqueda', visualization: 'Visualización', activity: 'Actividad' };
+    const titles = { documents: 'Documentos', search: 'Búsqueda', conversations: 'Conversaciones', visualization: 'Visualización', activity: 'Actividad' };
 
     function show(tab) {
       for (const button of document.querySelectorAll('nav button')) {
         button.classList.toggle('active', button.dataset.tab === tab);
       }
-      for (const name of ['documents', 'search', 'visualization', 'activity']) {
+      for (const name of ['documents', 'search', 'conversations', 'visualization', 'activity']) {
         document.getElementById('side-' + name).hidden = name !== tab;
       }
       document.getElementById('title').textContent = titles[tab];
@@ -243,8 +246,9 @@
       contentEl.className = 'panel';
       if (tab === 'documents') loadSources();
       if (tab === 'activity') loadActivity();
+      if (tab === 'conversations') loadConversations();
       if (tab === 'visualization') showVisualization('charts');
-      if (tab === 'search') contentEl.innerHTML = '<p class="muted">Escribe una consulta en la barra lateral.</p>';
+      if (tab === 'search') renderSearch();
     }
 
     async function loadStats() {
@@ -274,17 +278,23 @@
     async function loadSources() {
       try {
         const { sources } = await call('/v1/sources');
-        sourcesEl.innerHTML = '';
-        if (!sources.length) sourcesEl.textContent = 'El RAG no tiene documentos todavía.';
-        for (const s of sources) {
-          const item = document.createElement('div');
-          item.className = 'source';
-          item.textContent = s.source_name + ' (' + s.chunks + ' fragmentos)';
-          item.onclick = () => showSource(s.source_name);
-          sourcesEl.appendChild(item);
+        contentEl.innerHTML = '';
+        if (!sources.length) {
+          contentEl.innerHTML = '<p class="muted">El RAG no tiene documentos todavía.</p>';
+          return;
         }
+        const list = document.createElement('div');
+        list.className = 'source-list';
+        for (const s of sources) {
+          const row = document.createElement('div');
+          row.className = 'source';
+          row.textContent = s.source_name + ' (' + s.chunks + ' fragmentos)';
+          row.onclick = () => showSource(s.source_name);
+          list.appendChild(row);
+        }
+        contentEl.appendChild(list);
       } catch (error) {
-        sourcesEl.textContent = error.message;
+        contentEl.textContent = error.message;
       }
     }
 
@@ -299,6 +309,36 @@
           const pre = document.createElement('pre');
           pre.textContent = '[' + chunk.chunk_index + '] ' + chunk.content;
           contentEl.appendChild(pre);
+        }
+      } catch (error) {
+        contentEl.textContent = error.message;
+      }
+    }
+
+    async function loadConversations() {
+      try {
+        const { turns } = await call('/v1/conversations?limit=200');
+        contentEl.innerHTML = '';
+        if (!turns.length) {
+          contentEl.innerHTML = '<p class="muted">Todavía no hay conversaciones guardadas.</p>';
+          return;
+        }
+        for (const turn of turns) {
+          const item = document.createElement('details');
+          item.className = 'conversation-turn';
+          const summary = document.createElement('summary');
+          summary.textContent = (turn.occurred_at || '') + ' · ' + turn.agent_name + ' · autor ' + turn.author_id + ' · ' + turn.question.slice(0, 120);
+          item.appendChild(summary);
+          const answer = document.createElement('pre');
+          answer.textContent = turn.answer;
+          item.appendChild(answer);
+          if (turn.sources.length) {
+            const sources = document.createElement('p');
+            sources.className = 'muted';
+            sources.textContent = 'Fragmentos: ' + turn.sources.map((s) => s.source_name + ' [' + s.chunk_index + ']').join(', ');
+            item.appendChild(sources);
+          }
+          contentEl.appendChild(item);
         }
       } catch (error) {
         contentEl.textContent = error.message;
@@ -586,31 +626,49 @@
       showLogin('Sesión cerrada.');
     };
 
-    document.getElementById('search').onsubmit = async (event) => {
-      event.preventDefault();
-      const query = document.getElementById('query').value.trim();
-      if (!query) return;
+    function renderSearch() {
+      contentEl.innerHTML = '';
+      const form = document.createElement('form');
+      form.className = 'search-form';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.placeholder = 'Texto a buscar';
+      input.style.width = '100%';
+      form.appendChild(input);
+      const results = document.createElement('div');
+      contentEl.append(form, results);
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        const query = input.value.trim();
+        if (query) runSearch(query, results);
+      };
+      input.focus();
+    }
+
+    async function runSearch(query, container) {
       try {
         const { results } = await call('/v1/search', {
           method: 'POST', body: JSON.stringify({ query, limit: 10 }),
         });
-        contentEl.innerHTML = '';
-        if (!results.length) contentEl.textContent = 'Sin resultados.';
+        container.innerHTML = '';
+        if (!results.length) container.textContent = 'Sin resultados.';
         for (const hit of results) {
           const card = document.createElement('div');
           card.className = 'hit';
           const meta = document.createElement('div');
           meta.className = 'muted';
-          meta.textContent = hit.source_name + ' · fragmento ' + hit.chunk_index + ' · score ' + hit.score.toFixed(3);
+          meta.textContent = hit.kind === 'conversation'
+            ? 'Conversación con ' + hit.agent_name + ' · autor ' + hit.author_id + ' · score ' + hit.score.toFixed(3)
+            : hit.source_name + ' · fragmento ' + hit.chunk_index + ' · score ' + hit.score.toFixed(3);
           const body = document.createElement('pre');
           body.textContent = hit.content;
           card.append(meta, body);
-          contentEl.appendChild(card);
+          container.appendChild(card);
         }
       } catch (error) {
-        contentEl.textContent = error.message;
+        container.textContent = error.message;
       }
-    };
+    }
 
     fetch('/v1/status').then((response) => {
       if (response.ok) {

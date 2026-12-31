@@ -12,6 +12,7 @@ from app.application.console_access import (
     ConsoleAccessError, IdentityUnavailable, InvalidCredentials, NoProjectAccess,
     PasswordChangeRequired, SsoFailed,
 )
+from app.application.conversations import ConversationTurn, SourceFragment
 from app.application.ingestion import EmptyDocument, SourceNotFound
 from app.application.knowledge_map import BuildKnowledgeMap
 from app.application.use_cases import authorize
@@ -237,8 +238,73 @@ def search(
 ) -> dict[str, list[dict]]:
     hits = request.app.state.search(body.query, body.limit)
     return {"results": [
-        {"source_name": h.source_name, "chunk_index": h.chunk_index, "content": h.content, "score": h.score}
+        {
+            "source_name": h.source_name,
+            "chunk_index": h.chunk_index,
+            "content": h.content,
+            "score": h.score,
+            "kind": h.kind,
+            "author_id": h.author_id,
+            "agent_name": h.agent_name,
+        }
         for h in hits
+    ]}
+
+
+class FragmentIn(BaseModel):
+    source_name: str = Field(min_length=1, max_length=255)
+    chunk_index: int = Field(ge=0)
+    content: str = Field(max_length=10_000)
+    score: float
+
+
+class ConversationTurnIn(BaseModel):
+    conversation_id: str = Field(min_length=1, max_length=64)
+    agent_name: str = Field(min_length=1, max_length=120)
+    question: str = Field(min_length=1, max_length=20_000)
+    answer: str = Field(min_length=1, max_length=50_000)
+    sources: list[FragmentIn] = Field(default_factory=list, max_length=50)
+
+
+@router.post("/v1/conversations/turns", status_code=status.HTTP_201_CREATED)
+def record_conversation_turn(
+    body: ConversationTurnIn,
+    request: Request,
+    principal: Annotated[RagPrincipal, Depends(require_principal("read"))],
+) -> dict[str, str]:
+    # Read level is enough: every member records only their own turns, and the author is taken from the token.
+    request.app.state.record_turn(principal, ConversationTurn(
+        conversation_id=body.conversation_id,
+        agent_name=body.agent_name,
+        author_id="",
+        question=body.question,
+        answer=body.answer,
+        sources=[SourceFragment(**f.model_dump()) for f in body.sources],
+    ))
+    return {"status": "recorded"}
+
+
+@router.get("/v1/conversations")
+def list_conversation_turns(
+    request: Request,
+    _: Annotated[RagPrincipal, Depends(require_principal("read"))],
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> dict[str, list[dict]]:
+    turns = request.app.state.list_turns(limit)
+    return {"turns": [
+        {
+            "conversation_id": t.conversation_id,
+            "agent_name": t.agent_name,
+            "author_id": t.author_id,
+            "question": t.question,
+            "answer": t.answer,
+            "sources": [
+                {"source_name": s.source_name, "chunk_index": s.chunk_index, "content": s.content, "score": s.score}
+                for s in t.sources
+            ],
+            "occurred_at": t.occurred_at.isoformat() if t.occurred_at else None,
+        }
+        for t in turns
     ]}
 
 

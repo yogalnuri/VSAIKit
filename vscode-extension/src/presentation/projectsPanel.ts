@@ -33,6 +33,8 @@ function errorText(error: unknown): string {
 export class ProjectsPanel {
   private panel?: vscode.WebviewPanel;
   private readonly chats = new Map<string, ChatMessage[]>();
+  /** Identifies the current chat session per agent in the project's RAG conversation log. */
+  private readonly conversationIds = new Map<string, string>();
   // The bundle lives in <extension>/dist, so media sits one level up regardless of the launch folder.
   private readonly mediaRoot = vscode.Uri.file(path.join(__dirname, '..', 'media'));
 
@@ -292,11 +294,16 @@ export class ProjectsPanel {
     const text = content.trim();
     if (!text || text.length > MAX_PROMPT_LENGTH)
       throw new Error(`El mensaje debe tener entre 1 y ${MAX_PROMPT_LENGTH} caracteres.`);
+    let conversationId = this.conversationIds.get(agentId);
+    if (!conversationId || !this.chats.get(agentId)?.length) {
+      conversationId = randomBytes(16).toString('hex');
+      this.conversationIds.set(agentId, conversationId);
+    }
     const history: ChatMessage[] = [
       ...(this.chats.get(agentId) ?? []),
       { role: 'user', content: text },
     ];
-    const reply = await this.service.chatWithAgent(agentId, history, selection);
+    const reply = await this.service.chatWithAgent(agentId, history, selection, conversationId);
     this.chats.set(agentId, [...history, { role: 'assistant', content: reply }]);
   }
 

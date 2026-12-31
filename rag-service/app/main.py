@@ -10,12 +10,14 @@ from app.application.ingestion import (
     IngestDocument, ListSources, RagStats, ReadSource, ReindexAll, SearchDocuments, needs_reindex,
 )
 from app.application.console_access import ConsolePasswordLogin, ConsoleSsoLogin
+from app.application.knowledge_map import BuildKnowledgeMap
+from app.application.conversations import ConversationStore, ListConversationTurns, RecordConversationTurn
 from app.application.ports import ChunkStore, Embedder
 from app.infrastructure.backend_identity_gateway import BackendIdentityGateway
 from app.infrastructure.jwt_token_verifier import JwtTokenVerifier
 from app.infrastructure.memory_activity import MemoryActivityLog
 from app.infrastructure.pca_projector import PcaProjector
-from app.infrastructure.pgvector_store import PgVectorStore
+from app.infrastructure.pgvector_store import PgConversationStore, PgVectorStore
 from app.infrastructure.sentence_embedder import SentenceTransformerEmbedder
 from app.infrastructure.settings import Settings
 from app.presentation.api import WEB_DIR, router
@@ -26,6 +28,7 @@ def create_app(
     *,
     embedder: Embedder | None = None,
     store: ChunkStore | None = None,
+    conversation_store: ConversationStore | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     embedder = embedder or SentenceTransformerEmbedder(
@@ -36,12 +39,14 @@ def create_app(
         query_prefix=settings.EMBEDDING_QUERY_PREFIX,
     )
     store = store or PgVectorStore(settings.DATABASE_URL)
+    conversations = conversation_store or PgConversationStore(settings.DATABASE_URL)
     activity = MemoryActivityLog()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         embedder.warmup()
         store.ensure_schema(embedder.dimensions)
+        conversations.ensure_schema()
         if needs_reindex(store, embedder):
             ReindexAll(store, embedder, activity)()
         app.state.model_ready = True
@@ -69,6 +74,8 @@ def create_app(
     app.state.read_source = ReadSource(store)
     app.state.stats = RagStats(store, embedder)
     app.state.knowledge_map = lambda: BuildKnowledgeMap(store, PcaProjector())()
+    app.state.record_turn = RecordConversationTurn(conversations, store, embedder)
+    app.state.list_turns = ListConversationTurns(conversations)
     app.state.recent_activity = activity.recent
     app.include_router(router)
     app.mount("/web", StaticFiles(directory=WEB_DIR), name="web")

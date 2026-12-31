@@ -516,6 +516,17 @@ export interface RagSearchHit {
   chunkIndex: number;
   content: string;
   score: number;
+  /** Set for indexed agent conversations: who asked and which agent answered. */
+  conversation?: { authorId: string; agentName: string };
+}
+
+/** One question/answer exchange with an agent, stored in the project's RAG. */
+export interface RagConversationTurn {
+  conversationId: string;
+  agentName: string;
+  question: string;
+  answer: string;
+  sources: RagSearchHit[];
 }
 
 /** Parses the RAG search response. Invalid hits reject the whole response. */
@@ -531,11 +542,16 @@ export function parseRagSearchHits(value: unknown): RagSearchHit[] {
       typeof hit.score !== 'number'
     )
       throw new Error(INVALID);
+    const conversation =
+      hit.kind === 'conversation' && typeof hit.author_id === 'string' && typeof hit.agent_name === 'string'
+        ? { authorId: hit.author_id, agentName: hit.agent_name }
+        : undefined;
     return {
       sourceName: hit.source_name,
       chunkIndex: hit.chunk_index,
       content: hit.content,
       score: hit.score,
+      conversation,
     };
   });
 }
@@ -544,9 +560,15 @@ export function parseRagSearchHits(value: unknown): RagSearchHit[] {
 export function ragContextSection(hits: RagSearchHit[]): string {
   return [
     '## Documentación del proyecto (RAG)',
-    ...hits.map((hit) => `### ${hit.sourceName} (fragmento ${hit.chunkIndex})\n${hit.content}`),
+    ...hits.map((hit) => {
+      const title = hit.conversation
+        ? `Conversación anterior con el agente ${hit.conversation.agentName} (autor: ${hit.conversation.authorId})`
+        : `${hit.sourceName} (fragmento ${hit.chunkIndex})`;
+      return `### ${title}\n${hit.content}`;
+    }),
   ].join('\n\n');
 }
+
 
 function ragBaseUrl(value: string): string {
   let url: URL;

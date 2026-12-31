@@ -1,6 +1,7 @@
 import {
   parseRagSearchHits,
   type RagAccess,
+  type RagConversationTurn,
   type RagIngestResult,
   type RagSearchHit,
 } from '../domain/projects';
@@ -52,5 +53,33 @@ export class RagClient {
     if (typeof data?.source_name !== 'string' || typeof data.chunks !== 'number')
       throw new Error('El RAG devolvió una respuesta no válida.');
     return { sourceName: data.source_name, chunksCreated: data.chunks };
+  }
+
+  /** Records one agent exchange in the RAG. Best-effort: callers must not fail the chat on error. */
+  async recordTurn(access: RagAccess, turn: RagConversationTurn): Promise<void> {
+    let response: HttpResponse;
+    try {
+      response = await sendRequest(`${access.ragUrl}/v1/conversations/turns`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access.token}` },
+        body: JSON.stringify({
+          conversation_id: turn.conversationId,
+          agent_name: turn.agentName,
+          question: turn.question,
+          answer: turn.answer,
+          sources: turn.sources.map((hit) => ({
+            source_name: hit.sourceName,
+            chunk_index: hit.chunkIndex,
+            content: hit.content,
+            score: hit.score,
+          })),
+        }),
+      });
+    } catch (error) {
+      throw new Error(
+        `No se puede conectar con el RAG: ${error instanceof Error ? error.message : 'error de red'}`
+      );
+    }
+    if (!response.ok) throw new Error(`El RAG no guardó la conversación (HTTP ${response.status}).`);
   }
 }

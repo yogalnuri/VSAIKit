@@ -21,6 +21,7 @@ import {
   type LocalRuntime,
   type AgentRuntime,
   type RagIngestResult,
+  type RagConversationTurn,
   type RagSearchHit,
 } from '../domain/projects';
 import type { ProjectWorkflow } from '../domain/workflows';
@@ -32,6 +33,7 @@ export interface ProjectsBackend {
   projectWorkflows(projectId: string): Promise<ProjectWorkflow[]>;
   ingestRagDocument(projectId: string, fileName: string, content: string): Promise<RagIngestResult>;
   searchRag(projectId: string, query: string, limit: number): Promise<RagSearchHit[]>;
+  recordRagTurn(projectId: string, turn: RagConversationTurn): Promise<void>;
 }
 
 const RAG_CONTEXT_RESULTS = 5;
@@ -166,7 +168,8 @@ export class ProjectsService {
     private readonly backend: ProjectsBackend,
     private readonly store: ProjectStore,
     private readonly chat: AgentChat,
-    private readonly environment: () => Promise<Record<string, string>> = async () => ({})
+    private readonly environment: () => Promise<Record<string, string>> = async () => ({}),
+    private readonly warn: (message: string) => void = () => undefined
   ) {}
 
   private async writeInstall(bundle: ProjectBundle, manifest: InstallManifest): Promise<void> {
@@ -376,7 +379,8 @@ export class ProjectsService {
   async chatWithAgent(
     agentId: string,
     messages: ChatMessage[],
-    selection?: ChatModelSelection
+    selection?: ChatModelSelection,
+    conversationId?: string
   ): Promise<string> {
     const current = await this.requireInstalled();
     if (pendingRequirements(current.bundle, current.manifest).length > 0)
@@ -391,9 +395,10 @@ export class ProjectsService {
     }
     const userPromptId = agent.prompt_id && promptType(current.bundle, agent.prompt_id) === 'user' ? agent.prompt_id : undefined;
     let system = agentInstructions(current.bundle, current.manifest, agent);
+    let hits: RagSearchHit[] = [];
     if (current.bundle.rag) {
       const query = messages[messages.length - 1].content.trim().slice(0, RAG_QUERY_MAX_CHARS);
-      const hits = query
+      hits = query
         ? await this.backend.searchRag(current.bundle.project.id, query, RAG_CONTEXT_RESULTS)
         : [];
       if (hits.length > 0) system += `\n\n${ragContextSection(hits)}`;
@@ -460,6 +465,20 @@ export class ProjectsService {
       )
     );
     if (template) await this.store.writeResponse(directory, agent.id, response);
+    if (current.bundle.rag && conversationId) {
+      const question = messages[messages.length - 1].content;
+      try {
+        await this.backend.recordRagTurn(current.bundle.project.id, {
+          conversationId,
+          agentName: agent.name,
+          question,
+          answer: response,
+          sources: hits,
+        });
+      } catch (error) {
+        this.warn(`Argos: no se guardó la conversación en el RAG: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
     return response;
   }
 

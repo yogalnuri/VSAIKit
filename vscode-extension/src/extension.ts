@@ -142,6 +142,11 @@ export function activate(context: vscode.ExtensionContext): void {
         const access = await new BackendProvider(origin(), token).ragAccess(projectId);
         return new RagClient().search(access, query, limit);
       }),
+    recordRagTurn: (projectId, turn) =>
+      withSession(async (token) => {
+        const access = await new BackendProvider(origin(), token).ragAccess(projectId);
+        return new RagClient().recordTurn(access, turn);
+      }),
   };
   const service = new ProjectsService(
     backend,
@@ -176,7 +181,8 @@ export function activate(context: vscode.ExtensionContext): void {
       verify: (provider) => chatRouter.verify(provider, undefined),
       listModels: (provider) => chatRouter.listModels(provider),
     },
-    () => readEnvFile(path.join(context.extensionPath, '.env'))
+    () => readEnvFile(path.join(context.extensionPath, '.env')),
+    (message) => logger.error(message)
   );
   const projects = new ProjectsPanel(context, service, logger, () => account.signOut());
   const account = new AccountPanel(
