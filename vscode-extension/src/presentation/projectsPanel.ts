@@ -151,6 +151,7 @@ export class ProjectsPanel {
               <div>
                 <label for="chat-model">Modelo</label>
                 <select id="chat-model"></select>
+                <p id="models-loading" class="notice loading-row" role="status" hidden><span class="spinner" aria-hidden="true"></span>Cargando modelos del proveedor…</p>
               </div>
             </div>
             <p id="chat-temperature-notice" class="notice" hidden>La temperatura no es configurable para este modelo de Anthropic.</p>
@@ -165,6 +166,7 @@ export class ProjectsPanel {
           <p id="rag-sources" class="notice"></p>
           <button id="rag-upload" type="button" disabled>Subir documento (.md, .txt)</button>
           <p id="rag-notice" class="notice" hidden></p>
+          <p id="rag-loading" class="notice loading-row" role="status" hidden><span class="spinner" aria-hidden="true"></span>Subiendo documento e indexándolo…</p>
         </section>
       </div>
       <section id="install-box" class="box chat-full" hidden>

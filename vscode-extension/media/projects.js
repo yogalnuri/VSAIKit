@@ -18,6 +18,11 @@
     node.textContent = text;
     return node;
   };
+  const spinner = () => {
+    const node = element('span', 'spinner', '');
+    node.setAttribute('aria-hidden', 'true');
+    return node;
+  };
 
   function renderVersion() {
     byId('version-info').hidden = !versionInfo;
@@ -147,12 +152,12 @@
     else if (!providerConnected)
       emptyText = 'Conecta el proveedor seleccionado en la sección de proveedores para usar sus modelos.';
     else if (modelCache && modelCache.error) emptyText = modelCache.error;
-    else if (!modelCache) emptyText = 'Cargando modelos del proveedor de IA…';
-    else if (!models.length) emptyText = 'El proveedor no ha devuelto modelos. Revisa la Consola de depuración.';
+    else if (!modelCache) emptyText = '';
     else if (modelRemoved)
       emptyText = 'El modelo elegido ya no está asignado al proyecto. Selecciona otro modelo.';
     else if (!models.length)
       emptyText = 'El proveedor no devolvió modelos. Revisa su configuración o inicia sesión en GitHub Copilot.';
+    byId('models-loading').hidden = !(installed && providerConnected && !modelCache);
     byId('chat-empty').hidden = !emptyText;
     byId('chat-empty').textContent = emptyText;
     providerSelect.disabled = !installed || chatPending || blocked || !providers.length;
@@ -164,15 +169,14 @@
     const history = [...(state.chats[select.value] || [])];
     if (chatPending) {
       history.push({ role: 'user', content: pendingContent });
-      history.push({ role: 'assistant', content: 'Consultando al modelo…' });
+      history.push({ role: 'assistant', content: 'Consultando al modelo…', pending: true });
     }
     log.replaceChildren(
       ...history.map((message) => {
         const item = element('div', `chat-message ${message.role}`, '');
-        item.append(
-          element('strong', '', message.role === 'user' ? 'Tú' : 'Agente'),
-          element('p', '', message.content)
-        );
+        const label = element('strong', '', message.role === 'user' ? 'Tú' : 'Agente');
+        if (message.pending) label.prepend(spinner(), ' ');
+        item.append(label, element('p', '', message.content));
         return item;
       })
     );
@@ -273,6 +277,7 @@
     if (lastState) renderChat(lastState);
   };
   byId('chat-send').onclick = () => {
+    showError('');
     const agentId = byId('chat-agent').value;
     const model = byId('chat-model').value;
     const content = byId('chat-input').value.trim();
@@ -288,6 +293,7 @@
     if (ragBusy) return;
     ragBusy = true;
     byId('rag-notice').hidden = true;
+    byId('rag-loading').hidden = false;
     if (lastState) renderRag(lastState);
     send('uploadRag');
   };
@@ -298,6 +304,7 @@
       chatPending = false;
       pendingContent = '';
       ragBusy = false;
+      byId('rag-loading').hidden = true;
       render(message.state);
     } else if (message.type === 'versionCheck') {
       versionInfo = message.check;
@@ -311,12 +318,14 @@
       if (lastState && lastState.status === 'installed') renderChat(lastState);
     } else if (message.type === 'ragNotice') {
       ragBusy = false;
+      byId('rag-loading').hidden = true;
       byId('rag-notice').textContent = message.text;
       byId('rag-notice').hidden = false;
       if (lastState) renderRag(lastState);
     } else if (message.type === 'error') {
       chatPending = false;
       ragBusy = false;
+      byId('rag-loading').hidden = true;
       if (pendingContent && !byId('chat-input').value) byId('chat-input').value = pendingContent;
       pendingContent = '';
       showError(message.text);

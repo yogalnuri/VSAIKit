@@ -87,14 +87,20 @@ export interface ChatModelSelection {
 
 const CHAT_TEMPERATURE = 0.2;
 const CHAT_MAX_TOKENS = 4096;
-const CHAT_TIMEOUT_MS = 120_000;
+// Reasoning models (OpenAI o-series, GPT-5 class) can take several minutes before answering.
+const CHAT_TIMEOUT_MS = 10 * 60_000;
 
 /** Rejects if the model does not answer in time, so the chat never stays on "Consultando" forever. */
 function withChatTimeout<T>(promise: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new Error('El modelo no respondió en 2 minutos. Revisa el proveedor de IA e inténtalo de nuevo.')),
+      () =>
+        reject(
+          new Error(
+            `El modelo no respondió en ${CHAT_TIMEOUT_MS / 60_000} minutos. Revisa el proveedor de IA e inténtalo de nuevo.`
+          )
+        ),
       CHAT_TIMEOUT_MS
     );
   });
