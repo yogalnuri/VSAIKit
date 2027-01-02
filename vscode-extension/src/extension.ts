@@ -8,6 +8,7 @@ import { ProjectsPanel } from './presentation/projectsPanel';
 import { AccountSession } from './application/accounts';
 import { ProjectsService, type ProjectsBackend } from './application/projects';
 import { responseDirectory } from './domain/projects';
+import { type RetiredModel } from './domain/retiredModels';
 import { SsoLogin } from './application/sso';
 import { createLoopbackCallbackListener } from './infrastructure/loopbackCallback';
 import { createPkcePair } from './infrastructure/pkce';
@@ -44,6 +45,7 @@ import { apiKeyProviders } from './domain/providerCatalog';
 import { PROVIDER_SETTING_PROMPTS, connectProvider } from './providers/providerConnector';
 
 const providerSettingKey = (name: string): string => `argosAgents.setting.${name}`;
+const RETIRED_MODELS_KEY = 'argosAgents.retiredModels';
 
 export function activate(context: vscode.ExtensionContext): void {
   const logger = ExtensionLogger.getInstance();
@@ -182,7 +184,14 @@ export function activate(context: vscode.ExtensionContext): void {
       listModels: (provider) => chatRouter.listModels(provider),
     },
     () => readEnvFile(path.join(context.extensionPath, '.env')),
-    (message) => logger.error(message)
+    (message) => logger.error(message),
+    {
+      read: () => context.globalState.get<Record<string, RetiredModel>>(RETIRED_MODELS_KEY) ?? {},
+      remember: async (key, value) => {
+        const current = context.globalState.get<Record<string, RetiredModel>>(RETIRED_MODELS_KEY) ?? {};
+        await context.globalState.update(RETIRED_MODELS_KEY, { ...current, [key]: value });
+      },
+    }
   );
   const projects = new ProjectsPanel(context, service, logger, () => account.signOut());
   const account = new AccountPanel(

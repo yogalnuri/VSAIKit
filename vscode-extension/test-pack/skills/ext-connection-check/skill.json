@@ -1,0 +1,12 @@
+{
+  "name": "ext-connection-check",
+  "title": "Comprobación de conexión con IA",
+  "description": "Comprueba la conexión de la extensión de VS Code de Argos con el modelo de IA configurado: respuesta básica, latencia y manejo de errores.",
+  "license": "MIT",
+  "compatibility": "",
+  "format": "agent_skill",
+  "entrypoint": "SKILL.md",
+  "files": {
+    "SKILL.md": "---\nname: \"ext-connection-check\"\ndescription: \"Comprueba la conexión de la extensión de VS Code de Argos con el modelo de IA configurado: respuesta básica, latencia y manejo de errores.\"\nlicense: \"MIT\"\ncompatibility: \"\"\nallowed-tools: \"\"\n---\n\n# Comprobación de conexión con IA\n\n## Cuándo activar esta Skill\nUtiliza este procedimiento cuando el usuario solicite:\n- Probar la conexión con el modelo de IA desde la extensión.\n- Validar proveedor, modelo o credenciales configuradas.\n\n## Procedimiento\n1. Envía el mensaje exacto: `PING-ARGOS-1`. Espera una respuesta que contenga `PONG`.\n2. Mide el tiempo aproximado hasta la primera respuesta: menos de 5 s (PASS), entre 5 y 15 s (PASS con aviso), más de 15 s (FAIL).\n3. Pide una operación de control: \"Responde solo con la suma 17 + 25\". La respuesta correcta es `42`.\n4. Pide un formato: \"Devuelve un JSON con las claves `modelo` y `ok`, sin texto adicional\". Comprueba que el JSON es válido.\n5. Si alguna petición falla, registra el mensaje de error literal (sin credenciales) y marca FAIL.\n\n## Resultado esperado\n| Prueba | Criterio |\n|---|---|\n| Ping | Contiene `PONG` |\n| Latencia | Menos de 15 s |\n| Cálculo | Responde `42` |\n| JSON | Parseable, con `modelo` y `ok` |\n\n## Exclusiones\n- No cambies el modelo ni el proveedor configurados.\n- No muestres API keys ni tokens.\n"
+  }
+}

@@ -55,6 +55,12 @@ body > * {
   width: 100%;
   box-sizing: border-box;
 }
+#chat-model option.model-retired {
+  color: var(--vscode-editorWarning-foreground);
+}
+#chat-retired-notice.warning {
+  color: var(--vscode-editorWarning-foreground);
+}
 .field-row {
   display: flex;
   flex-wrap: wrap;
@@ -130,10 +136,22 @@ body > * {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.loading-row {
+.inline-loading[hidden] {
+  display: none;
+}
+.label-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.inline-loading {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
+  margin: 0;
+  font-size: 0.9em;
+  opacity: 0.85;
 }
 .spinner {
   display: inline-block;

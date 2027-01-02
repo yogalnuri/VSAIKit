@@ -12,7 +12,8 @@ export function AgentTemplateFields({ value, onChange, startIndex = 1, responseF
   return <div className="space-y-3">
     {agentTemplateSections.map((section, index) => <details key={section.title} className="space-y-3 rounded-lg border p-4">
       <summary className="cursor-pointer font-medium">{startIndex + index}. {section.title.replace(/^\d+\.\s*/, '')}</summary>
-      {section.fields.map(({ key, label }) => <Field key={key} label={label}>
+      {section.fields.map(({ key, label, hint }) => <Field key={key} label={label} hint={hint}>
+
         <Textarea rows={3} value={value[key]} onChange={(event) => onChange(key, event.target.value)} />
       </Field>)}
       {section.fields.some(({ key }) => key === 'change_summary') && responseFormat}

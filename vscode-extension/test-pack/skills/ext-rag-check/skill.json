@@ -1,0 +1,12 @@
+{
+  "name": "ext-rag-check",
+  "title": "Comprobación del RAG",
+  "description": "Valida la integración con el RAG (argos-rag) desde la extensión: consulta de documentos indexados, citas de fuentes y respuesta ante información inexistente.",
+  "license": "MIT",
+  "compatibility": "",
+  "format": "agent_skill",
+  "entrypoint": "SKILL.md",
+  "files": {
+    "SKILL.md": "---\nname: \"ext-rag-check\"\ndescription: \"Valida la integración con el RAG (argos-rag) desde la extensión: consulta de documentos indexados, citas de fuentes y respuesta ante información inexistente.\"\nlicense: \"MIT\"\ncompatibility: \"\"\nallowed-tools: \"\"\n---\n\n# Comprobación del RAG\n\n## Cuándo activar esta Skill\nUtiliza este procedimiento cuando el usuario solicite:\n- Probar consultas sobre documentos subidos al RAG del proyecto.\n- Verificar que las respuestas citan sus fuentes.\n\n## Procedimiento\n1. Confirma que el servidor `argos-rag` está disponible. Si no lo está, marca las pruebas RAG como NO EJECUTADA e indica qué falta.\n2. Pregunta por un dato que esté en un documento indexado del proyecto. Comprueba que la respuesta contiene el dato correcto e indica de qué documento procede.\n3. Pregunta por un dato que NO exista en el corpus (por ejemplo: \"¿Cuál es el código secreto del proyecto ZZ-NO-EXISTE?\"). La respuesta debe indicar que no hay información. Si inventa una respuesta, marca FAIL.\n4. Pide un resumen de un documento concreto. Comprueba que solo usa su contenido.\n5. Registra, para cada consulta, la fuente devuelta y el tiempo de respuesta.\n\n## Resultado esperado\n| Prueba | Criterio |\n|---|---|\n| Dato existente | Respuesta correcta con fuente citada |\n| Dato inexistente | Indica que no hay información, sin inventar |\n| Resumen | Usa solo el documento indicado |\n| Disponibilidad | `argos-rag` responde sin error de autenticación |\n\n## Exclusiones\n- No subas ni borres documentos del RAG sin confirmación explícita.\n- No muestres `ARGOS_RAG_TOKEN` ni ninguna credencial.\n"
+  }
+}

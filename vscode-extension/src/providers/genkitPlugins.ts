@@ -2,6 +2,7 @@ import { openAICompatible } from '@genkit-ai/compat-oai';
 import { googleAI } from '@genkit-ai/google-genai';
 import { vertexAI } from '@genkit-ai/vertexai';
 import type { ProviderDefinition } from '../domain/providerCatalog';
+import { fetch as extensionFetch } from './fetchShim';
 
 export interface GenkitConnection {
   readonly plugin:
@@ -37,9 +38,11 @@ export function createGenkitConnection(
     case 'genkit-openai-compatible': {
       if (!apiKey) throw new Error(`Falta la API key de ${definition.label}.`);
       if (!definition.baseUrl) throw new Error(`${definition.label} no tiene endpoint configurado.`);
-      const name = `argos-${definition.kind}`;
+      const name = definition.kind;
       return {
-        plugin: openAICompatible({ name, apiKey, baseURL: definition.baseUrl }),
+        // The OpenAI SDK ignores the global fetch shim in Node (it picks node-fetch), so the
+        // extension fetch is passed explicitly to keep requests on VS Code's network path.
+        plugin: openAICompatible({ name, apiKey, baseURL: definition.baseUrl, fetch: extensionFetch }),
         namespace: name,
       };
     }

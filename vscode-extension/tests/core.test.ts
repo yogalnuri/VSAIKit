@@ -9,6 +9,7 @@ import http, {
 } from 'node:http';
 import { sendRequest } from '../src/providers/httpRequest';
 import { vertexHeaders } from '../src/providers/vertexModels';
+import { retiredModelFromError } from '../src/domain/retiredModels';
 import { AddressInfo } from 'node:net';
 import { link, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -59,6 +60,12 @@ import {
 import { createGenkitConnection } from '../src/providers/genkitPlugins';
 import { providerDefinition } from '../src/domain/providerCatalog';
 import { connectProvider } from '../src/providers/providerConnector';
+
+test('a retired model error names the retired model and its replacement', () => {
+  const error = 'NOT_FOUND: This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features.';
+  assert.deepEqual(retiredModelFromError(error), { modelId: 'gemini-4-argon', replacement: 'gemini-4-carbon' });
+  assert.equal(retiredModelFromError('401 Unauthorized'), undefined);
+});
 
 test('connecting Bedrock asks only for the missing region and then verifies', async () => {
   const settings = new Map<string, string>();
@@ -886,7 +893,7 @@ test('project panel asks for the response directory then shows only chat', async
     data: {
       type: 'chatModels',
       requestKey: request?.requestKey,
-      options: [{ providerKind: 'ollama', providerName: 'Ollama', modelId: 'llama3' }],
+      options: [{ providerKind: 'ollama', providerName: 'Ollama', modelId: 'llama3', available: true }],
     },
   });
   assert.equal(byId('chat-input').disabled, false);
@@ -950,7 +957,7 @@ test('project chat requests and shows the models of the selected provider', asyn
   const first = sent.find((message) => message.command === 'chatModels')!;
   assert.equal(first.providerKind, 'ollama');
   onMessage({
-    data: { type: 'chatModels', requestKey: first.requestKey, options: [{ providerKind: 'ollama', providerName: 'Ollama', modelId: 'llama3' }] },
+    data: { type: 'chatModels', requestKey: first.requestKey, options: [{ providerKind: 'ollama', providerName: 'Ollama', modelId: 'llama3', available: true }] },
   });
   assert.deepEqual(byId('chat-model').children.map((option) => option.textContent), ['llama3']);
 
@@ -960,7 +967,7 @@ test('project chat requests and shows the models of the selected provider', asyn
   assert.equal(second.providerKind, 'amazon_bedrock');
   assert.deepEqual(byId('chat-model').children, []);
   onMessage({
-    data: { type: 'chatModels', requestKey: second.requestKey, options: [{ providerKind: 'amazon_bedrock', providerName: 'AWS', modelId: 'claude-bedrock' }] },
+    data: { type: 'chatModels', requestKey: second.requestKey, options: [{ providerKind: 'amazon_bedrock', providerName: 'AWS', modelId: 'claude-bedrock', available: true }] },
   });
   assert.deepEqual(byId('chat-model').children.map((option) => option.textContent), ['claude-bedrock']);
 });

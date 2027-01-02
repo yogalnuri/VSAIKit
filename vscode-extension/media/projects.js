@@ -123,8 +123,10 @@
     const previousModel = modelSelect.value;
     modelSelect.replaceChildren(
       ...models.map((item) => {
-        const option = element('option', '', item.modelId);
+        const label = item.retired ? `${item.modelId} (retirado)` : item.modelId;
+        const option = element('option', item.retired ? 'model-retired' : '', item.available ? label : `${item.modelId} (no disponible)`);
         option.value = JSON.stringify([item.providerKind, item.modelId]);
+        option.disabled = !item.available;
         return option;
       })
     );
@@ -143,6 +145,10 @@
       (item) => JSON.stringify([item.providerKind, item.modelId]) === modelSelect.value
     );
     byId('chat-temperature-notice').hidden = !(selectedModel && !selectedModel.temperatureSupported);
+    byId('chat-retired-notice').hidden = !(selectedModel && selectedModel.retired);
+    byId('chat-retired-notice').textContent = selectedModel && selectedModel.retired
+      ? `Este modelo está retirado por el proveedor.${selectedModel.retired.replacement ? ` Se recomienda ${selectedModel.retired.replacement}.` : ''}`
+      : '';
     let emptyText = '';
     if (!installed) emptyText = 'Instala el proyecto para chatear con sus agentes.';
     else if (!usable.length) emptyText = 'No hay agentes con instrucciones disponibles para chatear.';

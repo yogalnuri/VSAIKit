@@ -226,7 +226,7 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
           {editing && <p className="text-sm">Guarda los cambios como borrador o publícalos directamente. El servidor publicado se mantiene hasta publicar.</p>}
           <p className="text-sm text-slate-500">Para guardar un borrador, indica el nombre, el transporte y el comando o una URL válida.</p>
           <form onSubmit={submit} className="space-y-4">
-            <Field label="Nombre"><Input required maxLength={1024} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+            <Field label="Nombre" required hint="Nombre visible del servidor MCP en la configuración de Argos."><Input required maxLength={1024} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label="Descripción"><Textarea maxLength={4000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
             {registry && <Field label="Aplicación / endpoint publicado"><select className={selectClass} value={connectionIndex} onChange={(event) => {
               const index = Number(event.target.value);
@@ -243,13 +243,13 @@ export function MCPPanel({ role = 'developer' }: { role?: 'administrator' | 'man
               const kind = event.target.value === 'remote' ? 'remote' : 'local';
               setForm({ ...form, deployment_type: kind, transport_type: kind === 'remote' && form.transport_type === 'stdio' ? 'streamable-http' : form.transport_type });
             }}><option value="local">Local: aplicación instalada</option><option value="remote">Remoto: URL alojada por el proveedor</option></select></Field>}
-            <Field label="Transporte"><select className={selectClass} value={form.transport_type} onChange={(e) => {
+            <Field label="Transporte" hint="Cómo se comunica Argos con el servidor. stdio: proceso local instalado en el backend. SSE o Streamable HTTP: servidor accesible por URL."><select className={selectClass} value={form.transport_type} onChange={(e) => {
               try { setForm({ ...form, transport_type: transportType(e.target.value) }); } catch (reason) { setError(message(reason)); }
             }}><option value="stdio" disabled={form.deployment_type === 'remote'}>stdio</option><option value="sse">SSE</option><option value="streamable-http">Streamable HTTP</option></select></Field>
-            <Field label={form.transport_type === 'stdio' ? 'Comando de la aplicación ya instalada en el backend' : 'URL del servidor MCP'}><Input required maxLength={2048} value={form.command_or_url} onChange={(e) => setForm({ ...form, command_or_url: e.target.value })} /></Field>
+            <Field label={form.transport_type === 'stdio' ? 'Comando de la aplicación ya instalada en el backend' : 'URL del servidor MCP'} required hint={form.transport_type === 'stdio' ? 'Comando que ejecuta el servidor MCP (por ejemplo, npx o uvx). Debe estar instalado en el backend.' : 'Dirección HTTP(S) completa del servidor MCP.'}><Input required maxLength={2048} value={form.command_or_url} onChange={(e) => setForm({ ...form, command_or_url: e.target.value })} /></Field>
             <Field label="Comando de instalación (opcional, una sola línea)"><Input maxLength={2048} value={form.install_command} onChange={(e) => setForm({ ...form, install_command: e.target.value })} /></Field>
-            <Field label="Argumentos (array JSON)"><Textarea rows={3} value={form.args} onChange={(e) => setForm({ ...form, args: e.target.value })} /></Field>
-            <Field label="Herramientas habilitadas (array JSON)"><Textarea rows={3} value={form.tools} onChange={(e) => setForm({ ...form, tools: e.target.value })} /></Field>
+            <Field label="Argumentos (array JSON)" hint='Argumentos del comando en formato JSON, por ejemplo ["-y", "paquete"]. Vacío si no se necesitan.'><Textarea rows={3} value={form.args} onChange={(e) => setForm({ ...form, args: e.target.value })} /></Field>
+            <Field label="Herramientas habilitadas (array JSON)" hint='Nombres de las herramientas del servidor que Argos puede usar, en JSON, por ejemplo ["search"].'><Textarea rows={3} value={form.tools} onChange={(e) => setForm({ ...form, tools: e.target.value })} /></Field>
             <fieldset className="space-y-2"><legend className="text-sm font-medium">Variables de entorno</legend>
               {form.env.map((row, index) => (
                 <div key={index} className="flex flex-wrap gap-2">

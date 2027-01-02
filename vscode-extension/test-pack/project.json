@@ -1,0 +1,14 @@
+{
+  "name": "Argos Extension Test Project",
+  "description": "Proyecto de prueba para validar la extensión de VS Code: conexión con IA, RAG (argos-rag) y skills. Asignar: agente 'Argos Extension Tester', prompt SYSTEM 'Argos Extension Tester - System', skills ext-connection-check, ext-rag-check y ext-test-report, y el RAG de pruebas.",
+  "is_draft": true,
+  "execution_target": "client",
+  "response_output_dir": "argos-test-reports",
+  "system_prompt_id": null,
+  "agents": [],
+  "prompt_ids": [],
+  "skill_ids": [],
+  "provider_kinds": [],
+  "allowed_mcp_ids": [],
+  "mcp_tools_json": {}
+}

@@ -249,15 +249,31 @@ export class GenkitCloudAdapter implements ModelAdapter {
     if (definition.requiresApiKey && !apiKey) throw new Error(missingKeyMessage(provider));
     const connection = createGenkitConnection(definition, apiKey, await this.environment());
     const ai = genkit({ plugins: [connection.plugin] });
-    const response = await ai.generate({
-      model: `${connection.namespace}/${model.model_identifier}`,
-      config: { temperature: model.temperature, maxOutputTokens: model.max_tokens },
-      system,
-      messages: messages.map((message) => ({
-        role: (message.role === 'assistant' ? 'model' : 'user') as 'model' | 'user',
-        content: [{ text: message.content }],
-      })),
-    });
+    const modelId = `${connection.namespace}/${model.model_identifier}`;
+    const startedAt = Date.now();
+    console.log(`[Argos] chat -> ${provider.display_name} modelo=${modelId} (${definition.baseUrl ?? 'endpoint por defecto'})`);
+    let response;
+    try {
+      // Genkit's OpenAI-compatible plugin drops maxOutputTokens and sends config keys as-is.
+      // OpenAI reasoning models reject `temperature` and `max_tokens`, so use the OpenAI names.
+      const config =
+        definition.kind === 'openai'
+          ? { max_completion_tokens: model.max_tokens }
+          : { temperature: model.temperature, maxOutputTokens: model.max_tokens };
+      response = await ai.generate({
+        model: modelId,
+        config,
+        system,
+        messages: messages.map((message) => ({
+          role: (message.role === 'assistant' ? 'model' : 'user') as 'model' | 'user',
+          content: [{ text: message.content }],
+        })),
+      });
+    } catch (error) {
+      console.log(`[Argos] chat <- ${provider.display_name} error tras ${Date.now() - startedAt} ms: ${String(error)}`);
+      throw error;
+    }
+    console.log(`[Argos] chat <- ${provider.display_name} respondió en ${Date.now() - startedAt} ms`);
     if (!response.text) throw new Error('La respuesta del proveedor no tiene texto.');
     return response.text;
   }

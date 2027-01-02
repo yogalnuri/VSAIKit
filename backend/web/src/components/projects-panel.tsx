@@ -266,9 +266,9 @@ export function ProjectsPanel() {
           <fieldset disabled={busy || resourcesLoading || Boolean(resourceError)} className="space-y-5">
             <details className="space-y-3 rounded-lg border p-4">
               <summary className="cursor-pointer font-medium">Datos generales</summary>
-              <Field label="Nombre"><Input required maxLength={200} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>
+              <Field label="Nombre" required hint="Nombre del proyecto en Argos. Obligatorio."><Input required maxLength={200} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>
               <Field label="Descripción"><Textarea maxLength={10000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field>
-              <Field label="RAG">
+              <Field label="RAG" hint="Base de conocimiento (RAG) que el proyecto consulta. Se crea en la pestaña RAGs.">
                 <select className={selectClass} value={ragId}
                   onChange={(event) => setRagId(event.target.value)}>
                   <option value="">Sin RAG</option>
@@ -276,7 +276,7 @@ export function ProjectsPanel() {
                 </select>
               </Field>
               <p className="text-xs text-slate-500">Los RAG se crean y gestionan en la pestaña RAGs.</p>
-              <Field label="Carpeta para respuestas Markdown"><Input maxLength={260} value={form.response_output_dir}
+              <Field label="Carpeta para respuestas Markdown" hint="Carpeta relativa al proyecto donde la extensión guarda las respuestas. No puede empezar por .argos."><Input maxLength={260} value={form.response_output_dir}
                 placeholder="documentacion/respuestas" onChange={(event) => setForm({ ...form, response_output_dir: event.target.value })} /></Field>
               <p className="text-xs text-slate-500">Ruta relativa al proyecto; también puedes cambiarla localmente en VS Code.</p>
             </details>
@@ -302,10 +302,13 @@ export function ProjectsPanel() {
                   system_prompt_id: form.system_prompt_id && ids.includes(form.system_prompt_id) ? form.system_prompt_id : null,
                   agents: form.agents.map((agent) => ({ ...agent, prompt_id: agent.prompt_id && ids.includes(agent.prompt_id) ? agent.prompt_id : null })),
                 })} />
-              <Field label="Prompt SYSTEM general del proyecto"><select className={selectClass} value={form.system_prompt_id ?? ''}
-                onChange={(event) => setForm({ ...form, system_prompt_id: event.target.value || null })}>
+              <Field label="Prompt SYSTEM general del proyecto" hint="Instrucciones de contexto comunes que reciben todos los agentes del proyecto. Debe ser un prompt de tipo SYSTEM."><select className={selectClass} value={form.system_prompt_id ?? ''}
+                onChange={(event) => {
+                  const id = event.target.value || null;
+                  setForm({ ...form, system_prompt_id: id, prompt_ids: id && !form.prompt_ids.includes(id) ? [...form.prompt_ids, id] : form.prompt_ids });
+                }}>
                 <option value="">Sin seleccionar</option>
-                {publishedPrompts.filter((prompt) => prompt.prompt_type === 'system' && form.prompt_ids.includes(prompt.id))
+                {publishedPrompts.filter((prompt) => prompt.prompt_type === 'system')
                   .map((prompt) => <option key={prompt.id} value={prompt.id}>{prompt.name || prompt.slug}</option>)}
               </select></Field>
               {!form.system_prompt_id && <p className="text-xs text-amber-700">Selecciona un prompt SYSTEM para ejecutar los agentes del proyecto.</p>}
@@ -366,7 +369,7 @@ export function ProjectsPanel() {
                       </label>;
                     })}
                 </fieldset>}
-                <Field label="Prompt para este proyecto"><select className={selectClass} value={assignment.prompt_id ?? ''}
+                <Field label="Prompt para este proyecto" hint="Prompt USER que usará este agente en este proyecto. Si lo dejas vacío, hereda el prompt estándar del agente."><select className={selectClass} value={assignment.prompt_id ?? ''}
                   onChange={(event) => changeAgent(assignment.agent_id, { prompt_id: event.target.value || null })}>
                   <option value="">Heredar prompt estándar{standard?.prompt_id ? `: ${promptName(standard.prompt_id)}` : ''}</option>
                   {publishedPrompts.filter((prompt) => prompt.prompt_type === 'user' && form.prompt_ids.includes(prompt.id)).map((prompt) =>
@@ -381,10 +384,10 @@ export function ProjectsPanel() {
                   servers={projectServers} ids={assignment.allowed_mcp_ids} tools={assignment.mcp_tools_json}
                   onChange={(ids, tools) => changeAgent(assignment.agent_id, { allowed_mcp_ids: ids, mcp_tools_json: tools })} />
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Temperatura (0 - 2)"><input className={selectClass} type="number" min={0} max={2} step={0.1}
+                  <Field label="Temperatura (0 - 2)" hint="Creatividad de las respuestas de este agente en el proyecto. Valores bajos son más deterministas."><input className={selectClass} type="number" min={0} max={2} step={0.1}
                     value={assignment.temperature ?? DEFAULT_TEMPERATURE}
                     onChange={(event) => changeAgent(assignment.agent_id, { temperature: Number(event.target.value) })} /></Field>
-                  <Field label="Máximo de tokens (1 - 32000)"><input className={selectClass} type="number" min={1} max={32000} step={1}
+                  <Field label="Máximo de tokens (1 - 32000)" hint="Longitud máxima de la respuesta del modelo para este agente, en tokens aproximados."><input className={selectClass} type="number" min={1} max={32000} step={1}
                     value={assignment.max_tokens ?? DEFAULT_MAX_TOKENS}
                     onChange={(event) => changeAgent(assignment.agent_id, { max_tokens: Number(event.target.value) })} /></Field>
                 </div>

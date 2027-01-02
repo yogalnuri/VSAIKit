@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Info } from 'lucide-react';
 
 import { message, type Query, type QueryResult } from '@/application/configuration';
 import { useServices } from '@/components/services-context';
@@ -41,8 +42,15 @@ export function Notice({ error, children }: { error?: string; children?: ReactNo
   );
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="grid gap-1.5 text-sm font-medium text-slate-700">{label}{children}</label>;
+export function Field({ label, hint, required, children }: { label: string; hint?: string; required?: boolean; children: ReactNode }) {
+  return <label className="grid gap-1.5 text-sm font-medium text-slate-700">
+    <span className="flex items-center gap-1.5">
+      {label}
+      {required && <span aria-label="Obligatorio" title="Obligatorio" className="text-red-600">*</span>}
+      {hint && <span role="img" aria-label={`Ayuda: ${hint}`} title={hint} className="inline-flex cursor-help text-slate-400 hover:text-indigo-600"><Info className="size-3.5" aria-hidden="true" /></span>}
+    </span>
+    {children}
+  </label>;
 }
 
 export const selectClass = 'h-10 w-full rounded-lg border border-slate-500 bg-white px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-300';

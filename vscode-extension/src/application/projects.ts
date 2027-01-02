@@ -26,6 +26,7 @@ import {
 } from '../domain/projects';
 import type { ProjectWorkflow } from '../domain/workflows';
 import { providerSupportsTemperature } from '../domain/providerCatalog';
+import { retiredModelFromError, type RetiredModel } from '../domain/retiredModels';
 
 export interface ProjectsBackend {
   listAccessible(): Promise<ProjectSummary[]>;
@@ -78,6 +79,16 @@ export interface ChatModelOption {
   providerName: string;
   modelId: string;
   temperatureSupported: boolean;
+  /** False for catalog models the provider no longer lists; they cannot be chatted with. */
+  available: boolean;
+  /** Set when a chat failed because the provider retired this model; the model stays selectable with a warning. */
+  retired?: RetiredModel;
+}
+
+/** Retired models remembered per `providerKind/modelId`, so they are marked before the next failed request. */
+export interface RetiredModelMemory {
+  read(): Readonly<Record<string, RetiredModel>>;
+  remember(key: string, value: RetiredModel): Promise<void>;
 }
 
 export interface ChatModelSelection {
@@ -88,7 +99,7 @@ export interface ChatModelSelection {
 const CHAT_TEMPERATURE = 0.2;
 const CHAT_MAX_TOKENS = 4096;
 // Reasoning models (OpenAI o-series, GPT-5 class) can take several minutes before answering.
-const CHAT_TIMEOUT_MS = 10 * 60_000;
+const CHAT_TIMEOUT_MS = 2 * 60_000;
 
 /** Rejects if the model does not answer in time, so the chat never stays on "Consultando" forever. */
 function withChatTimeout<T>(promise: Promise<T>): Promise<T> {
@@ -175,7 +186,8 @@ export class ProjectsService {
     private readonly store: ProjectStore,
     private readonly chat: AgentChat,
     private readonly environment: () => Promise<Record<string, string>> = async () => ({}),
-    private readonly warn: (message: string) => void = () => undefined
+    private readonly warn: (message: string) => void = () => undefined,
+    private readonly retiredModels: RetiredModelMemory = { read: () => ({}), remember: async () => undefined }
   ) {}
 
   private async writeInstall(bundle: ProjectBundle, manifest: InstallManifest): Promise<void> {
@@ -373,12 +385,21 @@ export class ProjectsService {
       (item) => item.kind === providerKind
     );
     if (!provider) throw new Error('El proveedor seleccionado no está conectado en este proyecto.');
-    const modelIds = await this.chat.listModels(provider);
-    return modelIds.map((modelId) => ({
+    const activeIds = await this.chat.listModels(provider);
+    const active = new Set(activeIds);
+    // Models kept in the project catalog after the provider stopped listing them are shown as unavailable.
+    const catalogIds = [...new Set((current.bundle.models ?? [])
+      .filter((model) => model.provider === provider.kind)
+      .map((model) => model.model_identifier))];
+    const retiredIds = catalogIds.filter((modelId) => !active.has(modelId));
+    const remembered = this.retiredModels.read();
+    return [...activeIds, ...retiredIds].map((modelId) => ({
       providerKind: provider.kind,
       providerName: provider.display_name,
       modelId,
       temperatureSupported: providerSupportsTemperature(provider.kind),
+      available: active.has(modelId),
+      retired: remembered[`${provider.kind}/${modelId}`],
     }));
   }
 
@@ -461,15 +482,27 @@ export class ProjectsService {
         role: 'user', content: includesInput ? rendered : `${rendered}\n\n${input}`,
       }];
     }
-    const response = await withChatTimeout(
-      this.chat.chat(
-        system,
-        chatMessages,
-        model,
-        provider,
-        agentRuntime(await this.store.localRuntime(), agent)
-      )
-    );
+    let response: string;
+    try {
+      response = await withChatTimeout(
+        this.chat.chat(
+          system,
+          chatMessages,
+          model,
+          provider,
+          agentRuntime(await this.store.localRuntime(), agent)
+        )
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const retired = retiredModelFromError(message);
+      if (!retired || !selection) throw error;
+      const replacement = retired.replacement ? ` Usa ${retired.replacement}.` : '';
+      await this.retiredModels.remember(`${selection.providerKind}/${selection.modelId}`, {
+        replacement: retired.replacement,
+      });
+      throw new Error(`El modelo ${selection.modelId} está retirado por el proveedor.${replacement}`);
+    }
     if (template) await this.store.writeResponse(directory, agent.id, response);
     if (current.bundle.rag && conversationId) {
       const question = messages[messages.length - 1].content;

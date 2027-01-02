@@ -327,7 +327,7 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
             </div>}
             {kind === 'skills' ? <details className="space-y-3 rounded-lg border p-4">
               <summary className="cursor-pointer font-medium">Datos generales</summary>
-              <Field label="Nombre"><Input required maxLength={64} pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                            <Field label="Nombre" required hint="Identificador de la skill: solo minúsculas, números y guiones (máx. 64). Debe coincidir con el name del SKILL.md."><Input required maxLength={64} pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
                 placeholder="fastapi-crud-generator" value={form.name}
                 onInvalid={(e) => { e.currentTarget.closest('details')!.open = true; }}
                 onChange={(e) => field('name', e.target.value)} /></Field>
@@ -342,23 +342,23 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
               <p className="text-xs text-slate-500">Las tools son metadatos. No conceden permisos ni ejecutan scripts automáticamente; el modelo lo configura el agente.</p>
             </details> : kind === 'prompts' ? <details className="space-y-3 rounded-lg border p-4">
               <summary className="cursor-pointer font-medium">1. Datos generales</summary>
-              <Field label="Nombre"><Input required maxLength={100} value={form.name}
+              <Field label="Nombre" required hint="Nombre visible del prompt. Sirve para identificarlo en listas y selectores."><Input required maxLength={100} value={form.name}
                 onInvalid={(e) => { e.currentTarget.closest('details')!.open = true; }}
                 onChange={(e) => field('name', e.target.value)} /></Field>
               <Field label="Descripción y cuándo utilizarlo"><Textarea maxLength={4000}
                 value={form.description} onChange={(e) => field('description', e.target.value)} /></Field>
-              <Field label="Slug / identificador"><Input required maxLength={100} value={form.slug}
+              <Field label="Slug / identificador" required hint="Identificador único del prompt en minúsculas con guiones. Es la referencia estable que usan los agentes."><Input required maxLength={100} value={form.slug}
                 onInvalid={(e) => { e.currentTarget.closest('details')!.open = true; }}
                 onChange={(e) => field('slug', e.target.value)} /></Field>
             </details> : <>
-              <Field label="Nombre"><Input required maxLength={100}
+              <Field label="Nombre" required><Input required maxLength={100}
                 value={form.name} onChange={(e) => field('name', e.target.value)} /></Field>
               <Field label="Descripción y cuándo utilizarlo"><Textarea
                 value={form.description} onChange={(e) => field('description', e.target.value)} /></Field>
             </>}
             {kind === 'agents' && <details className="space-y-3 rounded-lg border p-4">
               <summary className="cursor-pointer font-medium">1. Configuración de ejecución</summary>
-              <Field label="Tipo de agente">
+              <Field label="Tipo de agente" required hint="Router: coordina y delega en subagentes. Subagente: ejecuta una tarea concreta y puede tener plantilla de respuesta.">
                 <select required className={selectClass} value={form.role} onChange={(e) => field('role', e.target.value)}
                   onInvalid={(e) => { e.currentTarget.closest('details')!.open = true; }}>
                   <option value="router">Router (agente coordinador)</option>
@@ -374,8 +374,8 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
               </select></Field>
               <label className="flex gap-2"><input type="checkbox" checked={form.approval} onChange={(e) => field('approval', e.target.checked)} />Requiere aprobación humana</label>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Temperatura (0 - 2)"><input className={selectClass} type="number" min={0} max={2} step={0.1} value={form.temperature} onChange={(e) => field('temperature', Number(e.target.value))} /></Field>
-                <Field label="Máximo de tokens (1 - 32000)"><input className={selectClass} type="number" min={1} max={32000} step={1} value={form.maxTokens} onChange={(e) => field('maxTokens', Number(e.target.value))} /></Field>
+                <Field label="Temperatura (0 - 2)" hint="Creatividad de las respuestas. Valores bajos (0-0.3) son más deterministas; altos, más variados."><input className={selectClass} type="number" min={0} max={2} step={0.1} value={form.temperature} onChange={(e) => field('temperature', Number(e.target.value))} /></Field>
+                <Field label="Máximo de tokens (1 - 32000)" hint="Longitud máxima de la respuesta del modelo, en tokens aproximados."><input className={selectClass} type="number" min={1} max={32000} step={1} value={form.maxTokens} onChange={(e) => field('maxTokens', Number(e.target.value))} /></Field>
               </div>
               <p className="text-xs text-slate-500">Para publicar y ejecutar el agente, el prompt asociado es opcional.</p>
             </details>}
@@ -442,10 +442,10 @@ export function ResourcePanel({ kind, role }: { kind: Kind; role: Role }) {
                 setForm((previous) => ({ ...previous, skillSections: { ...previous.skillSections, [key]: text } }))} />
               <details className="space-y-3 rounded-lg border p-4">
                 <summary className="cursor-pointer font-medium">Archivos y publicación</summary>
-                <Field label="Formato"><select className={selectClass} value={form.format} onChange={(e) => field('format', e.target.value)}>
+                <Field label="Formato" hint="Tipo de paquete. 'Agent Skill' genera un SKILL.md; los otros formatos son instrucciones para Copilot o genéricas."><select className={selectClass} value={form.format} onChange={(e) => field('format', e.target.value)}>
                   <option value="agent_skill">Agent Skill</option><option value="copilot_instructions">Copilot instructions</option><option value="generic_instructions">Instrucciones genéricas</option>
                 </select></Field>
-                <Field label="Archivo principal"><Input required value={form.entrypoint}
+                <Field label="Archivo principal" required hint="Fichero de entrada de la skill. Para Agent Skill debe ser SKILL.md."><Input required value={form.entrypoint}
                   onInvalid={(e) => { e.currentTarget.closest('details')!.open = true; }}
                   onChange={(e) => field('entrypoint', e.target.value)} /></Field>
                 <Field label="Archivos auxiliares: ruta y contenido (JSON)"><Textarea rows={10} value={form.files} onChange={(e) => field('files', e.target.value)} /></Field>

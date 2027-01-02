@@ -16,29 +16,31 @@ export const emptySkillSections: SkillSections = {
 };
 
 export const skillTemplateSections: {
-  title: string; fields: { key: keyof SkillSections; label: string; placeholder?: string }[];
+  title: string; fields: { key: keyof SkillSections; label: string; hint: string; placeholder?: string }[];
 }[] = [
   { title: '1. Cuándo activar esta Skill', fields: [
-    { key: 'use_case_1', label: 'Caso de uso 1' }, { key: 'use_case_2', label: 'Caso de uso 2' },
-    { key: 'exclusions', label: 'No utilizar si / exclusiones' },
+    { key: 'use_case_1', label: 'Caso de uso 1', hint: 'Primera situación en la que el agente debe activar esta skill.' },
+    { key: 'use_case_2', label: 'Caso de uso 2', hint: 'Segunda situación en la que debe activarse la skill.' },
+    { key: 'exclusions', label: 'No utilizar si / exclusiones', hint: 'Casos en los que la skill no debe usarse aunque parezca aplicable.' },
   ] },
   { title: '2. Recursos incluidos en esta carpeta', fields: [
-    { key: 'references', label: 'Referencias: archivo y qué contiene', placeholder: 'references/convenciones.md: reglas del proyecto' },
-    { key: 'assets', label: 'Assets: plantilla y para qué sirve', placeholder: 'assets/router.py: plantilla base' },
-    { key: 'scripts', label: 'Scripts: archivo y cómo utilizarlo', placeholder: 'scripts/validador.py: comprobaciones de estructura' },
+    { key: 'references', label: 'Referencias: archivo y qué contiene', hint: 'Documentos de referencia incluidos en la skill y su contenido.', placeholder: 'references/convenciones.md: reglas del proyecto' },
+    { key: 'assets', label: 'Assets: plantilla y para qué sirve', hint: 'Plantillas o recursos que usa la skill y su finalidad.', placeholder: 'assets/router.py: plantilla base' },
+    { key: 'scripts', label: 'Scripts: archivo y cómo utilizarlo', hint: 'Scripts incluidos, qué comprueban o generan y cómo se ejecutan.', placeholder: 'scripts/validador.py: comprobaciones de estructura' },
   ] },
   { title: '3. Procedimiento Paso a Paso', fields: [
-    { key: 'inspection', label: '1. Inspección previa' },
-    { key: 'model_generation', label: '2. Generación de capas: modelo' },
-    { key: 'schema_generation', label: '3. Generación de capas: esquemas Create, Update y Read' },
-    { key: 'router_generation', label: '4. Generación de capas: router y autenticación' },
-    { key: 'registration', label: '5. Registro' }, { key: 'testing', label: '6. Testing: casos a cubrir' },
-    { key: 'validation', label: '7. Validación: comando y resultado esperado' },
+    { key: 'inspection', label: '1. Inspección previa', hint: 'Qué revisar antes de actuar (estado actual, archivos existentes).' },
+    { key: 'model_generation', label: '2. Generación de capas: modelo', hint: 'Pasos para generar el modelo de datos. Déjalo vacío si no aplica.' },
+    { key: 'schema_generation', label: '3. Generación de capas: esquemas Create, Update y Read', hint: 'Pasos para generar los esquemas de entrada y salida. Déjalo vacío si no aplica.' },
+    { key: 'router_generation', label: '4. Generación de capas: router y autenticación', hint: 'Pasos para generar rutas o endpoints y su control de acceso. Déjalo vacío si no aplica.' },
+    { key: 'registration', label: '5. Registro', hint: 'Cómo registrar o exponer lo generado en la aplicación.' },
+    { key: 'testing', label: '6. Testing: casos a cubrir', hint: 'Casos de prueba que deben existir para validar el resultado.' },
+    { key: 'validation', label: '7. Validación: comando y resultado esperado', hint: 'Comando de validación y qué resultado indica que todo está bien.' },
   ] },
   { title: '4. Criterios de Calidad', fields: [
-    { key: 'type_quality', label: 'Tipos explícitos y validaciones' },
-    { key: 'sensitive_quality', label: 'Protección de campos sensibles en Read' },
-    { key: 'test_quality', label: 'Tests: advertencias, errores y resultado esperado' },
+    { key: 'type_quality', label: 'Tipos explícitos y validaciones', hint: 'Exigencias de tipado y validación de datos.' },
+    { key: 'sensitive_quality', label: 'Protección de campos sensibles en Read', hint: 'Qué campos sensibles no deben aparecer en las respuestas.' },
+    { key: 'test_quality', label: 'Tests: advertencias, errores y resultado esperado', hint: 'Qué deben comprobar los tests y qué resultado se espera.' },
   ] },
 ];
 

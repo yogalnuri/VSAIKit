@@ -1,0 +1,12 @@
+{
+  "name": "ext-test-report",
+  "title": "Informe de pruebas de la extensión",
+  "description": "Genera el informe final de las pruebas de la extensión de VS Code de Argos con el resultado de cada prueba de conexión con IA, RAG y skills.",
+  "license": "MIT",
+  "compatibility": "",
+  "format": "agent_skill",
+  "entrypoint": "SKILL.md",
+  "files": {
+    "SKILL.md": "---\nname: \"ext-test-report\"\ndescription: \"Genera el informe final de las pruebas de la extensión de VS Code de Argos con el resultado de cada prueba de conexión con IA, RAG y skills.\"\nlicense: \"MIT\"\ncompatibility: \"\"\nallowed-tools: \"\"\n---\n\n# Informe de pruebas de la extensión\n\n## Cuándo activar esta Skill\nUtiliza este procedimiento cuando el usuario solicite:\n- Un informe o resumen de las pruebas realizadas.\n- Un resultado consolidado tras ejecutar `ext-connection-check` o `ext-rag-check`.\n\n## Procedimiento\n1. Recopila los resultados de todas las pruebas ejecutadas en la sesión.\n2. Asigna a cada una un estado: PASS, FAIL o NO EJECUTADA.\n3. Para cada FAIL, indica el síntoma observado y el paso que falló.\n4. Genera la tabla final:\n\n| # | Área | Prueba | Resultado | Evidencia |\n|---|---|---|---|---|\n\n5. Cierra con el resumen: `Total: X PASS, Y FAIL, Z NO EJECUTADA`.\n\n## Resultado esperado\n- Una tabla completa, sin pruebas omitidas sin explicación.\n- Ningún dato sensible en la evidencia.\n\n## Exclusiones\n- No marques como PASS una prueba que no se ejecutó.\n"
+  }
+}

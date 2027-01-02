@@ -149,12 +149,15 @@ export class ProjectsPanel {
                 <button id="connect-provider" type="button" class="secondary" hidden>Conectar</button>
               </div>
               <div>
-                <label for="chat-model">Modelo</label>
+                <div class="label-row">
+                  <label for="chat-model">Modelo</label>
+                  <span id="models-loading" class="inline-loading" role="status" hidden><span class="spinner" aria-hidden="true"></span>Cargando modelos…</span>
+                </div>
                 <select id="chat-model"></select>
-                <p id="models-loading" class="notice loading-row" role="status" hidden><span class="spinner" aria-hidden="true"></span>Cargando modelos del proveedor…</p>
               </div>
             </div>
             <p id="chat-temperature-notice" class="notice" hidden>La temperatura no es configurable para este modelo de Anthropic.</p>
+            <p id="chat-retired-notice" class="notice warning" hidden></p>
             <button id="check-version" type="button" class="secondary">Comprobar versión publicada</button>
             <p id="version-info" class="notice" hidden></p>
             <button id="update-project" type="button" hidden>Actualizar proyecto</button>
@@ -165,8 +168,8 @@ export class ProjectsPanel {
           <p id="rag-name" class="notice"></p>
           <p id="rag-sources" class="notice"></p>
           <button id="rag-upload" type="button" disabled>Subir documento (.md, .txt)</button>
+          <p id="rag-loading" class="inline-loading" role="status" hidden><span class="spinner" aria-hidden="true"></span>Subiendo documento e indexándolo…</p>
           <p id="rag-notice" class="notice" hidden></p>
-          <p id="rag-loading" class="notice loading-row" role="status" hidden><span class="spinner" aria-hidden="true"></span>Subiendo documento e indexándolo…</p>
         </section>
       </div>
       <section id="install-box" class="box chat-full" hidden>

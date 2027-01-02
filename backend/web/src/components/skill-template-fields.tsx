@@ -10,7 +10,7 @@ export function SkillTemplateFields({ value, onChange }: {
   return <div className="space-y-6">
     {skillTemplateSections.map((section) => <details key={section.title} className="space-y-3 rounded-lg border p-4">
       <summary className="cursor-pointer font-semibold">{section.title}</summary>
-      {section.fields.map(({ key, label, placeholder }) => <Field key={key} label={label}>
+      {section.fields.map(({ key, label, hint, placeholder }) => <Field key={key} label={label} hint={hint}>
         <Textarea rows={3} value={value[key]} placeholder={placeholder}
           onChange={(event) => onChange(key, event.target.value)} />
       </Field>)}
